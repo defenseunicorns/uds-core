@@ -3,17 +3,17 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
-import { type PeprValidateRequest } from "pepr";
 import { isDeepStrictEqual } from "node:util";
+import { type PeprValidateRequest } from "pepr";
 
 import { Direction, Gateway, Protocol, RemoteGenerated, RemoteProtocol, UDSPackage } from "..";
 import { UDSConfig } from "../../controllers/config/config";
+import { getFqdn } from "../../controllers/domain-utils";
 import { getUDPGatewayName, getUDPGatewayPortKey } from "../../controllers/envoy-gateway/constants";
 import { generateVSName } from "../../controllers/istio/virtual-service";
 import { generateMonitorName } from "../../controllers/monitoring/common";
 import { generateName } from "../../controllers/network/generate";
 import { PackageStore } from "../../controllers/packages/package-store";
-import { getFqdn } from "../../controllers/domain-utils";
 import { sanitizeResourceName } from "../../controllers/utils";
 import { ExposeProtocol, Kind, Mode } from "../../crd/generated/package-v1alpha1";
 import { migrate } from "../migrate";
@@ -316,9 +316,25 @@ export async function validator(req: PeprValidateRequest<UDSPackage>) {
       );
     }
 
-    // The 'remoteHost' does not support wildcard domains.
+    // The 'remoteHost' in Ambient mode supports wildcard domains.
     if (policy.remoteHost && policy.remoteHost.includes("*")) {
-      return req.Deny("remoteHost does not support wildcard domains");
+      if (istioMode !== Mode.Ambient || policy.direction !== Direction.Egress) {
+        return req.Deny("Wildcard remoteHost is only supported for ambient egress");
+      }
+
+      if (
+        !policy.remoteHost.startsWith("*.") ||
+        policy.remoteHost.length === 2 ||
+        policy.remoteHost.includes("*", 1)
+      ) {
+        return req.Deny(
+          'Wildcard remoteHost must use a single leading "*." followed by a hostname suffix',
+        );
+      }
+
+      if (/\.[0-9]+\.?$/.test(policy.remoteHost)) {
+        return req.Deny("Wildcard remoteHost must not have an all-numeric final label");
+      }
     }
 
     // The 'serviceAccount' is allowed in Ambient mode when:

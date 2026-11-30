@@ -1,4 +1,4 @@
-# Copyright 2025 Defense Unicorns
+# Copyright 2025-2026 Defense Unicorns
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
 apiVersion: v1
@@ -26,6 +26,14 @@ spec:
         remoteHost: www.bing.com
         remoteProtocol: TLS
         description: "Example Curl"
+      - direction: Egress
+        selector:
+          app: curl
+        ports:
+          - 443
+        remoteHost: "*.wikipedia.org"
+        remoteProtocol: TLS
+        description: "Wildcard Curl"
 ---
 apiVersion: v1
 kind: Namespace
