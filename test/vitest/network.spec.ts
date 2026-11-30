@@ -564,6 +564,18 @@ describe("Network Policy Validation", { retry: 2 }, () => {
       `curl -s -w " HTTP_CODE:%{http_code}" https://www.bing.com`,
     ];
 
+    const egress_ambient_wildcard_www_curl = [
+      "sh",
+      "-c",
+      `curl -s -w " HTTP_CODE:%{http_code}" https://www.wikipedia.org`,
+    ];
+
+    const egress_ambient_wildcard_en_curl = [
+      "sh",
+      "-c",
+      `curl -s -w " HTTP_CODE:%{http_code}" https://en.wikipedia.org`,
+    ];
+
     // Validate successful tls request when using Egress for egress-ambient-1
     const success_response_tls = await execInPod(
       "egress-ambient-1",
@@ -585,6 +597,25 @@ describe("Network Policy Validation", { retry: 2 }, () => {
     );
     const egressAmbientHttpDeniedDebug = `Egress Ambient HTTP denied response: stdout=${denied_response_http.stdout}, stderr=${denied_response_http.stderr}`;
     expect(isResponseError(denied_response_http), egressAmbientHttpDeniedDebug).toBe(true);
+
+    // One *.wikipedia.org rule covers both hosts through dynamic DNS
+    const success_response_wildcard_www = await execInPod(
+      "egress-ambient-1",
+      curlPodNameEgressAmbient1,
+      "curl",
+      egress_ambient_wildcard_www_curl,
+    );
+    const wildcardWwwDebug = `Wildcard www.wikipedia.org curl failed: stdout=${success_response_wildcard_www.stdout}, stderr=${success_response_wildcard_www.stderr}`;
+    expect(isResponseError(success_response_wildcard_www), wildcardWwwDebug).toBe(false);
+
+    const success_response_wildcard_en = await execInPod(
+      "egress-ambient-1",
+      curlPodNameEgressAmbient1,
+      "curl",
+      egress_ambient_wildcard_en_curl,
+    );
+    const wildcardEnDebug = `Wildcard en.wikipedia.org curl failed: stdout=${success_response_wildcard_en.stdout}, stderr=${success_response_wildcard_en.stderr}`;
+    expect(isResponseError(success_response_wildcard_en), wildcardEnDebug).toBe(false);
 
     // Validate denied request to Google when using Egress for egress-ambient-1
     const denied_google_response_1 = await execInPod(

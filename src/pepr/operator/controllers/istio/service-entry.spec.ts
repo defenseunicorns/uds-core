@@ -79,6 +79,22 @@ describe("test generate shared ambient service entry", () => {
     expect(se.metadata!.name!.length).toBeLessThanOrEqual(253);
     expect(se.metadata!.name!).toMatch(/^ambient-se-/);
   });
+
+  it("should use dynamic DNS and a distinct name for a wildcard host", () => {
+    const resource: EgressResource = {
+      packages: ["pkg1-ns1"],
+      portProtocols: [{ port: 443, protocol: RemoteProtocol.TLS }],
+    };
+    const wildcardHost = "*.example.com";
+
+    const wildcard = generateSharedAmbientServiceEntry(wildcardHost, resource, 1);
+    const exact = generateSharedAmbientServiceEntry("example.com", resource, 1);
+
+    expect(wildcard.spec?.hosts).toEqual([wildcardHost]);
+    expect(wildcard.spec?.resolution).toEqual(IstioResolution.DynamicDNS);
+    expect(wildcard.metadata?.name).toBeDefined();
+    expect(wildcard.metadata?.name).not.toEqual(exact.metadata?.name);
+  });
 });
 
 describe("test generate service entry", () => {
