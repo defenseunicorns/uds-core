@@ -223,27 +223,6 @@ tasks:
   - name: cleanup-udp-expose
     description: Remove UDP test Packages before UDS Core teardown
     actions:
-      - description: Delete the test Package CRs while the Core operator is available
-        cmd: |
-          set -e
-          if uds zarf tools kubectl get crd packages.uds.dev >/dev/null 2>&1; then
-            uds zarf tools kubectl delete package.uds.dev curl-pkg-udp-server -n curl-ns-udp-server --ignore-not-found --wait=true --timeout=2m
-            uds zarf tools kubectl delete package.uds.dev curl-pkg-udp-allow -n curl-ns-udp-allow --ignore-not-found --wait=true --timeout=2m
-          else
-            echo "UDS Package CRD is not installed; skipping UDP test Package cleanup."
-          fi
-      - description: Wait for Pepr to remove the shared UDP Gateway
-        cmd: |
-          set -e
-          if uds zarf tools kubectl get crd gateways.gateway.networking.k8s.io >/dev/null 2>&1; then
-            if GATEWAY=$(uds zarf tools kubectl get gateway envoy-default-gateway -n envoy-default-gateway --ignore-not-found -o name); then
-              if [ -n "$GATEWAY" ]; then
-                uds zarf tools kubectl wait --for=delete "$GATEWAY" -n envoy-default-gateway --timeout=5m
-              fi
-            else
-              echo "Failed to query the shared UDP Gateway."
-              exit 1
-            fi
-          else
-            echo "Gateway API CRD is not installed; skipping UDP Gateway wait."
-          fi
+      - description: Delete UDP test Packages and wait for shared Gateway cleanup
+        maxTotalSeconds: 600
+        cmd: bash src/test/cleanup-udp-expose.sh
