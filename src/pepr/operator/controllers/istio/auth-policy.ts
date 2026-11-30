@@ -4,10 +4,10 @@
  */
 
 import { IstioAction, IstioAuthorizationPolicy } from "../../crd";
-import { sanitizeResourceName } from "../utils";
 import {
   ambientEgressNamespace,
   sharedEgressPkgId as ambientSharedEgressPkgId,
+  getAmbientEgressResourceName,
   getSharedAnnotationKey,
 } from "./istio-resources";
 
@@ -23,7 +23,7 @@ export function generateCentralAmbientEgressAuthorizationPolicy(
   contributingPkgIds?: string[],
   identitiesByPort?: Record<string, { saPrincipals: string[]; namespaces: string[] }>,
 ): IstioAuthorizationPolicy {
-  const name = sanitizeResourceName(`ambient-ap-${host}`);
+  const name = getAmbientEgressResourceName("ap", host);
 
   // Build "from" sources
   const principalSources = identities.saPrincipals.length
@@ -93,7 +93,7 @@ export function generateCentralAmbientEgressAuthorizationPolicy(
       targetRef: {
         group: "networking.istio.io",
         kind: "ServiceEntry",
-        name: sanitizeResourceName(`ambient-se-${host}`),
+        name: getAmbientEgressResourceName("se", host),
       },
       rules,
     },

@@ -1,0 +1,12 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+{{- if eq (printf "%v" (index .vars "enable_wildcard_tls_egress")) "true" }}
+istio-controlplane:
+  istiod:
+    pilot:
+      env:
+        ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS: "true"
+{{- else }}
+{}
+{{- end }}

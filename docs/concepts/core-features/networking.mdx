@@ -96,6 +96,8 @@ spec:
 
 The operator creates the networking resources needed for each declared egress rule.
 
+When wildcard egress is enabled, you can set `remoteHost` to a pattern such as `*.example.com` in an ambient Package egress rule. One rule can cover hosts such as `api.example.com` and `uploads.example.com` without listing each hostname.
+
 > [!TIP]
 > This explicit model is intentional: unknown outbound traffic is a common data exfiltration vector. Requiring teams to declare their egress dependencies makes the cluster's external dependencies auditable.
 
