@@ -13164,7 +13164,6 @@
               },
               "type": "object"
             },
-            "clusterLabelOverride": {},
             "commonLabels": {
               "additionalProperties": {
                 "type": "string"
@@ -15445,14 +15444,6 @@
             },
             "enabled": {
               "type": "boolean"
-            },
-            "enterprise": {
-              "properties": {
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "type": "object"
             },
             "extraObjects": {
               "type": [

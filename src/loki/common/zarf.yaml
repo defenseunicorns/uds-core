@@ -29,7 +29,6 @@ components:
             excludePaths:
               - .loki.loki.loki.auth_enabled
               - .loki.loki.deploymentMode
-              - .loki.loki.minio
               - .loki.loki.backend.image
               - .loki.loki.bloomBuilder.image
               - .loki.loki.bloomGateway.image
