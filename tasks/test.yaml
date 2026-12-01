@@ -17,6 +17,7 @@ includes:
   - common-setup: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.34.1/tasks/setup.yaml
   - private-pki: ../test/playwright/private-pki/tasks.yaml
   - trust-bundle: ../test/vitest/trust-bundle/tasks.yaml
+  - velero: ../src/velero/tasks.yaml
 
 tasks:
   - name: base
@@ -337,6 +338,7 @@ tasks:
         with:
           configFile: ${{ .inputs.configFile }}
           packages: core_crds,core_base,core_identity_authorization,core_logging,core_monitoring,core_runtime_security,core_backup_restore,core_portal,core_metrics_server
+      - task: velero:check-upgraded-crd
       - task: validate-packages
       - task: e2e-tests
         # TODO: Remove this override once Fleet admin realm updates are included in a released Core baseline.
@@ -359,6 +361,7 @@ tasks:
       - task: deploy:k3d-standard-bundle-upgrade
         with:
           configFile: ${{ .inputs.configFile }}
+      - task: velero:check-upgraded-crd
       - task: validate-packages
       - task: e2e-tests
         # TODO: Remove this override once Fleet admin realm updates are included in a released Core baseline.
