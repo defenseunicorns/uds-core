@@ -20,7 +20,8 @@ Review the changes that affect existing clients, backups, and custom configurati
 | --- | --- | --- |
 | Keycloak client ownership | A missing or outdated `created-by` attribute can block single sign-on (SSO) reconciliation or deny access to a client's roles or secret. | For affected clients, [check the recorded owner](#identity-config-updates-client-ownership) and set it to the managing service account's client ID if needed. |
 | Velero 1.19 | Velero can no longer restore Restic backups and ignores credentials set through `spec.config.credentialsFile`. | [Check your backups and credentials](#pre-upgrade-steps) before upgrading. |
-| Loki Helm chart 21.6.4 | The chart removes its bundled MinIO and rejects unknown top-level values. | [Review custom Loki values](#pre-upgrade-steps) before upgrading. |
+| Loki Helm chart: removed and unsupported values | The chart removes bundled MinIO and its `minio` and `ignoreMinioDeprecation` values. Helm also rejects previously tolerated top-level keys, including `clusterLabelOverride` and `enterprise`, which Core removed from its defaults. | Remove these keys from custom Loki values. If you enabled bundled MinIO with `minio.enabled`, [migrate to external object storage](#pre-upgrade-steps) before upgrading. |
+| Loki Helm chart: `indexGateway.joinMemberlist` | The chart removes this unused value. | Remove it from custom Loki values. |
 | Authservice 1.1.11 | Custom request exclusions can match fewer paths. | If you configure `trigger_rules` outside the Core defaults, [review your rules and health checks](#pre-upgrade-steps). |
 
 ## Notable features
@@ -82,7 +83,9 @@ Follow only the steps that apply to your deployment.
 
 2. **Review custom Loki Helm values**
 
-   If you use the bundled MinIO subchart, migrate to external object storage before upgrading. Remove unsupported top-level values, including old `minio` overrides. If you enable the Loki rollout operator, review its new failure policy: when its webhook is unavailable, Kubernetes can reject StatefulSet changes and pod evictions in the release namespace. Core continues to use NGINX for the Loki gateway. See the [Loki chart upgrade notes](https://github.com/grafana-community/helm-charts/blob/loki-21.6.4/charts/loki/README.md#upgrading).
+   If you use the bundled MinIO subchart, follow the [Loki chart upgrade notes](https://github.com/grafana-community/helm-charts/blob/loki-21.6.4/charts/loki/README.md#upgrading) to migrate to external object storage while still on chart 19.x. Check custom overrides against the new chart schema before deploying. Core sets `gateway.type: nginx` and does not expose it as a package value.
+
+   Core leaves the rollout operator disabled by default. If you set `rollout_operator.enabled: true` and leave `rollout_operator.webhooks.failurePolicy` unset, the default changes from `Ignore` to `Fail`. Verify that the webhook is reachable before upgrading. If it is unavailable, Kubernetes can reject StatefulSet updates and pod evictions in the release namespace.
 
 3. **Review custom Authservice trigger rules**
 
