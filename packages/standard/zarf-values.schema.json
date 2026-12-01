@@ -10856,6 +10856,7 @@
     "loki": {
       "properties": {
         "loki": {
+          "additionalProperties": false,
           "properties": {
             "backend": {
               "properties": {
@@ -13181,7 +13182,6 @@
               },
               "type": "object"
             },
-            "clusterLabelOverride": {},
             "commonLabels": {
               "additionalProperties": {
                 "type": "string"
@@ -13620,6 +13620,1175 @@
                   "type": "integer"
                 },
                 "tolerations": {
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "dataobjBuilder": {
+              "properties": {
+                "affinity": {
+                  "properties": {
+                    "podAntiAffinity": {
+                      "properties": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": {
+                          "items": {
+                            "properties": {
+                              "labelSelector": {
+                                "properties": {
+                                  "matchLabels": {
+                                    "properties": {
+                                      "app.kubernetes.io/component": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/instance": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "topologyKey": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "annotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "dnsConfig": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "extraArgs": {
+                  "type": "array"
+                },
+                "extraContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "extraEnv": {
+                  "type": "array"
+                },
+                "extraEnvFrom": {
+                  "type": "array"
+                },
+                "extraVolumeMounts": {
+                  "type": "array"
+                },
+                "extraVolumes": {
+                  "type": "array"
+                },
+                "hostAliases": {
+                  "type": "array"
+                },
+                "hostUsers": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "properties": {
+                    "registry": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "repository": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tag": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "initContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "livenessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "persistence": {
+                  "properties": {
+                    "claims": {
+                      "items": {
+                        "properties": {
+                          "accessModes": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "annotations": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "properties": {},
+                            "type": "object"
+                          },
+                          "labels": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "properties": {},
+                            "type": "object"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "size": {
+                            "type": "string"
+                          },
+                          "storageClass": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "volumeAttributesClassName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "enableStatefulSetAutoDeletePVC": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "size": {
+                      "type": "string"
+                    },
+                    "storageClass": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "whenDeleted": {
+                      "type": "string"
+                    },
+                    "whenScaled": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "podAnnotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podDisruptionBudget": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxUnavailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "minAvailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "unhealthyPodEvictionPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "podLabels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podManagementPolicy": {
+                  "type": "string"
+                },
+                "priorityClassName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readinessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "replicas": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "resizePolicy": {
+                  "type": "array"
+                },
+                "resources": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "service": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "appProtocol": {
+                      "properties": {
+                        "grpc": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "headlessService": {
+                      "properties": {
+                        "annotations": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ipFamilies": {
+                      "type": "array"
+                    },
+                    "ipFamilyPolicy": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "sessionAffinity": {
+                      "type": "string"
+                    },
+                    "sessionAffinityConfig": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "serviceAccount": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "automountServiceAccountToken": {
+                      "type": "boolean"
+                    },
+                    "create": {
+                      "type": "boolean"
+                    },
+                    "imagePullSecrets": {
+                      "items": {
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "startupProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "statefulSetRecreateJob": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
+                "strategy": {
+                  "properties": {
+                    "rollingUpdate": {
+                      "properties": {
+                        "partition": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "terminationGracePeriodSeconds": {
+                  "type": "integer"
+                },
+                "tolerations": {
+                  "type": "array"
+                },
+                "topologySpreadConstraints": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "dataobjCompactionPlanner": {
+              "properties": {
+                "affinity": {
+                  "properties": {
+                    "podAntiAffinity": {
+                      "properties": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": {
+                          "items": {
+                            "properties": {
+                              "labelSelector": {
+                                "properties": {
+                                  "matchLabels": {
+                                    "properties": {
+                                      "app.kubernetes.io/component": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/instance": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "topologyKey": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "annotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "dnsConfig": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "extraArgs": {
+                  "type": "array"
+                },
+                "extraContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "extraEnv": {
+                  "type": "array"
+                },
+                "extraEnvFrom": {
+                  "type": "array"
+                },
+                "extraVolumeMounts": {
+                  "type": "array"
+                },
+                "extraVolumes": {
+                  "type": "array"
+                },
+                "hostAliases": {
+                  "type": "array"
+                },
+                "hostUsers": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "properties": {
+                    "registry": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "repository": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tag": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "initContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "livenessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "podAnnotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podDisruptionBudget": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxUnavailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "minAvailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "unhealthyPodEvictionPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "podLabels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "priorityClassName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readinessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "replicas": {
+                  "type": "integer"
+                },
+                "resizePolicy": {
+                  "type": "array"
+                },
+                "resources": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "service": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "appProtocol": {
+                      "properties": {
+                        "grpc": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "headlessService": {
+                      "properties": {
+                        "annotations": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ipFamilies": {
+                      "type": "array"
+                    },
+                    "ipFamilyPolicy": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "sessionAffinity": {
+                      "type": "string"
+                    },
+                    "sessionAffinityConfig": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "serviceAccount": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "automountServiceAccountToken": {
+                      "type": "boolean"
+                    },
+                    "create": {
+                      "type": "boolean"
+                    },
+                    "imagePullSecrets": {
+                      "items": {
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "startupProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "strategy": {
+                  "properties": {
+                    "rollingUpdate": {
+                      "properties": {
+                        "partition": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "terminationGracePeriodSeconds": {
+                  "type": "integer"
+                },
+                "tolerations": {
+                  "type": "array"
+                },
+                "topologySpreadConstraints": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "dataobjCompactionWorker": {
+              "properties": {
+                "affinity": {
+                  "properties": {
+                    "podAntiAffinity": {
+                      "properties": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": {
+                          "items": {
+                            "properties": {
+                              "labelSelector": {
+                                "properties": {
+                                  "matchLabels": {
+                                    "properties": {
+                                      "app.kubernetes.io/component": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/instance": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "topologyKey": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "annotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "dnsConfig": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "extraArgs": {
+                  "type": "array"
+                },
+                "extraContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "extraEnv": {
+                  "type": "array"
+                },
+                "extraEnvFrom": {
+                  "type": "array"
+                },
+                "extraVolumeMounts": {
+                  "type": "array"
+                },
+                "extraVolumes": {
+                  "type": "array"
+                },
+                "hostAliases": {
+                  "type": "array"
+                },
+                "hostUsers": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "properties": {
+                    "registry": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "repository": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tag": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "initContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "livenessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "podAnnotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podDisruptionBudget": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxUnavailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "minAvailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "unhealthyPodEvictionPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "podLabels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "priorityClassName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readinessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "replicas": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "resizePolicy": {
+                  "type": "array"
+                },
+                "resources": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "service": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "appProtocol": {
+                      "properties": {
+                        "grpc": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "headlessService": {
+                      "properties": {
+                        "annotations": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ipFamilies": {
+                      "type": "array"
+                    },
+                    "ipFamilyPolicy": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "sessionAffinity": {
+                      "type": "string"
+                    },
+                    "sessionAffinityConfig": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "serviceAccount": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "automountServiceAccountToken": {
+                      "type": "boolean"
+                    },
+                    "create": {
+                      "type": "boolean"
+                    },
+                    "imagePullSecrets": {
+                      "items": {
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "startupProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "strategy": {
+                  "properties": {
+                    "rollingUpdate": {
+                      "properties": {
+                        "maxSurge": {
+                          "type": "number"
+                        },
+                        "maxUnavailable": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "terminationGracePeriodSeconds": {
+                  "type": "integer"
+                },
+                "tolerations": {
+                  "type": "array"
+                },
+                "topologySpreadConstraints": {
+                  "items": {
+                    "type": "object"
+                  },
                   "type": "array"
                 }
               },
@@ -14291,13 +15460,8 @@
               },
               "type": "object"
             },
-            "enterprise": {
-              "properties": {
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "type": "object"
+            "enabled": {
+              "type": "boolean"
             },
             "extraObjects": {
               "type": [
@@ -14415,6 +15579,12 @@
                         "null"
                       ]
                     },
+                    "passwordHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "username": {
                       "type": [
                         "string",
@@ -14422,6 +15592,13 @@
                       ]
                     }
                   },
+                  "type": "object"
+                },
+                "configs": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
                   "type": "object"
                 },
                 "containerPort": {
@@ -14441,6 +15618,126 @@
                 },
                 "enabled": {
                   "type": "boolean"
+                },
+                "envoy": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "envoyConfig": {
+                  "properties": {
+                    "adminPort": {
+                      "type": "integer"
+                    },
+                    "connectTimeout": {
+                      "type": "string"
+                    },
+                    "enableIPv6": {
+                      "type": "boolean"
+                    },
+                    "file": {
+                      "type": "string"
+                    },
+                    "jwt": {
+                      "properties": {
+                        "audiences": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "issuer": {
+                          "type": "string"
+                        },
+                        "remoteJwks": {
+                          "properties": {
+                            "asyncFetch": {
+                              "type": "boolean"
+                            },
+                            "bearerTokenFile": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "caCertificateFile": {
+                              "type": "string"
+                            },
+                            "cacheDuration": {
+                              "type": "string"
+                            },
+                            "credentialInjectorPort": {
+                              "type": "integer"
+                            },
+                            "requestTimeout": {
+                              "type": "string"
+                            },
+                            "retries": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "uri": {
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "logFormat": {
+                      "type": "string"
+                    },
+                    "requestTimeout": {
+                      "type": "string"
+                    },
+                    "streamIdleTimeout": {
+                      "type": "string"
+                    },
+                    "tcpKeepAlive": {
+                      "type": "boolean"
+                    },
+                    "tls": {
+                      "properties": {
+                        "certificateFile": {
+                          "type": "string"
+                        },
+                        "clientCAFile": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "existingSecret": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "privateKeyFile": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "upstreamHTTP2": {
+                      "type": "boolean"
+                    },
+                    "upstreamTLS": {
+                      "properties": {
+                        "caCertificateFile": {
+                          "type": "string"
+                        },
+                        "insecureSkipVerify": {
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
                 },
                 "extraArgs": {
                   "type": "array"
@@ -15101,9 +16398,6 @@
               },
               "type": "object"
             },
-            "ignoreMinioDeprecation": {
-              "type": "boolean"
-            },
             "imagePullSecrets": {
               "type": "array"
             },
@@ -15211,9 +16505,6 @@
                     "array",
                     "null"
                   ]
-                },
-                "joinMemberlist": {
-                  "type": "boolean"
                 },
                 "kind": {
                   "type": "string"
@@ -16121,6 +17412,9 @@
                       },
                       "type": "object"
                     },
+                    "minTimeBetweenZonesDownscale": {
+                      "type": "string"
+                    },
                     "zoneA": {
                       "properties": {
                         "annotations": {
@@ -16130,9 +17424,18 @@
                           "properties": {},
                           "type": "object"
                         },
+                        "downscaleLeader": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "extraAffinity": {
                           "properties": {},
                           "type": "object"
+                        },
+                        "noDownscale": {
+                          "type": "boolean"
                         },
                         "nodeSelector": {
                           "type": [
@@ -16157,6 +17460,9 @@
                           },
                           "properties": {},
                           "type": "object"
+                        },
+                        "prepareDownscale": {
+                          "type": "boolean"
                         }
                       },
                       "type": "object"
@@ -16170,9 +17476,18 @@
                           "properties": {},
                           "type": "object"
                         },
+                        "downscaleLeader": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "extraAffinity": {
                           "properties": {},
                           "type": "object"
+                        },
+                        "noDownscale": {
+                          "type": "boolean"
                         },
                         "nodeSelector": {
                           "type": [
@@ -16197,6 +17512,9 @@
                           },
                           "properties": {},
                           "type": "object"
+                        },
+                        "prepareDownscale": {
+                          "type": "boolean"
                         }
                       },
                       "type": "object"
@@ -16210,9 +17528,18 @@
                           "properties": {},
                           "type": "object"
                         },
+                        "downscaleLeader": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "extraAffinity": {
                           "properties": {},
                           "type": "object"
+                        },
+                        "noDownscale": {
+                          "type": "boolean"
                         },
                         "nodeSelector": {
                           "type": [
@@ -16237,6 +17564,9 @@
                           },
                           "properties": {},
                           "type": "object"
+                        },
+                        "prepareDownscale": {
+                          "type": "boolean"
                         }
                       },
                       "type": "object"
@@ -16312,6 +17642,1261 @@
             },
             "kubeVersionOverride": {
               "type": "string"
+            },
+            "listenerSet": {
+              "properties": {
+                "main": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "apiVersion": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "listeners": {
+                      "type": "array"
+                    },
+                    "parentRef": {
+                      "properties": {},
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "loglineCompactor": {
+              "properties": {
+                "affinity": {
+                  "properties": {
+                    "podAntiAffinity": {
+                      "properties": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": {
+                          "items": {
+                            "properties": {
+                              "labelSelector": {
+                                "properties": {
+                                  "matchLabels": {
+                                    "properties": {
+                                      "app.kubernetes.io/component": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/instance": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "topologyKey": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "annotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "dnsConfig": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "extraArgs": {
+                  "type": "array"
+                },
+                "extraContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "extraEnv": {
+                  "type": "array"
+                },
+                "extraEnvFrom": {
+                  "type": "array"
+                },
+                "extraVolumeMounts": {
+                  "type": "array"
+                },
+                "extraVolumes": {
+                  "type": "array"
+                },
+                "hostAliases": {
+                  "type": "array"
+                },
+                "hostUsers": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "properties": {
+                    "registry": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "repository": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tag": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "initContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "livenessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "podAnnotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podDisruptionBudget": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxUnavailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "minAvailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "unhealthyPodEvictionPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "podLabels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "priorityClassName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readinessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "replicas": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "resizePolicy": {
+                  "type": "array"
+                },
+                "resources": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "service": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "appProtocol": {
+                      "properties": {
+                        "grpc": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "headlessService": {
+                      "properties": {
+                        "annotations": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ipFamilies": {
+                      "type": "array"
+                    },
+                    "ipFamilyPolicy": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "sessionAffinity": {
+                      "type": "string"
+                    },
+                    "sessionAffinityConfig": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "serviceAccount": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "automountServiceAccountToken": {
+                      "type": "boolean"
+                    },
+                    "create": {
+                      "type": "boolean"
+                    },
+                    "imagePullSecrets": {
+                      "items": {
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "startupProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "strategy": {
+                  "properties": {
+                    "rollingUpdate": {
+                      "properties": {
+                        "maxSurge": {
+                          "type": "number"
+                        },
+                        "maxUnavailable": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "terminationGracePeriodSeconds": {
+                  "type": "integer"
+                },
+                "tolerations": {
+                  "type": "array"
+                },
+                "topologySpreadConstraints": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "loglineIndexBuilder": {
+              "properties": {
+                "affinity": {
+                  "properties": {
+                    "podAntiAffinity": {
+                      "properties": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": {
+                          "items": {
+                            "properties": {
+                              "labelSelector": {
+                                "properties": {
+                                  "matchLabels": {
+                                    "properties": {
+                                      "app.kubernetes.io/component": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/instance": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "topologyKey": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "annotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "dnsConfig": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "extraArgs": {
+                  "type": "array"
+                },
+                "extraContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "extraEnv": {
+                  "type": "array"
+                },
+                "extraEnvFrom": {
+                  "type": "array"
+                },
+                "extraVolumeMounts": {
+                  "type": "array"
+                },
+                "extraVolumes": {
+                  "type": "array"
+                },
+                "hostAliases": {
+                  "type": "array"
+                },
+                "hostUsers": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "properties": {
+                    "registry": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "repository": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tag": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "initContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "livenessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "persistence": {
+                  "properties": {
+                    "accessModes": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "dataVolumeParameters": {
+                      "properties": {
+                        "emptyDir": {
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "enableStatefulSetAutoDeletePVC": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "size": {
+                      "type": "string"
+                    },
+                    "storageClass": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "volumeAttributesClassName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "whenDeleted": {
+                      "type": "string"
+                    },
+                    "whenScaled": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "podAnnotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podDisruptionBudget": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxUnavailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "minAvailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "unhealthyPodEvictionPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "podLabels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podManagementPolicy": {
+                  "type": "string"
+                },
+                "priorityClassName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readinessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "replicas": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "resizePolicy": {
+                  "type": "array"
+                },
+                "resources": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "service": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "appProtocol": {
+                      "properties": {
+                        "grpc": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "headlessService": {
+                      "properties": {
+                        "annotations": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ipFamilies": {
+                      "type": "array"
+                    },
+                    "ipFamilyPolicy": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "sessionAffinity": {
+                      "type": "string"
+                    },
+                    "sessionAffinityConfig": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "serviceAccount": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "automountServiceAccountToken": {
+                      "type": "boolean"
+                    },
+                    "create": {
+                      "type": "boolean"
+                    },
+                    "imagePullSecrets": {
+                      "items": {
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "startupProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "statefulSetRecreateJob": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
+                "strategy": {
+                  "properties": {
+                    "rollingUpdate": {
+                      "properties": {
+                        "partition": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "terminationGracePeriodSeconds": {
+                  "type": "integer"
+                },
+                "tolerations": {
+                  "type": "array"
+                },
+                "topologySpreadConstraints": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "loglineScheduler": {
+              "properties": {
+                "affinity": {
+                  "properties": {
+                    "podAntiAffinity": {
+                      "properties": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": {
+                          "items": {
+                            "properties": {
+                              "labelSelector": {
+                                "properties": {
+                                  "matchLabels": {
+                                    "properties": {
+                                      "app.kubernetes.io/component": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/instance": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "topologyKey": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "annotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "dnsConfig": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "extraArgs": {
+                  "type": "array"
+                },
+                "extraContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "extraEnv": {
+                  "type": "array"
+                },
+                "extraEnvFrom": {
+                  "type": "array"
+                },
+                "extraVolumeMounts": {
+                  "type": "array"
+                },
+                "extraVolumes": {
+                  "type": "array"
+                },
+                "hostAliases": {
+                  "type": "array"
+                },
+                "hostUsers": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "properties": {
+                    "registry": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "repository": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tag": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "initContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "livenessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "persistence": {
+                  "properties": {
+                    "accessModes": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "enableStatefulSetAutoDeletePVC": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "size": {
+                      "type": "string"
+                    },
+                    "storageClass": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "volumeAttributesClassName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "whenDeleted": {
+                      "type": "string"
+                    },
+                    "whenScaled": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "podAnnotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podDisruptionBudget": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxUnavailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "minAvailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "unhealthyPodEvictionPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "podLabels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "priorityClassName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readinessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "replicas": {
+                  "type": "integer"
+                },
+                "resizePolicy": {
+                  "type": "array"
+                },
+                "resources": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "service": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "appProtocol": {
+                      "properties": {
+                        "grpc": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "headlessService": {
+                      "properties": {
+                        "annotations": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ipFamilies": {
+                      "type": "array"
+                    },
+                    "ipFamilyPolicy": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "sessionAffinity": {
+                      "type": "string"
+                    },
+                    "sessionAffinityConfig": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "serviceAccount": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "automountServiceAccountToken": {
+                      "type": "boolean"
+                    },
+                    "create": {
+                      "type": "boolean"
+                    },
+                    "imagePullSecrets": {
+                      "items": {
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "startupProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "statefulSetRecreateJob": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
+                "strategy": {
+                  "properties": {
+                    "rollingUpdate": {
+                      "properties": {
+                        "partition": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "terminationGracePeriodSeconds": {
+                  "type": "integer"
+                },
+                "tolerations": {
+                  "type": "array"
+                },
+                "topologySpreadConstraints": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
             },
             "loki": {
               "properties": {
@@ -16531,6 +19116,33 @@
                     },
                     "timeoutSeconds": {
                       "type": "number"
+                    }
+                  },
+                  "type": "object"
+                },
+                "logline": {
+                  "properties": {
+                    "extraArgs": {
+                      "type": "array"
+                    },
+                    "query": {
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "store": {
+                      "properties": {
+                        "min_date": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "type": "object"
                     }
                   },
                   "type": "object"
@@ -17047,6 +19659,47 @@
                   "type": "object"
                 },
                 "tenants": {
+                  "items": {
+                    "properties": {
+                      "basicAuthUsername": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "clientCertificateCN": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "jwtSubClaim": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "name": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "password": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "passwordHash": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "type": "object"
+                  },
                   "type": "array"
                 },
                 "testSchemaConfig": {
@@ -17374,6 +20027,22 @@
                 },
                 "tenant": {
                   "properties": {
+                    "bearerToken": {
+                      "properties": {
+                        "audience": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "expirationSeconds": {
+                          "maximum": 31536000,
+                          "minimum": 600,
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -17574,6 +20243,9 @@
                     }
                   },
                   "type": "object"
+                },
+                "port": {
+                  "type": "integer"
                 },
                 "readinessProbe": {
                   "properties": {
@@ -17936,6 +20608,17 @@
                       "type": "array"
                     },
                     "ports": {
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                },
+                "gatewayJwks": {
+                  "properties": {
+                    "cidrs": {
+                      "items": {
+                        "type": "string"
+                      },
                       "type": "array"
                     }
                   },
@@ -18601,6 +21284,71 @@
                 },
                 "resources": {
                   "properties": {},
+                  "type": "object"
+                },
+                "service": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "appProtocol": {
+                      "properties": {
+                        "grpc": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "headlessService": {
+                      "properties": {
+                        "annotations": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ipFamilies": {
+                      "type": "array"
+                    },
+                    "ipFamilyPolicy": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "sessionAffinity": {
+                      "type": "string"
+                    },
+                    "sessionAffinityConfig": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
                   "type": "object"
                 },
                 "serviceAccount": {
@@ -21051,6 +23799,9 @@
                     "null"
                   ]
                 },
+                "remoteEvaluationDedicatedQueryPath": {
+                  "type": "boolean"
+                },
                 "replicas": {
                   "type": [
                     "integer",
@@ -21192,6 +23943,1404 @@
                   "properties": {
                     "enabled": {
                       "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
+                "terminationGracePeriodSeconds": {
+                  "type": "integer"
+                },
+                "tolerations": {
+                  "type": "array"
+                },
+                "topologySpreadConstraints": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "rulerQuerier": {
+              "properties": {
+                "affinity": {
+                  "properties": {
+                    "podAntiAffinity": {
+                      "properties": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": {
+                          "items": {
+                            "properties": {
+                              "labelSelector": {
+                                "properties": {
+                                  "matchLabels": {
+                                    "properties": {
+                                      "app.kubernetes.io/component": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/instance": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "topologyKey": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "annotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "autoscaling": {
+                  "properties": {
+                    "behavior": {
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "scaleDown": {
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "scaleUp": {
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "customMetrics": {
+                      "type": "array"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "maxReplicas": {
+                      "type": "integer"
+                    },
+                    "minReplicas": {
+                      "type": "integer"
+                    },
+                    "targetCPUUtilizationPercentage": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "targetMemoryUtilizationPercentage": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "dnsConfig": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "extraArgs": {
+                  "type": "array"
+                },
+                "extraContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "extraEnv": {
+                  "type": "array"
+                },
+                "extraEnvFrom": {
+                  "type": "array"
+                },
+                "extraVolumeMounts": {
+                  "type": "array"
+                },
+                "extraVolumes": {
+                  "type": "array"
+                },
+                "hostAliases": {
+                  "type": "array"
+                },
+                "hostUsers": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "properties": {
+                    "digest": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pullPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "registry": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "repository": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tag": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "initContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "kedaAutoscaling": {
+                  "properties": {
+                    "behavior": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "cooldownPeriod": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "fallback": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxReplicas": {
+                      "type": "integer"
+                    },
+                    "minReplicas": {
+                      "type": "integer"
+                    },
+                    "pollingInterval": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "triggers": {
+                      "items": {
+                        "properties": {
+                          "metadata": {
+                            "properties": {
+                              "authModes": {
+                                "type": "string"
+                              },
+                              "customHeaders": {
+                                "type": "string"
+                              },
+                              "ignoreNullValues": {
+                                "type": "string"
+                              },
+                              "query": {
+                                "type": "string"
+                              },
+                              "serverAddress": {
+                                "type": "string"
+                              },
+                              "threshold": {
+                                "type": "string"
+                              },
+                              "unsafeSsl": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "lifecycle": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "livenessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "podAnnotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podDisruptionBudget": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxUnavailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "minAvailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "unhealthyPodEvictionPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "podLabels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "priorityClassName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readinessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "replicas": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "resizePolicy": {
+                  "type": "array"
+                },
+                "resources": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "service": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "appProtocol": {
+                      "properties": {
+                        "grpc": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "headlessService": {
+                      "properties": {
+                        "annotations": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ipFamilies": {
+                      "type": "array"
+                    },
+                    "ipFamilyPolicy": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "publishNotReadyAddresses": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "sessionAffinity": {
+                      "type": "string"
+                    },
+                    "sessionAffinityConfig": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "serviceAccount": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "automountServiceAccountToken": {
+                      "type": "boolean"
+                    },
+                    "create": {
+                      "type": "boolean"
+                    },
+                    "imagePullSecrets": {
+                      "items": {
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "startupProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "strategy": {
+                  "properties": {
+                    "rollingUpdate": {
+                      "properties": {
+                        "maxSurge": {
+                          "type": "string"
+                        },
+                        "maxUnavailable": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "terminationGracePeriodSeconds": {
+                  "type": "integer"
+                },
+                "tolerations": {
+                  "type": "array"
+                },
+                "topologySpreadConstraints": {
+                  "items": {
+                    "properties": {
+                      "labelSelector": {
+                        "properties": {
+                          "matchLabels": {
+                            "properties": {
+                              "app.kubernetes.io/component": {
+                                "type": "string"
+                              },
+                              "app.kubernetes.io/instance": {
+                                "type": "string"
+                              },
+                              "app.kubernetes.io/name": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "maxSkew": {
+                        "type": "integer"
+                      },
+                      "topologyKey": {
+                        "type": "string"
+                      },
+                      "whenUnsatisfiable": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "rulerQueryFrontend": {
+              "properties": {
+                "affinity": {
+                  "properties": {
+                    "podAntiAffinity": {
+                      "properties": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": {
+                          "items": {
+                            "properties": {
+                              "labelSelector": {
+                                "properties": {
+                                  "matchLabels": {
+                                    "properties": {
+                                      "app.kubernetes.io/component": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/instance": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "topologyKey": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "annotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "autoscaling": {
+                  "properties": {
+                    "behavior": {
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "scaleDown": {
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "scaleUp": {
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "customMetrics": {
+                      "type": "array"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "maxReplicas": {
+                      "type": "integer"
+                    },
+                    "minReplicas": {
+                      "type": "integer"
+                    },
+                    "targetCPUUtilizationPercentage": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "targetMemoryUtilizationPercentage": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "dnsConfig": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "extraArgs": {
+                  "type": "array"
+                },
+                "extraContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "extraEnv": {
+                  "type": "array"
+                },
+                "extraEnvFrom": {
+                  "type": "array"
+                },
+                "extraVolumeMounts": {
+                  "type": "array"
+                },
+                "extraVolumes": {
+                  "type": "array"
+                },
+                "hostAliases": {
+                  "type": "array"
+                },
+                "hostUsers": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "properties": {
+                    "digest": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pullPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "registry": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "repository": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tag": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "initContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "kedaAutoscaling": {
+                  "properties": {
+                    "behavior": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "cooldownPeriod": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "fallback": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxReplicas": {
+                      "type": "integer"
+                    },
+                    "minReplicas": {
+                      "type": "integer"
+                    },
+                    "pollingInterval": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "triggers": {
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "lifecycle": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "livenessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "podAnnotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podDisruptionBudget": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxUnavailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "minAvailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "unhealthyPodEvictionPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "podLabels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "priorityClassName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readinessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "replicas": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "resizePolicy": {
+                  "type": "array"
+                },
+                "resources": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "service": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "appProtocol": {
+                      "properties": {
+                        "grpc": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "headlessService": {
+                      "properties": {
+                        "annotations": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ipFamilies": {
+                      "type": "array"
+                    },
+                    "ipFamilyPolicy": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "publishNotReadyAddresses": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "sessionAffinity": {
+                      "type": "string"
+                    },
+                    "sessionAffinityConfig": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "serviceAccount": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "automountServiceAccountToken": {
+                      "type": "boolean"
+                    },
+                    "create": {
+                      "type": "boolean"
+                    },
+                    "imagePullSecrets": {
+                      "items": {
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "shutdownDelay": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "startupProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "strategy": {
+                  "properties": {
+                    "rollingUpdate": {
+                      "properties": {
+                        "maxSurge": {
+                          "type": "string"
+                        },
+                        "maxUnavailable": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "terminationGracePeriodSeconds": {
+                  "type": "integer"
+                },
+                "tolerations": {
+                  "type": "array"
+                },
+                "topologySpreadConstraints": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "rulerQueryScheduler": {
+              "properties": {
+                "affinity": {
+                  "properties": {
+                    "podAntiAffinity": {
+                      "properties": {
+                        "requiredDuringSchedulingIgnoredDuringExecution": {
+                          "items": {
+                            "properties": {
+                              "labelSelector": {
+                                "properties": {
+                                  "matchLabels": {
+                                    "properties": {
+                                      "app.kubernetes.io/component": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/instance": {
+                                        "type": "string"
+                                      },
+                                      "app.kubernetes.io/name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "topologyKey": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "annotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "dnsConfig": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "extraArgs": {
+                  "type": "array"
+                },
+                "extraContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "extraEnv": {
+                  "type": "array"
+                },
+                "extraEnvFrom": {
+                  "type": "array"
+                },
+                "extraVolumeMounts": {
+                  "type": "array"
+                },
+                "extraVolumes": {
+                  "type": "array"
+                },
+                "hostAliases": {
+                  "type": "array"
+                },
+                "hostUsers": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "properties": {
+                    "digest": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pullPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "registry": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "repository": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tag": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "initContainers": {
+                  "type": [
+                    "string",
+                    "array",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "lifecycle": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "livenessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "podAnnotations": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "podDisruptionBudget": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "maxUnavailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "minAvailable": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "unhealthyPodEvictionPolicy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "podLabels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "properties": {},
+                  "type": "object"
+                },
+                "priorityClassName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readinessProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "replicas": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "resizePolicy": {
+                  "type": "array"
+                },
+                "resources": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "service": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "appProtocol": {
+                      "properties": {
+                        "grpc": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "headlessService": {
+                      "properties": {
+                        "annotations": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "properties": {},
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ipFamilies": {
+                      "type": "array"
+                    },
+                    "ipFamilyPolicy": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "publishNotReadyAddresses": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "sessionAffinity": {
+                      "type": "string"
+                    },
+                    "sessionAffinityConfig": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "serviceAccount": {
+                  "properties": {
+                    "annotations": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "automountServiceAccountToken": {
+                      "type": "boolean"
+                    },
+                    "create": {
+                      "type": "boolean"
+                    },
+                    "imagePullSecrets": {
+                      "items": {
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "startupProbe": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "strategy": {
+                  "properties": {
+                    "rollingUpdate": {
+                      "properties": {
+                        "maxSurge": {
+                          "type": "number"
+                        },
+                        "maxUnavailable": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": {
+                      "type": "string"
                     }
                   },
                   "type": "object"
