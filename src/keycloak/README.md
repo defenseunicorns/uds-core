@@ -17,6 +17,6 @@ This package differs from the [DoD Platform One Big Bang package](https://repo1.
 
 ### Customizing Keycloak
 
-For using custom Java plugins, custom themes (beyond just the client name/image), custom initial realm config or custom PKI trust stores, see the [UDS Identity Config](https://github.com/defenseunicorns/uds-identity-config) repo, which contains all the tools you need to build your own custom config image. If using that repo, the only change to make to UDS Core is to update the `configImage` Helm value in the keycloak chart. This repo also contains very UDS tasks that make working with custom versions of the identity config image easier.
+Use the [UDS Identity Config](https://github.com/defenseunicorns/uds-identity-config) repository to build an image with custom Java plugins, themes, initial realm configuration, or a PKI trust store. Set the Keycloak chart's `configImage` Helm value to your custom image.
 
-_Note: if you are updating the PKI trust store, you'll also need to update the Istio config. the task `uds run -f src/keycloak/tasks.yaml cacert --set IMAGE_NAME=<your config image> --set VERSION=<your image version>` can be used to help you generate the `cacert.b64` file. This contains the `tls.cacert` value you will need to override in the Istio chart config chart._
+If you customize the PKI trust store, also set `tls.cacert` in the Istio admin and tenant gateway values to the base64-encoded trust bundle from your custom image. The `uds run -f src/keycloak/tasks.yaml cacert` task updates the repository defaults from the pinned Identity Config image. It does not accept a custom image or tag.

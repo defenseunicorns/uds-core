@@ -16,6 +16,14 @@ import { GenericKind, RegisterKind } from "kubernetes-fluent-client";
  *
  * `Prometheus` and `PrometheusAgent` objects select `ServiceMonitor` objects using label
  * and namespace selectors.
+ *
+ * Service targets that aren't backed by Pods (for instance manually managed
+ * Endpoints or EndpointSlices) can only be scraped when the endpoint selects
+ * the service port with `port` instead of `targetPort` and `filterRunning` is
+ * set to `false`. Manually created Pods have no such restriction.
+ *
+ * For targets that aren't backed by Pods, you can also consider using the
+ * `ScrapeConfig` CRD.
  */
 export class ServiceMonitor extends GenericKind {
   /**
@@ -90,6 +98,14 @@ export interface Spec {
    * the same name and labels.
    */
   endpoints: Endpoint[];
+  /**
+   * extraScrapeMetrics defines whether to store additional time series for each scrape:
+   * `scrape_timeout_seconds`, `scrape_sample_limit` and `scrape_body_size_bytes`.
+   * These metrics help monitor how close targets are to their configured limits.
+   *
+   * It requires Prometheus >= v3.10.0.
+   */
+  extraScrapeMetrics?: boolean;
   /**
    * fallbackScrapeProtocol defines the protocol to use if a scrape returns blank,
    * unparseable, or otherwise invalid Content-Type.
@@ -411,6 +427,9 @@ export interface Endpoint {
    * by the Service.
    * If a name, it matches against `.spec.containers[].ports[].name` of the Pods.
    * If a number, it matches against `.spec.containers[].ports[].containerPort` of the Pods.
+   *
+   * Because it relies on Pod metadata, endpoints which aren't backed by Pods
+   * are never scraped when `targetPort` is used.
    */
   targetPort?: number | string;
   /**
