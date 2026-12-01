@@ -36,6 +36,8 @@ components:
               - .loki.loki.compactor.image
               - .loki.loki.defaults.statefulSetRecreateJob.image
               - .loki.loki.distributor.image
+              - .loki.loki.gateway.type
+              - .loki.loki.gateway.envoy.image
               - .loki.loki.gateway.image
               - .loki.loki.gateway.metrics.image
               - .loki.loki.global.image

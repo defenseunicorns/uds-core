@@ -193,6 +193,8 @@ lokiCanary:
 
 gateway:
   enabled: true
+  # UDS packages the NGINX image for the Loki gateway.
+  type: nginx
   # Remove default anti-affinity to support single node
   affinity: null
 

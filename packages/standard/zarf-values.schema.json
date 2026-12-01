@@ -15602,31 +15602,7 @@
                   "type": "boolean"
                 },
                 "envoy": {
-                  "properties": {
-                    "image": {
-                      "properties": {
-                        "digest": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "pullPolicy": {
-                          "type": "string"
-                        },
-                        "registry": {
-                          "type": "string"
-                        },
-                        "repository": {
-                          "type": "string"
-                        },
-                        "tag": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  },
+                  "properties": {},
                   "type": "object"
                 },
                 "envoyConfig": {
@@ -16326,13 +16302,6 @@
                     "type": "object"
                   },
                   "type": "array"
-                },
-                "type": {
-                  "enum": [
-                    "nginx",
-                    "envoy"
-                  ],
-                  "type": "string"
                 },
                 "verboseLogging": {
                   "type": "boolean"
