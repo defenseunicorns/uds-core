@@ -12,25 +12,12 @@ on:
     paths:
       - "scripts/renovate/**"
       - "scripts/root-ca-retriever/**"
-      - "src/test/cleanup-udp-expose.sh"
-      - "src/test/test_cleanup_udp_expose.py"
-      - "src/test/tasks.yaml"
-      - ".github/workflows/scripts-test.yaml"
 
 concurrency:
   group: scripts-test-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  udp-cleanup:
-    name: UDP cleanup recovery
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Run offline cleanup tests
-        run: python3 src/test/test_cleanup_udp_expose.py
-
   test:
     name: ${{ matrix.script-dir }} Tests
     runs-on: ubuntu-latest

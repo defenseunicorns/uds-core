@@ -15,9 +15,6 @@ on:
       - ".github/workflows/test-cli-matrix.yaml"
       - "bundles/k3d-standard/**"
       - "bundles/k3d-standard-next/**"
-      - "tasks/deploy.yaml"
-      - "src/test/cleanup-udp-expose.sh"
-      - "src/test/tasks.yaml"
 
 # Abort prior jobs in the same workflow / PR
 concurrency:
