@@ -26022,6 +26022,23 @@
                           "null"
                         ]
                       },
+                      "caCertRef": {
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "optional": {
+                            "type": "boolean"
+                          }
+                        },
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      },
                       "config": {
                         "properties": {
                           "region": {
