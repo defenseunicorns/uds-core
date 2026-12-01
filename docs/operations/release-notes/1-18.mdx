@@ -1,6 +1,6 @@
 ---
 title: UDS Core 1.18
-description: UDS Core 1.18 extends Keycloak ownership checks to client roles and secrets and updates Grafana across all flavors.
+description: UDS Core 1.18 extends Keycloak client ownership checks and includes upgrade guidance for Velero backups and custom Helm values.
 sidebar:
   order: 3.977
 ---
@@ -10,21 +10,26 @@ import { Steps } from "@astrojs/starlight/components";
 > [!NOTE]
 > For general upgrade procedures, see the [Upgrade Overview](/operations/upgrades/overview/).
 
-UDS Core 1.18.0 includes UDS Identity Config 0.33.0 and Grafana 13.3.1. If you handed an existing Keycloak client to the UDS Operator or Fleet Admin, check its recorded owner before upgrading.
+UDS Core 1.18.0 extends Keycloak ownership checks to client roles and secrets and updates Grafana across all flavors. Before upgrading, check ownership on any Keycloak clients that changed hands and review the backup guidance if you use Velero.
 
 ## ⚠ Breaking changes
 
-The `uds` realm now checks ownership when an enrolled service account accesses client roles or secrets.
+Review the changes that affect existing clients, backups, and custom configurations.
 
 | Change | Impact | Action required |
 | --- | --- | --- |
-| Keycloak client ownership | A missing or outdated `created-by` attribute can block SSO reconciliation or deny access to a client's roles or secret. | For affected clients, [check the recorded owner](#identity-config-updates-client-ownership) and set it to the managing service account's client ID if needed. |
+| Keycloak client ownership | A missing or outdated `created-by` attribute can block single sign-on (SSO) reconciliation or deny access to a client's roles or secret. | For affected clients, [check the recorded owner](#identity-config-updates-client-ownership) and set it to the managing service account's client ID if needed. |
+| Velero 1.19 | Velero can no longer restore Restic backups and ignores credentials set through `spec.config.credentialsFile`. | [Check your backups and credentials](#pre-upgrade-steps) before upgrading. |
+| Loki Helm chart 21.6.4 | The chart removes its bundled MinIO and rejects unknown top-level values. | [Review custom Loki values](#pre-upgrade-steps) before upgrading. |
+| Authservice 1.1.11 | Custom request exclusions can match fewer paths. | If you configure `trigger_rules` outside the Core defaults, [review your rules and health checks](#pre-upgrade-steps). |
 
 ## Notable features
 
-This release also changes Keycloak, package metadata, and the development bundle.
+This release includes security fixes and updates to Keycloak, Velero, package metadata, and the development bundle.
 
+- **Authservice and Grafana** include security fixes. See the [Authservice advisory](https://github.com/istio-ecosystem/authservice/security/advisories/GHSA-cmhv-x69g-f9jg) and the [Grafana 13.3.2 changelog](https://github.com/grafana/grafana/blob/v13.3.2/CHANGELOG.md#1332-2026-11-24).
 - **Keycloak** disables hardware-accelerated Base64 encoding and decoding. UDS Core 1.17.2 also includes this fix. [#3240](https://github.com/defenseunicorns/uds-core/pull/3240)
+- **Velero** ships with schemas that match the 1.19 server, so Kubernetes accepts new fields such as `Backup.spec.backupType`. [#3272](https://github.com/defenseunicorns/uds-core/pull/3272)
 - **UDS Core packages** now link to their source repository. [#3220](https://github.com/defenseunicorns/uds-core/pull/3220)
 - **The `k3d-standard-next` development bundle** sets the Pepr watcher memory limit to `768Mi` by default. [#3230](https://github.com/defenseunicorns/uds-core/pull/3230)
 
@@ -34,15 +39,60 @@ The table shows changes since UDS Core 1.17.0. Version 1.17.1 already includes t
 
 | Component | 1.17.0 | 1.18.0 |
 | --- | --- | --- |
+| Alertmanager | 0.34.2 | [0.35.1](https://github.com/prometheus/alertmanager/releases/tag/v0.35.1) |
+| Authservice | 1.1.8 | [1.1.11](https://github.com/istio-ecosystem/authservice/releases/tag/v1.1.11) |
 | Gateway API CRDs | 1.6.3 | [1.7.0](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.7.0) |
-| Grafana | 13.3.0 | [13.3.1](https://github.com/grafana/grafana/releases/tag/v13.3.1) |
-| Grafana Helm chart | 14.3.1 | [14.5.0](https://github.com/grafana-community/helm-charts/releases/tag/grafana-14.5.0) |
+| Grafana | 13.3.0 | [13.3.2](https://github.com/grafana/grafana/releases/tag/v13.3.2) |
+| Grafana Helm chart | 14.3.1 | [14.7.0](https://github.com/grafana-community/helm-charts/releases/tag/grafana-14.7.0) |
 | Grafana UBI 9 minimal image (Iron Bank) | 9.8 | 9.9 |
 | Istio Helm charts (all flavors) and images (upstream and Unicorn) | 1.31.2 | [1.32.0](https://github.com/istio/istio/releases/tag/1.32.0) |
-| Prometheus Operator and config reloader (upstream) | 0.95.1 | [0.95.2](https://github.com/prometheus-operator/prometheus-operator/releases/tag/v0.95.2) |
+| k8s-sidecar (Loki) | 2.14.1 | [2.14.3](https://github.com/kiwigrid/k8s-sidecar/releases/tag/2.14.3) |
+| kube-prometheus-stack Helm chart | 93.1.0 | [94.3.0](https://github.com/prometheus-community/helm-charts/releases/tag/kube-prometheus-stack-94.3.0) |
+| Loki | 3.7.9 | [3.7.11](https://github.com/grafana/loki/releases/tag/v3.7.11) |
+| Loki Helm chart | 19.0.3 | [21.6.4](https://github.com/grafana-community/helm-charts/releases/tag/loki-21.6.4) |
+| Memcached (Loki, Iron Bank and Unicorn) | 1.6.45 | [1.6.46](https://github.com/memcached/memcached/wiki/ReleaseNotes1646) |
+| NGINX (Loki gateway, Iron Bank and Unicorn) | 1.31.7 | [1.31.10](https://github.com/nginx/nginx/releases/tag/release-1.31.10) |
+| Node Exporter | 1.12.1 | [1.13.1](https://github.com/prometheus/node_exporter/releases/tag/v1.13.1) |
+| Prometheus Blackbox Exporter Helm chart | 11.21.1 | [12.0.0](https://github.com/prometheus-community/helm-charts/releases/tag/prometheus-blackbox-exporter-12.0.0) |
+| Prometheus Operator and config reloader | 0.95.1 | [0.95.2](https://github.com/prometheus-operator/prometheus-operator/releases/tag/v0.95.2) |
+| Prometheus webhook certificate generator (Unicorn) | 1.15.12 | 1.15.17 |
+| prometheus-operator-crds Helm chart | 33.0.1 | [33.0.2](https://github.com/prometheus-community/helm-charts/releases/tag/prometheus-operator-crds-33.0.2) |
 | UDS Identity Config | 0.32.6 | [0.33.0](https://github.com/defenseunicorns/uds-identity-config/releases/tag/v0.33.0) |
+| UDS Portal and Helm chart | 0.6.2 | [0.6.3](https://github.com/defenseunicorns/uds-portal/releases/tag/v0.6.3) |
+| Velero | 1.18.4 | [1.19.0](https://github.com/vmware-tanzu/velero/releases/tag/v1.19.0) |
+| Velero Helm chart | 12.2.1 | [12.2.5](https://github.com/vmware-tanzu/helm-charts/releases/tag/velero-12.2.5) |
+| Velero plugin for AWS | 1.14.4 | [1.15.0](https://github.com/vmware-tanzu/velero-plugin-for-aws/releases/tag/v1.15.0) |
+| Velero plugin for Microsoft Azure | 1.14.4 | [1.15.0](https://github.com/vmware-tanzu/velero-plugin-for-microsoft-azure/releases/tag/v1.15.0) |
 
 ## Upgrade considerations
+
+### Pre-upgrade steps
+
+Follow only the steps that apply to your deployment.
+
+<Steps>
+
+1. **Check Velero backup recovery and credentials**
+
+   If you still rely on Restic backups, keep access to a Velero version that can restore them. Before upgrading, create and verify replacement backups for data you still need to recover. See [Velero's 1.19 upgrade guidance](https://velero.io/docs/v1.19/upgrade-to-1.19/).
+
+   UDS Core updates the Velero CRDs and the server and plugin images during the upgrade. You do not need to update them separately.
+
+   If a `BackupStorageLocation` or `VolumeSnapshotLocation` uses `spec.config.credentialsFile`, move those credentials to a `Secret` in the `velero` namespace and reference its name and key through `spec.credential`. See the [Velero 1.19 release notes](https://github.com/vmware-tanzu/velero/releases/tag/v1.19.0).
+
+2. **Review custom Loki Helm values**
+
+   If you use the bundled MinIO subchart, migrate to external object storage before upgrading. Remove unsupported top-level values, including old `minio` overrides. If you enable the Loki rollout operator, review its new failure policy: when its webhook is unavailable, Kubernetes can reject StatefulSet changes and pod evictions in the release namespace. Core continues to use NGINX for the Loki gateway. See the [Loki chart upgrade notes](https://github.com/grafana-community/helm-charts/blob/loki-21.6.4/charts/loki/README.md#upgrading).
+
+3. **Review custom Authservice trigger rules**
+
+   If you supply `trigger_rules`, check that each regular expression exclusion matches the whole path. Verify any health checks that depend on an exclusion. See the [Authservice 1.1.11 release notes](https://github.com/istio-ecosystem/authservice/releases/tag/v1.1.11).
+
+4. **Review custom monitoring settings**
+
+   If a custom Alertmanager or Thanos Ruler configuration needs Kubernetes API access, review the [kube-prometheus-stack changes](https://github.com/prometheus-community/helm-charts/releases/tag/kube-prometheus-stack-94.0.0). The chart no longer mounts service account tokens in those workloads by default. If your platform rejects explicit seccomp profiles, check admission for Blackbox Exporter pods against the chart's new `RuntimeDefault` setting. See the [Blackbox Exporter upgrade notes](https://github.com/prometheus-community/helm-charts/blob/prometheus-blackbox-exporter-12.0.0/charts/prometheus-blackbox-exporter/README.md#to-1200).
+
+</Steps>
 
 ### Identity Config updates: client ownership
 
