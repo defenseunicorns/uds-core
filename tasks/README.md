@@ -12,7 +12,7 @@ Deploy tasks are user to deploy the core packages and bundles. See all available
 
 ## `generate.yaml`
 
-Run `uds run -f tasks/generate.yaml all` from the repository root to install Pepr dependencies and regenerate CRDs, schemas, CA certificate values, and Falco rules. CI runs the same task, then checks for uncommitted generated-file changes. See available tasks with `uds run -f tasks/generate.yaml --list`.
+Run `uds run generate:all` from the repository root to regenerate CRDs and their derived types, schemas, and reference docs, as well as Zarf values schemas, CA certificate values, and Falco rules. The task installs Pepr dependencies and requires `addlicense`, Docker, and [yq](https://github.com/mikefarah/yq). CI runs the same command, then checks for uncommitted changes to generated files.
 
 ## `iac.yaml`
 
