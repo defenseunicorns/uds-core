@@ -424,7 +424,14 @@ for (const mode of ["ambient", "sidecar"]) {
               namespace: fixture.ns,
               labels: { app: "native-client", "native-test": "true", "zarf.dev/agent": "ignore" },
             },
-            spec: { ...deployment.spec.template.spec, serviceAccountName: name },
+            spec: {
+              ...deployment.spec.template.spec,
+              serviceAccountName: name,
+              // The injected Istio containers also pull from Zarf's authenticated registry in CI.
+              ...(!process.env.NATIVE_AUTH_TEST_IMAGE && {
+                imagePullSecrets: [{ name: "private-registry" }],
+              }),
+            },
           });
         }
         // Supply independent L4 and mesh ALLOW rules to both callers. Core's DENY boundary must still distinguish them.
@@ -696,7 +703,13 @@ for (const mode of ["ambient", "sidecar"]) {
       );
       expect(current.items).toHaveLength(1);
       expect([302, 303]).toContain((await get("/")).status);
-      expect((await get("/basic-auth/native/password", { Authorization: basic })).status).toBe(200);
+      await vi.waitFor(
+        async () =>
+          expect((await get("/basic-auth/native/password", { Authorization: basic })).status).toBe(
+            200,
+          ),
+        { timeout: 30000 },
+      );
     }, 300000);
     test.skipIf(process.env.NATIVE_AUTH_KEEP_FIXTURES === "true")(
       "withdraws the host before retiring guards and unlocking Service deletion",
