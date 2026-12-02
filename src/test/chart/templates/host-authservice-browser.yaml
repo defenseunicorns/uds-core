@@ -1,18 +1,19 @@
 # Copyright 2026 Defense Unicorns
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
-{{- range $mode := list "ambient" "sidecar" }}
+{{- range $profile := list "ambient" "sidecar" "ambient-forward" "sidecar-forward" }}
+{{- $mode := trimSuffix "-forward" $profile }}
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: host-auth-browser-{{ $mode }}
+  name: host-auth-browser-{{ $profile }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: httpbin
-  namespace: host-auth-browser-{{ $mode }}
+  namespace: host-auth-browser-{{ $profile }}
 spec:
   selector:
     app: httpbin
@@ -25,13 +26,13 @@ apiVersion: uds.dev/v1alpha1
 kind: Package
 metadata:
   name: browser
-  namespace: host-auth-browser-{{ $mode }}
+  namespace: host-auth-browser-{{ $profile }}
 spec:
   network:
     serviceMesh:
       mode: {{ $mode }}
     expose:
-      - host: browser-protected-{{ $mode }}
+      - host: browser-protected-{{ $profile }}
         service: httpbin
         port: 8000
         targetPort: 80
@@ -39,22 +40,23 @@ spec:
           app: httpbin
   sso:
     - name: Browser login test
-      clientId: host-auth-browser-{{ $mode }}
+      clientId: host-auth-browser-{{ $profile }}
       authservice:
-        exposeHost: browser-protected-{{ $mode }}
+        exposeHost: browser-protected-{{ $profile }}
+        forwardToken: {{ hasSuffix "-forward" $profile }}
         nativeAuthExceptions:
           - name: native-echo
             methods: [GET]
             path:
               exact: /anything/native
       redirectUris:
-        - https://browser-protected-{{ $mode }}.uds.dev/authservice/callback
+        - https://browser-protected-{{ $profile }}.uds.dev/authservice/callback
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: httpbin
-  namespace: host-auth-browser-{{ $mode }}
+  namespace: host-auth-browser-{{ $profile }}
 spec:
   replicas: 1
   selector:

@@ -7,14 +7,18 @@ import { IstioRequestAuthentication } from "../../../crd";
 export const machineHeader = "x-uds-machine-token";
 export const browserHeader = "x-uds-authservice-token";
 
-export function buildAuthenticationPolicies(issuer: string, clientId: string) {
+export function buildAuthenticationPolicies(
+  issuer: string,
+  clientId: string,
+  forwardToken = false,
+) {
   const jwt = { issuer, jwksUri: `${issuer}/protocol/openid-connect/certs` };
   const workload: NonNullable<IstioRequestAuthentication["spec"]> = {
     jwtRules: [browserHeader].map(name => ({
       ...jwt,
       audiences: [clientId],
       fromHeaders: [{ name, prefix: "Bearer " }],
-      forwardOriginalToken: false,
+      forwardOriginalToken: forwardToken,
     })),
   };
   return { workload };

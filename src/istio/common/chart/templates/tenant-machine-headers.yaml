@@ -62,7 +62,7 @@ spec:
                 local credential = headers:get("x-uds-machine-token") or headers:get("x-uds-authservice-token")
                 local marks = handle:streamInfo():dynamicMetadata():get("uds.host_auth")
                 if (marks and marks["host"] and not marks[route]) or
-                   (protected and (not marks or not marks[route] or (marks[route] ~= "native" and not credential))) or
+                   (protected and (not marks or not marks[route] or not marks[route .. "-jwt"] or (marks[route] ~= "native" and not credential))) or
                    (not protected and credential) then
                   handle:respond({[":status"] = "403"}, "")
                 end

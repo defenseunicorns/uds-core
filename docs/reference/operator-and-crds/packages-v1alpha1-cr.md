@@ -562,7 +562,7 @@ Valid Options: FROM_PROTOCOL_DEFAULT, FROM_REQUEST_PORT</td></tr><tr><td style="
     </tr>
   </thead>
   <tbody>
-    <tr><td style="white-space: nowrap;">exposeHost</td><td style="white-space: nowrap;">string</td><td>Host from spec.network.expose in this Package.</td></tr><tr><td style="white-space: nowrap;">nativeAuthExceptions</td><td style="white-space: nowrap;"><a href="#NativeAuthExceptions">NativeAuthExceptions[]</a></td><td>Explicit routes delegated to application authentication. Matching requests are publicly reachable before application authentication; an exception does not authenticate the caller.</td></tr>
+    <tr><td style="white-space: nowrap;">exposeHost</td><td style="white-space: nowrap;">string</td><td>Host from spec.network.expose in this Package.</td></tr><tr><td style="white-space: nowrap;">forwardToken</td><td style="white-space: nowrap;">boolean</td><td>Forward the validated Authservice token to the application. Disabled by default. The application must protect the token from logging and disclosure.</td></tr><tr><td style="white-space: nowrap;">nativeAuthExceptions</td><td style="white-space: nowrap;"><a href="#NativeAuthExceptions">NativeAuthExceptions[]</a></td><td>Explicit routes delegated to application authentication. Matching requests are publicly reachable before application authentication; an exception does not authenticate the caller.</td></tr>
   </tbody>
 </table>
 </div>

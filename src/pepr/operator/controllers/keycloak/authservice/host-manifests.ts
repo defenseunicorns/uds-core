@@ -47,7 +47,11 @@ export function hostManifests(
   const metadataKey = `uds_native_${hostAuthRouteName(pkg, expose)}`;
   const monitors = computeMonitorExemptions(pkg, expose.selector!, true);
   const rules = browser.authservice?.nativeAuthExceptions ?? [];
-  const authenticationSpecs = buildAuthenticationPolicies(issuer, browser.clientId);
+  const authenticationSpecs = buildAuthenticationPolicies(
+    issuer,
+    browser.clientId,
+    browser.authservice?.forwardToken,
+  );
   const authorizationSpecs = buildAuthorizationPolicies(
     issuer,
     browser.clientId,
@@ -96,6 +100,7 @@ export function hostManifests(
             `${expose.service}.${namespace}`,
             expose.service!,
           ],
+          browser.authservice?.forwardToken,
         ),
       },
     },
@@ -117,7 +122,15 @@ export function hostManifests(
     {
       kind: "EnvoyFilter",
       metadata: metadata("forward", gatewayNamespace),
-      spec: buildIngressFilter(host, hostAuthRouteName(pkg, expose), rules, metadataKey, receipt),
+      spec: buildIngressFilter(
+        host,
+        hostAuthRouteName(pkg, expose),
+        rules,
+        metadataKey,
+        receipt,
+        issuer,
+        browser.clientId,
+      ),
     },
   ] as const;
 }

@@ -10,6 +10,7 @@ import {
   kubectl,
   wireHostRequest,
 } from "./helpers/host-authentication";
+import { checkIngressJwt } from "./helpers/host-ingress-jwt";
 import { Direction } from "../../src/pepr/operator/crd/generated/package-v1alpha1";
 
 for (const mode of ["ambient", "sidecar"]) {
@@ -18,6 +19,10 @@ for (const mode of ["ambient", "sidecar"]) {
     const { origin, basic, get, spec } = fixture;
     beforeAll(() => fixture.deploy(), 480000);
     afterAll(() => fixture.cleanup(), 245000);
+
+    test("independently validates Authservice output at ingress", async () => {
+      await checkIngressJwt(fixture.ns, origin, fixture.browser);
+    });
 
     test("uses only the application's Basic credential", async () => {
       expect((await get("/basic-auth/native/password", { Authorization: basic })).status).toBe(200);

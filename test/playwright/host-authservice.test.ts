@@ -38,9 +38,9 @@ async function signInToHost(
   return origin;
 }
 
-for (const mode of ["ambient", "sidecar"]) {
+for (const mode of ["ambient", "sidecar", "ambient-forward", "sidecar-forward"]) {
   test.describe(`host authentication in ${mode}`, () => {
-    test("authenticates a fresh session through the callback and forwards only application auth", async ({
+    test("authenticates through the callback and honors the token forwarding setting", async ({
       page,
     }) => {
       const cookieName = `__Host-host-auth-browser-${mode}-authservice-session-id-cookie`;
@@ -57,12 +57,25 @@ for (const mode of ["ambient", "sidecar"]) {
           "platform cookie reached app",
         ).toBe(false);
         expect(headers.get("cookie")).toContain("app-session=cookie=value==");
-        for (const name of [
-          "x-uds-machine-token",
-          "x-uds-authservice-token",
-          "x-uds-machine-presenter",
-        ])
+        for (const name of ["x-uds-machine-token", "x-uds-machine-presenter"])
           expect(headers.has(name)).toBe(false);
+        const token = headers.get("x-uds-authservice-token");
+        const forwarded = mode.endsWith("-forward") && path === "/headers";
+        expect(Boolean(token), "platform token forwarding").toBe(forwarded);
+        if (forwarded) {
+          const claims = JSON.parse(
+            Buffer.from(token!.replace(/^Bearer /, "").split(".")[1], "base64url").toString(),
+          );
+          expect([claims.aud].flat()).toContain(`host-auth-browser-${mode}`);
+          expect(claims.azp).toBe(`host-auth-browser-${mode}`);
+          expect(claims.exp > Date.now() / 1000).toBe(true);
+          const other = `https://browser-protected-${mode.startsWith("ambient") ? "sidecar" : "ambient"}.${domain}`;
+          const replay = await page.request.get(other + "/headers", {
+            headers: { "x-uds-authservice-token": token! },
+            maxRedirects: 0,
+          });
+          expect([302, 303]).toContain(replay.status());
+        }
       };
       const origin = await signInToHost(page, mode, async origin => {
         expect(

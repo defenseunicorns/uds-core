@@ -7,6 +7,7 @@ import { browserHeader, machineHeader } from "./host-authentication-policies";
 import { ApplyTo, Context, Operation } from "../../../crd/generated/istio/envoyfilter-v1alpha3";
 import { probePath, probePrefix, routeProbePrefix } from "./host-probe-paths";
 import { NativeAuthException, nativeClassifier } from "./native-auth";
+import { ingressJwtPatches } from "./host-ingress-jwt";
 
 export function buildIngressFilter(
   host: string,
@@ -14,10 +15,13 @@ export function buildIngressFilter(
   rules: NativeAuthException[],
   metadataKey: string,
   receipt: string,
+  issuer: string,
+  clientId: string,
 ): NonNullable<IstioEnvoyFilter["spec"]> {
   return {
     workloadSelector: { labels: { app: "tenant-ingressgateway" } },
     configPatches: [
+      ...ingressJwtPatches(host, routeName, issuer, clientId),
       {
         applyTo: ApplyTo.HTTPFilter,
         match: {

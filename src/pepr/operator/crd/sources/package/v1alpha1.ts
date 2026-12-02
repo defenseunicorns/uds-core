@@ -370,6 +370,11 @@ const sso = {
             minLength: 1,
             description: "Host from spec.network.expose in this Package.",
           },
+          forwardToken: {
+            type: "boolean",
+            description:
+              "Forward the validated Authservice token to the application. Disabled by default. The application must protect the token from logging and disclosure.",
+          },
           nativeAuthExceptions: {
             type: "array",
             description:

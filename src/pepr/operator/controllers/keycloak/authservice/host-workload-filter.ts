@@ -27,6 +27,7 @@ export function buildWorkloadFilter(
   receipt: string,
   internalSources: string[],
   internalHosts: string[],
+  forwardToken = false,
 ): NonNullable<TrafficExtension["spec"]> {
   const internal =
     internalSources
@@ -54,7 +55,6 @@ export function buildWorkloadFilter(
     lua: {
       inlineCode: `function envoy_on_request(handle)
   local headers = handle:headers()
-  headers:remove("${browserHeader}")
   headers:remove("${machineHeader}")
   headers:remove("x-uds-probe-key")
   -- Authservice v1.1.11 uses this exact cookie name when no Domain attribute is configured.
@@ -83,6 +83,7 @@ export function buildWorkloadFilter(
   local metadata = handle:streamInfo():dynamicMetadata()
   metadata:set("uds.host_auth", "host", ${JSON.stringify(host)})
 ${nativeClassifier(rules, metadataKey)}
+  if ${forwardToken ? "false" : "true"} or channel ~= "browser" then headers:remove("${browserHeader}") end
   metadata:set("uds.host_auth", "channel", channel)
   metadata:set("uds.host_auth", "rule", rule)
   local info = handle:streamInfo()
@@ -120,7 +121,7 @@ ${nativeClassifier(rules, metadataKey)}
         for _, value in pairs(claims.aud) do if value == ${JSON.stringify(clientId)} then audience = true end end
       else audience = claims.aud == ${JSON.stringify(clientId)} end
     end
-    if not claims or claims.iss ~= ${JSON.stringify(issuer)} or claims.azp ~= ${JSON.stringify(clientId)} or not audience then
+    if not claims or type(claims.exp) ~= "number" or claims.exp <= os.time() or claims.iss ~= ${JSON.stringify(issuer)} or claims.azp ~= ${JSON.stringify(clientId)} or not audience then
       handle:respond({[":status"] = "403"}, "Missing verified browser identity")
     end
   end

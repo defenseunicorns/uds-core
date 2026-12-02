@@ -925,6 +925,11 @@ export interface Authservice {
    */
   exposeHost: string;
   /**
+   * Forward the validated Authservice token to the application. Disabled by default. The
+   * application must protect the token from logging and disclosure.
+   */
+  forwardToken?: boolean;
+  /**
    * Explicit routes delegated to application authentication. Matching requests are publicly
    * reachable before application authentication; an exception does not authenticate the
    * caller.
