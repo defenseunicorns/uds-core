@@ -6,7 +6,7 @@
 {{- $rootEnableHttpsRedirect := .Values.rootDomain.enableHttpsRedirect | default true -}}
 {{- $rootMode := $rootTLS.mode | default ($.Values.tls.mode | default "SIMPLE") -}}
 {{- $rootSupportTLS := $rootTLS.supportTLSV1_2 | default ($.Values.tls.supportTLSV1_2 | default false) -}}
-{{- if .Values.tls }}
+{{- if or .Values.tls.servers .Values.rootDomain.enabled }}
 apiVersion: networking.istio.io/v1
 kind: Gateway
 metadata:

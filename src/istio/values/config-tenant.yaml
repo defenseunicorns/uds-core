@@ -5,6 +5,11 @@ name: tenant
 # Explicit values take precedence, then package variables, then admin.<domain>.
 domain: '{{default .Variables.DOMAIN .Values.global.domain}}'
 tls:
+  # {{ if eq .Pkg.Build.Flavor "unicorn" }}
+  # The Unicorn proxy uses BoringSSL-FIPS-20240407, which rejects X25519MLKEM768.
+  # Keep classical exchange until the image ships a compatible FIPS module.
+  ecdhCurves: [P-256]
+  # {{ end }}
   servers:
     keycloak:
       mode: OPTIONAL_MUTUAL

@@ -115,7 +115,7 @@ components:
               - .istio-admin-gateway.gateway.global.hub
               - .istio-admin-gateway.gateway.global.tag
       - name: uds-istio-config
-        version: 0.2.0
+        version: 0.3.0
         localPath: charts/uds-istio-config
         namespace: istio-admin-gateway
         templatedValuesFiles:
@@ -144,7 +144,7 @@ components:
               - .istio-tenant-gateway.gateway.global.hub
               - .istio-tenant-gateway.gateway.global.tag
       - name: uds-istio-config
-        version: 0.2.0
+        version: 0.3.0
         localPath: charts/uds-istio-config
         namespace: istio-tenant-gateway
         templatedValuesFiles:
@@ -173,7 +173,7 @@ components:
               - .istio-passthrough-gateway.gateway.global.hub
               - .istio-passthrough-gateway.gateway.global.tag
       - name: uds-istio-config
-        version: 0.2.0
+        version: 0.3.0
         localPath: charts/uds-istio-config
         namespace: istio-passthrough-gateway
         templatedValuesFiles:

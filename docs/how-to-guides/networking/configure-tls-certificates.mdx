@@ -181,6 +181,40 @@ overrides:
           value: true
 ```
 
+## TLS key exchange
+
+UDS Core upstream and registry1 terminating gateways prefer the TLS 1.3 hybrid key exchange group `X25519MLKEM768`, which combines classical X25519 with ML-KEM-768. Clients without hybrid support can negotiate `P-256`. The same defaults apply to wildcard and root-domain servers, including servers that authenticate client certificates.
+
+The unicorn flavor configures `P-256` because its current BoringSSL FIPS module does not support `X25519MLKEM768`. Enabling hybrid exchange on that image causes Envoy to reject the TLS listener. A compatible proxy image is required before enabling it for unicorn deployments.
+
+> [!IMPORTANT]
+> Registry1's current Istio 1.31.2 control plane appends inherited `meshConfig.tlsDefaults.ecdhCurves` instead of replacing them. If you configure that mesh-level list, a per-gateway override cannot restrict the listener to the listed groups. Leave the mesh-level curve list unset until Registry1 supplies a control-plane update with nested list replacement support.
+>
+> The current Unicorn proxy also accepts `P-384` despite an explicit `[P-256]` curve list. Its configured default remains `P-256`, but enforcing an exclusive curve list requires a vendor fix.
+
+To use classical key exchange only, override the group list for each gateway that requires it:
+
+```yaml title="uds-bundle.yaml"
+overrides:
+  istio-tenant-gateway:
+    uds-istio-config:
+      values:
+        - path: tls.ecdhCurves
+          value: [P-256] # Disable hybrid key exchange for this gateway.
+```
+
+Use the same override under `istio-admin-gateway` for the admin gateway. Setting the list to `[]` restores the proxy's defaults, which can include hybrid key exchange. This setting applies to ingress TLS termination; it does not configure passthrough TLS or mesh mutual TLS.
+
+With an OpenSSL client that supports `X25519MLKEM768`, verify the negotiated group:
+
+```bash
+openssl s_client -connect my-app.yourdomain.com:443 \
+  -servername my-app.yourdomain.com -tls1_3 \
+  -groups X25519MLKEM768:P-256 -brief </dev/null
+```
+
+On upstream and registry1 deployments, the output should report `X25519MLKEM768`. Unicorn deployments report `P-256` (OpenSSL may display `prime256v1`). Repeat with `-groups P-256` to verify classical fallback. Provide `-CAfile` for a private CA and `-cert` and `-key` if the gateway requires a client certificate.
+
 ## Verification
 
 Test the certificate chain:
