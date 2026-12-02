@@ -11,6 +11,8 @@ import { PROMETHEUS_PRINCIPAL } from "../../utils";
 import { MonitorExemption } from "../../monitoring/monitor-exemptions";
 import { browserHeader, machineHeader } from "./host-authentication-policies";
 import { NativeAuthException, nativeClassifier } from "./native-auth";
+import { probePath, probePrefix, routeProbePrefix } from "./host-probe-paths";
+export { probePath, probePrefix } from "./host-probe-paths";
 
 export function buildWorkloadFilter(
   isSidecar: boolean,
@@ -55,6 +57,29 @@ export function buildWorkloadFilter(
   headers:remove("${browserHeader}")
   headers:remove("${machineHeader}")
   headers:remove("x-uds-probe-key")
+  -- Authservice v1.1.11 uses this exact cookie name when no Domain attribute is configured.
+  -- Read every Cookie field before mutating the header map. Keep app pairs and field order.
+  local cookies = {}
+  local changed = false
+  for index = 0, headers:getNumValues("cookie") - 1 do
+    local field = headers:getAtIndex("cookie", index)
+    local kept = {}
+    local removed = false
+    for pair in field:gmatch("[^;]+") do
+      if pair:match("^%s*([^=;%s]+)%s*=") == ${JSON.stringify(`__Host-${clientId}-authservice-session-id-cookie`)} then
+        removed = true
+      else
+        table.insert(kept, pair)
+      end
+    end
+    changed = changed or removed
+    if not removed then table.insert(cookies, field)
+    elseif #kept > 0 then table.insert(cookies, table.concat(kept, ";")) end
+  end
+  if changed then
+    headers:remove("cookie")
+    if #cookies > 0 then headers:add("cookie", table.concat(cookies, "; ")) end
+  end
   local metadata = handle:streamInfo():dynamicMetadata()
   metadata:set("uds.host_auth", "host", ${JSON.stringify(host)})
 ${nativeClassifier(rules, metadataKey)}
@@ -67,17 +92,24 @@ ${nativeClassifier(rules, metadataKey)}
     if tls then principal = tls:uriSanPeerCertificate()[1] end
   end
   local destinationPort = info:downstreamLocalAddress():match(":(%d+)$")
-  if principal == ${JSON.stringify(`spiffe://${PROMETHEUS_PRINCIPAL}`)} and (${metrics}) then return end
   local authority = (headers:get(":authority") or ""):lower():match("^([^:]+)")
   local approvedInternal = channel == "native" and destinationPort == "${port}" and (${internal}) and (${approvedHost})
-  local approvedGateway = principal == "spiffe://cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway" and authority == ${JSON.stringify(host)} and destinationPort == "${port}"
-  if not approvedGateway and not approvedInternal then
-    handle:respond({[":status"] = "403"}, "Unapproved host or mesh source")
+  local gatewayPeer = principal == "spiffe://cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway" and authority == ${JSON.stringify(host)}
+  local approvedGateway = gatewayPeer and destinationPort == "${port}"
+  if path:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} or decoded:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} or path:sub(1, ${routeProbePrefix.length}) == ${JSON.stringify(routeProbePrefix)} or decoded:sub(1, ${routeProbePrefix.length}) == ${JSON.stringify(routeProbePrefix)} then
+    if approvedGateway and method == "GET" and path == ${JSON.stringify(probePath(routeName))} then
+      handle:respond({[":status"] = "204", ["x-uds-host-generation"] = ${JSON.stringify(routeName)}, ["x-uds-guard-receipt"] = ${JSON.stringify(receipt)}, ["x-uds-proxy-id"] = os.getenv("POD_NAME") or os.getenv("INSTANCE_IP") or "unknown"}, "")
+    elseif gatewayPeer and method == "GET" and path:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} and path ~= ${JSON.stringify(probePath(routeName))} then
+      -- Ingress has checked the current receipt. Let another retained generation answer its probe.
+      return
+    else
+      handle:respond({[":status"] = "403"}, "Private enforcement probe")
+    end
     return
   end
-  if path:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} then
-    if method ~= "GET" or path ~= ${JSON.stringify(probePath(routeName))} then return end
-    handle:respond({[":status"] = "204", ["x-uds-host-generation"] = ${JSON.stringify(routeName)}, ["x-uds-guard-receipt"] = ${JSON.stringify(receipt)}, ["x-uds-proxy-id"] = os.getenv("POD_NAME") or os.getenv("INSTANCE_IP") or "unknown"}, "")
+  if principal == ${JSON.stringify(`spiffe://${PROMETHEUS_PRINCIPAL}`)} and (${metrics}) then return end
+  if not approvedGateway and not approvedInternal then
+    handle:respond({[":status"] = "403"}, "Unapproved host or mesh source")
     return
   end
   if channel == "browser" then
@@ -95,10 +127,4 @@ ${nativeClassifier(rules, metadataKey)}
 end`,
     },
   };
-}
-
-export const probePrefix = "/.well-known/uds-host-auth/";
-
-export function probePath(routeName: string): string {
-  return `${probePrefix}${routeName}`;
 }

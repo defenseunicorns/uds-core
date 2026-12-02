@@ -5,12 +5,28 @@
 import { Direction, Expose, RemoteGenerated, RemoteProtocol, UDSPackage } from "../../../crd";
 import { selectorsOverlap } from "../../../crd/validators/host-authentication";
 
+export function resolveNativeInternalSources(pkg: UDSPackage): Map<string, string[]> {
+  return new Map(
+    (pkg.spec?.network?.expose ?? [])
+      .filter(expose => pkg.spec?.sso?.some(s => s.authservice?.exposeHost === expose.host))
+      .map(expose => [expose.host!, nativeInternalSources(pkg, expose)]),
+  );
+}
+
 /** Explicit mesh ingress rules still require a native exception and the application's credential. */
 export function nativeInternalSources(pkg: UDSPackage, expose: Expose): string[] {
   const port = expose.targetPort ?? expose.port!;
   return [
     ...new Set(
       (pkg.spec?.network?.allow ?? []).flatMap(rule => {
+        if (rule.remoteNamespace === "" || rule.remoteNamespace === "*") return [];
+        if (
+          rule.remoteServiceAccount &&
+          !/^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(rule.remoteServiceAccount)
+        )
+          return [];
+        // Mesh principals cannot express pod labels. Do not turn a selector into a namespace grant.
+        if (Object.keys(rule.remoteSelector ?? {}).length && !rule.remoteServiceAccount) return [];
         if (
           rule.remoteProtocol === RemoteProtocol.UDP ||
           rule.direction !== Direction.Ingress ||

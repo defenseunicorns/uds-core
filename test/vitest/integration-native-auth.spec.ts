@@ -4,7 +4,13 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { hostAuthenticationFixture, hostRequest, kubectl } from "./helpers/host-authentication";
+import {
+  hostAuthenticationFixture,
+  hostRequest,
+  kubectl,
+  wireHostRequest,
+} from "./helpers/host-authentication";
+import { Direction } from "../../src/pepr/operator/crd/generated/package-v1alpha1";
 
 for (const mode of ["ambient", "sidecar"]) {
   describe.sequential(`native application authentication (${mode})`, () => {
@@ -39,6 +45,100 @@ for (const mode of ["ambient", "sidecar"]) {
       for (const name of ["x-uds-machine-token", "x-uds-authservice-token", "x-uds-probe-key"])
         expect(headers.has(name)).toBe(false);
     });
+    test("removes a real pending platform cookie while preserving app cookie pairs", async () => {
+      const login = await get("/");
+      const pending = login.headers.get("set-cookie")!.split(";")[0];
+      const name = pending.split("=")[0];
+      expect(name).toBe(`__Host-${fixture.browser}-authservice-session-id-cookie`);
+      const response = await wireHostRequest(origin, new URL(origin).hostname, {
+        path: "/headers",
+        headers: {
+          Authorization: basic,
+          Cookie: ["app=first=a=b; " + pending, `app=second; ${name}-app=keep`],
+        },
+      });
+      expect(response.status).toBe(200);
+      const received = new Headers((await response.json()).headers);
+      const pairs = (received.get("cookie") ?? "").split(";").map(pair => pair.trim());
+      expect(
+        pairs.some(pair => pair.startsWith(name + "=")),
+        "platform cookie reached app",
+      ).toBe(false);
+      expect(pairs).toEqual(["app=first=a=b", "app=second", `${name}-app=keep`]);
+      expect(received.get("authorization")).toBe(basic);
+      const onlyPlatform = await get("/headers", { Cookie: pending });
+      expect(new Headers((await onlyPlatform.json()).headers).has("cookie")).toBe(false);
+    });
+    test.each([false, true])(
+      "preserves explicit default authority on the wire (HTTP/2=%s)",
+      async http2 => {
+        const host = new URL(origin).hostname;
+        for (const authority of [host, host + ":443"]) {
+          const response = await wireHostRequest(origin, authority, { http2 });
+          expect([302, 303]).toContain(response.status);
+          expect(new URL(response.headers.get("location")!).searchParams.get("redirect_uri")).toBe(
+            origin + "/authservice/callback",
+          );
+          const native = await wireHostRequest(origin, authority, {
+            http2,
+            path: "/basic-auth/native/password",
+            headers: { Authorization: basic },
+          });
+          expect(native.status).toBe(200);
+          const challenge = await wireHostRequest(origin, authority, {
+            http2,
+            path: "/basic-auth/native/password",
+          });
+          expect(challenge.status).toBe(401);
+        }
+        const wrongPort = await wireHostRequest(origin, host + ":8443", {
+          http2,
+          path: "/headers",
+          headers: { "x-forwarded-host": host, "x-forwarded-port": "443" },
+        });
+        expect(wrongPort.status).toBe(403);
+        const sibling = await wireHostRequest(origin, fixture.ns + "-public.uds.dev", {
+          http2,
+          path: "/headers",
+          headers: { Authorization: basic },
+        });
+        expect(sibling.status).toBe(421);
+        const siblingHost = fixture.ns + "-public.uds.dev";
+        const matchingSni = await wireHostRequest(`https://${siblingHost}`, siblingHost, {
+          http2,
+          path: "/headers",
+          headers: { Authorization: basic },
+        });
+        expect(matchingSni.status).toBe(200);
+      },
+    );
+    test("keeps Core probe paths private when a broad native exception matches", async () => {
+      const original = spec.sso[0].authservice.nativeAuthExceptions;
+      spec.sso[0].authservice.nativeAuthExceptions = [
+        ...original,
+        { name: "well-known", methods: ["GET", "POST"], path: { prefix: "/.well-known/" } },
+      ];
+      try {
+        await fixture.update();
+        for (const path of [
+          "/.well-known/uds-host-auth/anything",
+          "/.well-known/uds-host-auth%2Fanything",
+          "/.well-known/uds-host-route/anything",
+          "/.well-known/uds-host-route%2Fanything",
+          "/.well-known/uds-host-route/" + "a".repeat(32),
+        ]) {
+          const response = await get(path, { "x-uds-probe-key": "spoofed" });
+          expect(response.status, path).toBe(403);
+        }
+        await vi.waitFor(
+          async () => expect((await get("/.well-known/openid-configuration")).status).toBe(404),
+          { timeout: 30000 },
+        );
+      } finally {
+        spec.sso[0].authservice.nativeAuthExceptions = original;
+        await fixture.update();
+      }
+    }, 300000);
     test.each([
       "/",
       "/anything",
@@ -273,6 +373,154 @@ for (const mode of ["ambient", "sidecar"]) {
       }
       expect((await get("/headers", { Authorization: basic })).status).toBe(200);
     });
+    test("binds internal native access to the granted service account despite independent connectivity", async () => {
+      const original = spec.network.allow;
+      const grant = {
+        direction: Direction.Ingress,
+        selector: { app: "httpbin" },
+        remoteNamespace: fixture.ns,
+        remoteSelector: { "native-test": "true" },
+        port: 80,
+        remoteServiceAccount: undefined as string | undefined,
+      };
+      spec.network.allow = [grant];
+      const deployment = JSON.parse(
+        await kubectl(["get", "deployment", "httpbin", "-n", fixture.ns, "-o", "json"]),
+      );
+      const names = ["native-allowed", "native-other"];
+      const query = async (name: string, path: string) => {
+        const url = `http://httpbin.${fixture.ns}.svc.cluster.local:8000${path}`;
+        const code = `import urllib.request,urllib.error\nr=urllib.request.Request(${JSON.stringify(url)},headers={'Authorization':${JSON.stringify(basic)}})\ntry:\n x=urllib.request.urlopen(r,timeout=10); print(x.status)\nexcept urllib.error.HTTPError as e: print(e.code)`;
+        return Number(
+          (
+            await kubectl([
+              "exec",
+              name,
+              "-n",
+              fixture.ns,
+              "-c",
+              "httpbin",
+              "--",
+              "python3",
+              "-c",
+              code,
+            ])
+          ).trim(),
+        );
+      };
+      try {
+        await fixture.update();
+        for (const name of names) {
+          await fixture.apply({
+            apiVersion: "v1",
+            kind: "ServiceAccount",
+            metadata: { name, namespace: fixture.ns },
+          });
+          await fixture.apply({
+            apiVersion: "v1",
+            kind: "Pod",
+            metadata: {
+              name,
+              namespace: fixture.ns,
+              labels: { app: "native-client", "native-test": "true", "zarf.dev/agent": "ignore" },
+            },
+            spec: { ...deployment.spec.template.spec, serviceAccountName: name },
+          });
+        }
+        // Supply independent L4 and mesh ALLOW rules to both callers. Core's DENY boundary must still distinguish them.
+        for (const direction of ["Ingress", "Egress"]) {
+          await fixture.apply({
+            apiVersion: "networking.k8s.io/v1",
+            kind: "NetworkPolicy",
+            metadata: { name: "native-client-" + direction.toLowerCase(), namespace: fixture.ns },
+            spec: { podSelector: {}, policyTypes: [direction], [direction.toLowerCase()]: [{}] },
+          });
+        }
+        await fixture.apply({
+          apiVersion: "security.istio.io/v1",
+          kind: "AuthorizationPolicy",
+          metadata: { name: "native-client-connectivity", namespace: fixture.ns },
+          spec: {
+            ...(mode === "sidecar"
+              ? { selector: { matchLabels: { app: "httpbin" } } }
+              : {
+                  targetRefs: [
+                    {
+                      group: "gateway.networking.k8s.io",
+                      kind: "Gateway",
+                      name: fixture.browser + "-waypoint",
+                    },
+                  ],
+                }),
+            action: "ALLOW",
+            rules: [
+              {
+                from: [
+                  {
+                    source: {
+                      principals: names.map(name => `cluster.local/ns/${fixture.ns}/sa/${name}`),
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        });
+        for (const name of names)
+          await kubectl([
+            "wait",
+            "pod/" + name,
+            "-n",
+            fixture.ns,
+            "--for=condition=Ready",
+            "--timeout=120s",
+          ]);
+        for (const name of names)
+          await vi.waitFor(
+            async () => expect(await query(name, "/basic-auth/native/password")).toBe(403),
+            { timeout: 30000 },
+          );
+        grant.remoteServiceAccount = "native-allowed";
+        await fixture.update();
+        await vi.waitFor(
+          async () =>
+            expect(await query("native-allowed", "/basic-auth/native/password")).toBe(200),
+          { timeout: 30000 },
+        );
+        expect(await query("native-other", "/basic-auth/native/password")).toBe(403);
+        expect(await query("native-allowed", "/anything")).toBe(403);
+      } finally {
+        spec.network.allow = original;
+        await fixture.update();
+        await kubectl([
+          "delete",
+          "authorizationpolicy",
+          "native-client-connectivity",
+          "-n",
+          fixture.ns,
+          "--ignore-not-found",
+        ]);
+        await kubectl([
+          "delete",
+          "networkpolicy",
+          "native-client-ingress",
+          "native-client-egress",
+          "-n",
+          fixture.ns,
+          "--ignore-not-found",
+        ]);
+        for (const name of names)
+          await kubectl([
+            "delete",
+            "pod",
+            name,
+            "-n",
+            fixture.ns,
+            "--ignore-not-found",
+            "--wait=false",
+          ]);
+      }
+    }, 480000);
     test("protects the published Service against removal and selector changes", async () => {
       await expect(kubectl(["delete", "service", "httpbin", "-n", fixture.ns])).rejects.toThrow();
       await expect(
@@ -287,7 +535,13 @@ for (const mode of ["ambient", "sidecar"]) {
           JSON.stringify({ spec: { selector: { app: "httpbin2" } } }),
         ]),
       ).rejects.toThrow();
-      expect((await get("/basic-auth/native/password", { Authorization: basic })).status).toBe(200);
+      await vi.waitFor(
+        async () =>
+          expect((await get("/basic-auth/native/password", { Authorization: basic })).status).toBe(
+            200,
+          ),
+        { timeout: 30000 },
+      );
     });
     test("rejects unsafe exception changes at admission", async () => {
       const changed = structuredClone(spec);
@@ -318,6 +572,7 @@ for (const mode of ["ambient", "sidecar"]) {
     });
     test("keeps old protection while changing and revoking exceptions", async () => {
       const original = structuredClone(spec.sso[0].authservice.nativeAuthExceptions);
+      spec.network.expose[0].description = "renamed during revocation";
       spec.sso[0].authservice.nativeAuthExceptions = original.filter(r => r.name !== "basic");
       await fixture.update();
       await vi.waitFor(
@@ -337,6 +592,111 @@ for (const mode of ["ambient", "sidecar"]) {
           ),
         { timeout: 30000 },
       );
+    }, 300000);
+    test("converges a Service and port change while revoking an exception", async () => {
+      const originalExpose = structuredClone(spec.network.expose[0]);
+      const originalRules = structuredClone(spec.sso[0].authservice.nativeAuthExceptions);
+      const service = JSON.parse(
+        await kubectl(["get", "service", originalExpose.service, "-n", fixture.ns, "-o", "json"]),
+      );
+      const routes = () =>
+        kubectl([
+          "get",
+          "virtualservices",
+          "-n",
+          fixture.ns,
+          "-l",
+          "uds/for=host-auth",
+          "-o",
+          "json",
+        ]).then(value => JSON.parse(value).items);
+      const previousName = (await routes())[0].metadata.name;
+      await fixture.apply({
+        apiVersion: "v1",
+        kind: "Service",
+        metadata: { name: "replacement", namespace: fixture.ns },
+        spec: {
+          selector: service.spec.selector,
+          ports: [{ name: "http", port: 9000, targetPort: 80 }],
+        },
+      });
+      try {
+        spec.network.expose[0] = {
+          ...originalExpose,
+          service: "replacement",
+          port: 9000,
+          description: "replacement route",
+        };
+        spec.sso[0].authservice.nativeAuthExceptions = originalRules.filter(
+          rule => rule.name !== "basic",
+        );
+        await fixture.update();
+        expect(
+          (await get("/basic-auth/native/password", { Authorization: basic })).status,
+        ).not.toBe(200);
+        await vi.waitFor(
+          async () =>
+            expect([302, 303]).toContain(
+              (await get("/basic-auth/native/password", { Authorization: basic })).status,
+            ),
+          { timeout: 30000 },
+        );
+        await vi.waitFor(
+          async () => expect((await get("/headers", { Authorization: basic })).status).toBe(200),
+          { timeout: 30000 },
+        );
+        const current = await routes();
+        expect(current).toHaveLength(1);
+        expect(current[0].metadata.name).toBe(previousName);
+        expect(current[0].spec.http[0].route[0].destination.port.number).toBe(9000);
+      } finally {
+        spec.network.expose[0] = originalExpose;
+        spec.sso[0].authservice.nativeAuthExceptions = originalRules;
+        await fixture.update();
+        await kubectl(["delete", "service", "replacement", "-n", fixture.ns, "--ignore-not-found"]);
+      }
+    }, 480000);
+    test("recovers from duplicate owned catch-all routes", async () => {
+      const listed = JSON.parse(
+        await kubectl([
+          "get",
+          "virtualservices",
+          "-n",
+          fixture.ns,
+          "-l",
+          "uds/for=host-auth",
+          "-o",
+          "json",
+        ]),
+      );
+      const original = listed.items[0];
+      const duplicate = {
+        ...original,
+        metadata: {
+          name: original.metadata.name + "-copy",
+          namespace: fixture.ns,
+          labels: original.metadata.labels,
+          ownerReferences: original.metadata.ownerReferences,
+        },
+      };
+      await fixture.apply(duplicate);
+      spec.network.expose[0].description = "recover duplicate routes";
+      await fixture.update();
+      const current = JSON.parse(
+        await kubectl([
+          "get",
+          "virtualservices",
+          "-n",
+          fixture.ns,
+          "-l",
+          "uds/for=host-auth",
+          "-o",
+          "json",
+        ]),
+      );
+      expect(current.items).toHaveLength(1);
+      expect([302, 303]).toContain((await get("/")).status);
+      expect((await get("/basic-auth/native/password", { Authorization: basic })).status).toBe(200);
     }, 300000);
     test.skipIf(process.env.NATIVE_AUTH_KEEP_FIXTURES === "true")(
       "withdraws the host before retiring guards and unlocking Service deletion",

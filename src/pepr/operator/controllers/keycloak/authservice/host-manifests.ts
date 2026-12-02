@@ -25,6 +25,7 @@ export function hostManifests(
   browser: Sso,
   namespaceUid: string,
   receipt: string = randomUUID(),
+  internalSources: string[] = nativeInternalSources(pkg, expose),
 ) {
   const namespace = pkg.metadata!.namespace!;
   const metadata = createMetadata(pkg, expose, namespaceUid);
@@ -45,7 +46,6 @@ export function hostManifests(
   const issuer = `https://sso.${UDSConfig.domain}/realms/uds`;
   const metadataKey = `uds_native_${hostAuthRouteName(pkg, expose)}`;
   const monitors = computeMonitorExemptions(pkg, expose.selector!, true);
-  const internalSources = nativeInternalSources(pkg, expose);
   const rules = browser.authservice?.nativeAuthExceptions ?? [];
   const authenticationSpecs = buildAuthenticationPolicies(issuer, browser.clientId);
   const authorizationSpecs = buildAuthorizationPolicies(

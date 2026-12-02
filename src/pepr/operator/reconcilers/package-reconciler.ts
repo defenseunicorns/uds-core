@@ -12,6 +12,7 @@ import {
   purgeHostPolicies,
   resolveHostSelectors,
 } from "../controllers/keycloak/authservice/host-resources";
+import { resolveNativeInternalSources } from "../controllers/keycloak/authservice/host-internal-sources";
 import { Component, setupLogger } from "../../logger";
 import { caBundleConfigMap } from "../controllers/ca-bundles/ca-bundle";
 import { UDSConfig } from "../controllers/config/config";
@@ -156,6 +157,7 @@ async function reconcilePackageFlow(pkg: UDSPackage): Promise<void> {
   // resolve selectors -> configure Keycloak clients -> apply host policies and filters
   // -> mesh authorization/injection -> Authservice chains -> ingress routes -> retire old resources.
   await resolveHostSelectors(pkg);
+  const nativeSources = resolveNativeInternalSources(pkg);
   const netPol = await networkPolicies(pkg, namespace!, istioMode);
   let ssoClients = new Map<string, Client>();
   let authserviceClients: AuthserviceClient[] = [];
@@ -163,7 +165,7 @@ async function reconcilePackageFlow(pkg: UDSPackage): Promise<void> {
   if (UDSConfig.isIdentityDeployed) {
     // Configure Keycloak clients before generating host policy subjects.
     ssoClients = await keycloak(pkg);
-    await applyHostPolicies(pkg);
+    await applyHostPolicies(pkg, nativeSources);
   } else if (pkg.spec?.sso) {
     log.error("Identity & Authorization is not deployed, but the package has SSO configuration");
     throw new Error(

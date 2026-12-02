@@ -7,6 +7,7 @@ import { getFqdn } from "../../controllers/domain-utils";
 import { getWaypointName } from "../../controllers/istio/waypoint-utils";
 import { validateNativeAuthExceptions } from "../../controllers/keycloak/authservice/native-auth";
 import { Mode } from "../generated/package-v1alpha1";
+import { isHostProbePath } from "../../controllers/keycloak/authservice/host-probe-paths";
 
 export function selectorsOverlap(a: Record<string, string>, b: Record<string, string>) {
   return Object.entries(a).every(([key, value]) => !Object.hasOwn(b, key) || b[key] === value);
@@ -30,7 +31,10 @@ function callbackConflict(client: Sso, callback: URL) {
     if (!route || !URL.canParse(route, client.rootUrl)) return false;
     const url = new URL(route, client.rootUrl);
     const path = url.pathname.replace(/\/{2,}/g, "/");
-    return url.origin === callback.origin && (path === callback.pathname || path === "/logout");
+    return (
+      url.origin === callback.origin &&
+      (path === callback.pathname || path === "/logout" || isHostProbePath(path))
+    );
   });
 }
 
@@ -99,9 +103,10 @@ export function validateHostAuthentication(pkg: UDSPackage): string | undefined 
       raw !== uri.origin + uri.pathname ||
       uri.pathname === "/" ||
       uri.pathname === "/logout" ||
+      isHostProbePath(uri.pathname) ||
       /[%*]|\/\//.test(uri.pathname)
     ) {
-      return "First browser redirect URI must be an exact HTTPS callback on the exposed host, distinct from / and /logout";
+      return "First browser redirect URI must be an exact HTTPS callback on the exposed host, distinct from /, /logout, and Core probe paths";
     }
     const exceptionError = validateNativeAuthExceptions(
       browser.authservice!.nativeAuthExceptions ?? [],

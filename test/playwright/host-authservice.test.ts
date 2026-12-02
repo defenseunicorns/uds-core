@@ -7,7 +7,11 @@ import { domain } from "./uds.config";
 
 test.use({ storageState: { cookies: [], origins: [] }, trace: "off" });
 
-async function signInToHost(page: Page, mode: string): Promise<string> {
+async function signInToHost(
+  page: Page,
+  mode: string,
+  beforeLogin?: (origin: string) => Promise<void>,
+): Promise<string> {
   const origin = `https://browser-protected-${mode}.${domain}`;
   await page.goto(origin + "/headers");
   await expect(page).toHaveURL(
@@ -16,6 +20,7 @@ async function signInToHost(page: Page, mode: string): Promise<string> {
       url.searchParams.get("client_id") === `host-auth-browser-${mode}` &&
       url.searchParams.get("redirect_uri") === origin + "/authservice/callback",
   );
+  await beforeLogin?.(origin);
   const callback = page.waitForRequest(req => {
     const url = new URL(req.url());
     return (
@@ -38,19 +43,52 @@ for (const mode of ["ambient", "sidecar"]) {
     test("authenticates a fresh session through the callback and forwards only application auth", async ({
       page,
     }) => {
-      const origin = await signInToHost(page, mode);
-      const response = await page.request.get(origin + "/headers", {
-        headers: { Authorization: "Basic YXBwOnRlc3Q=" },
+      const cookieName = `__Host-host-auth-browser-${mode}-authservice-session-id-cookie`;
+      const assertAppHeaders = async (origin: string, path: string) => {
+        const response = await page.request.get(origin + path, {
+          headers: { Authorization: "Basic YXBwOnRlc3Q=" },
+          maxRedirects: 0,
+        });
+        expect(response.status()).toBe(200);
+        const headers = new Headers((await response.json()).headers);
+        expect(headers.get("authorization")).toBe("Basic YXBwOnRlc3Q=");
+        expect(
+          (headers.get("cookie") ?? "").includes(cookieName + "="),
+          "platform cookie reached app",
+        ).toBe(false);
+        expect(headers.get("cookie")).toContain("app-session=cookie=value==");
+        for (const name of [
+          "x-uds-machine-token",
+          "x-uds-authservice-token",
+          "x-uds-machine-presenter",
+        ])
+          expect(headers.has(name)).toBe(false);
+      };
+      const origin = await signInToHost(page, mode, async origin => {
+        expect(
+          (await page.context().cookies(origin)).some(cookie => cookie.name === cookieName),
+        ).toBe(true);
+        await page
+          .context()
+          .addCookies([
+            { name: "app-session", value: "cookie=value==", url: origin, secure: true },
+          ]);
+        await assertAppHeaders(origin, "/anything/native");
       });
-      expect(response.status()).toBe(200);
-      const headers = new Headers((await response.json()).headers);
-      expect(headers.get("Authorization")).toBe("Basic YXBwOnRlc3Q=");
-      for (const name of [
-        "x-uds-machine-token",
-        "x-uds-authservice-token",
-        "x-uds-machine-presenter",
-      ])
-        expect(headers.has(name)).toBe(false);
+      expect(
+        (await page.context().cookies(origin)).some(cookie => cookie.name === cookieName),
+      ).toBe(true);
+      await assertAppHeaders(origin, "/headers");
+      await assertAppHeaders(origin, "/anything/native");
+      const logout = await page.request.get(origin + "/logout", { maxRedirects: 0 });
+      expect([302, 303]).toContain(logout.status());
+      expect(
+        (await page.context().cookies(origin)).some(cookie => cookie.name === cookieName),
+      ).toBe(false);
+      expect([302, 303]).toContain(
+        (await page.request.get(origin + "/headers", { maxRedirects: 0 })).status(),
+      );
+      await assertAppHeaders(origin, "/anything/native");
     });
   });
 }

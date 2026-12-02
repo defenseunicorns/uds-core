@@ -12,6 +12,11 @@ import * as utils from "../utils";
 import { getPackageId, getSharedAnnotationKey, istioResources } from "./istio-resources";
 import * as seMod from "./service-entry";
 import * as vsMod from "./virtual-service";
+import {
+  publishHostRoute,
+  waitForHostRouteRetirement,
+} from "../keycloak/authservice/host-readiness";
+import { UDSConfig } from "../config/config";
 
 vi.mock("../keycloak/authservice/host-readiness", () => ({
   publishHostRoute: vi.fn(async (_pkg, _expose, _browser, route) =>
@@ -43,6 +48,7 @@ vi.mock("pepr", () => {
 });
 
 describe("istio-resources (ingress)", () => {
+  const originalDomain = UDSConfig.domain;
   const pkgBase: UDSPackage = {
     apiVersion: "uds.dev/v1alpha1",
     kind: "Package",
@@ -63,6 +69,8 @@ describe("istio-resources (ingress)", () => {
   const listProtectedRoutes = vi.fn();
 
   beforeEach(() => {
+    vi.clearAllMocks();
+    UDSConfig.domain = "uds.dev";
     // Create stable spies once per test
     applyVS = vi.fn(async () => undefined);
     applySE = vi.fn(async () => undefined);
@@ -91,7 +99,7 @@ describe("istio-resources (ingress)", () => {
 
     // Stub generators with predictable payloads
     vi.spyOn(vsMod, "generateIngressVirtualService").mockImplementation(
-      (expose, ns, pkgName, gen): IstioVirtualService => {
+      (expose, ns, pkgName, gen, ownerReferences): IstioVirtualService => {
         return {
           apiVersion: "networking.istio.io/v1",
           kind: "VirtualService",
@@ -99,8 +107,13 @@ describe("istio-resources (ingress)", () => {
             name: `vs-${expose.host}`,
             namespace: ns,
             labels: { "uds/package": pkgName, "uds/generation": gen },
+            ownerReferences,
           },
-          spec: { hosts: [`${expose.host}.uds.dev`], http: [{}] },
+          spec: {
+            hosts: [`${expose.host}.uds.dev`],
+            gateways: ["istio-tenant-gateway/tenant-gateway"],
+            http: [{}],
+          },
         } as unknown as IstioVirtualService;
       },
     );
@@ -124,6 +137,7 @@ describe("istio-resources (ingress)", () => {
   });
 
   afterEach(() => {
+    UDSConfig.domain = originalDomain;
     vi.restoreAllMocks();
   });
 
@@ -219,6 +233,143 @@ describe("istio-resources (ingress)", () => {
     await expect(istioResources(pkg, "ns")).rejects.toThrow(
       "Waiting for protected VirtualServices",
     );
+  });
+
+  it.each(["description", "service", "port"] as const)(
+    "reuses the owned host route after a %s change",
+    async field => {
+      const pkg = structuredClone(pkgBase);
+      pkg.spec!.network!.expose = [
+        { host: "a", service: "web", port: 80, description: "original" },
+      ];
+      if (field === "port") pkg.spec!.network!.expose[0].port = 8080;
+      else pkg.spec!.network!.expose[0][field] = "changed";
+      pkg.spec!.sso = [
+        {
+          name: "Browser",
+          clientId: "browser",
+          authservice: { exposeHost: "a", nativeAuthExceptions: [] },
+        },
+      ];
+      const old: IstioVirtualService = {
+        metadata: {
+          name: `old-${field}`,
+          namespace: "ns",
+          ownerReferences: utils.getOwnerRef(pkg),
+          labels: { "uds/for": "host-auth", "uds/generation": "6" },
+        },
+        spec: {
+          hosts: ["a.uds.dev"],
+          gateways: ["istio-tenant-gateway/tenant-gateway"],
+          http: [{ name: "uds-host-auth-pkg-uid-6-0" }],
+        },
+      };
+      listProtectedRoutes.mockImplementation(async () => ({ items: [old] }));
+      applyVS.mockImplementation(async payload => {
+        Object.assign(old, structuredClone(payload));
+      });
+      await istioResources(pkg, "ns");
+      expect(old.metadata!.name).toBe(`old-${field}`);
+      expect(old.spec!.http![0].name).toBe("uds-host-auth-pkg-uid-7-0");
+    },
+  );
+
+  it("reuses the route across opt-in and renamed opt-out", async () => {
+    const pkg = structuredClone(pkgBase);
+    pkg.spec!.network!.expose = [{ host: "a", service: "web", port: 80 }];
+    pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
+    const route: IstioVirtualService = {
+      metadata: {
+        name: "original-public-route",
+        namespace: "ns",
+        ownerReferences: utils.getOwnerRef(pkg),
+        labels: { "uds/generation": "6" },
+      },
+      spec: { hosts: ["a.uds.dev"], gateways: ["istio-tenant-gateway/tenant-gateway"], http: [{}] },
+    };
+    listProtectedRoutes.mockImplementation(async () => ({ items: [route] }));
+    applyVS.mockImplementation(async payload => {
+      Object.assign(route, structuredClone(payload));
+    });
+    await istioResources(pkg, "ns");
+    expect(route.metadata!.name).toBe("original-public-route");
+    expect(route.metadata!.labels!["uds/for"]).toBe("host-auth");
+    pkg.metadata!.generation = 8;
+    pkg.spec!.sso = [];
+    pkg.spec!.network!.expose![0].description = "renamed";
+    await istioResources(pkg, "ns");
+    expect(route.metadata!.name).toBe("original-public-route");
+    expect(route.spec!.http![0].name).toContain("uds-host-retired-");
+  });
+
+  it("retires duplicate owned catch-alls before publishing one route", async () => {
+    const pkg = structuredClone(pkgBase);
+    pkg.spec!.network!.expose = [{ host: "a", service: "web", port: 80 }];
+    pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
+    let routes: IstioVirtualService[] = ["old-a", "old-b"].map(name => ({
+      metadata: {
+        name,
+        namespace: "ns",
+        ownerReferences: utils.getOwnerRef(pkg),
+        labels: { "uds/for": "host-auth", "uds/generation": "6" },
+      },
+      spec: {
+        hosts: ["a.uds.dev"],
+        gateways: ["istio-tenant-gateway/tenant-gateway"],
+        http: [{ name: "uds-host-auth-pkg-uid-6-0" }],
+      },
+    }));
+    listProtectedRoutes.mockImplementation(async () => ({ items: [...routes] }));
+    vi.spyOn(utils, "deleteResourceIfUnchanged").mockImplementation(async resource => {
+      routes = routes.filter(route => route.metadata!.name !== resource.metadata!.name);
+      return true;
+    });
+    vi.mocked(waitForHostRouteRetirement).mockImplementationOnce(async () => {
+      expect(routes).toHaveLength(0);
+    });
+    applyVS.mockImplementation(async payload => {
+      routes.push(structuredClone(payload));
+    });
+    await istioResources(pkg, "ns");
+    expect(routes).toHaveLength(1);
+    expect(routes[0].metadata!.name).toBe("old-a");
+    expect(publishHostRoute).toHaveBeenCalled();
+  });
+  it("resumes a quarantined route after an interrupted publication", async () => {
+    const pkg = structuredClone(pkgBase);
+    pkg.spec!.network!.expose = [{ host: "a", service: "web", port: 80 }];
+    pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
+    const routes = new Map<string, IstioVirtualService>();
+    listProtectedRoutes.mockImplementation(async () => ({ items: [...routes.values()] }));
+    applyVS.mockImplementation(async route => {
+      routes.set(route.metadata.name, structuredClone(route));
+    });
+    vi.mocked(publishHostRoute).mockImplementationOnce(async (_pkg, _expose, _browser, route) => {
+      const quarantine = structuredClone(route);
+      quarantine.spec!.http![0].name += "-blocked";
+      await K8s(IstioVirtualService).Apply(quarantine, { force: true });
+      throw new Error("operator interrupted");
+    });
+    await expect(istioResources(pkg, "ns")).rejects.toThrow("operator interrupted");
+    const name = [...routes.keys()][0];
+    await istioResources(pkg, "ns");
+    expect([...routes.keys()]).toEqual([name]);
+    expect(routes.get(name)!.spec!.http![0].name).toBe("uds-host-auth-pkg-uid-7-0");
+  });
+
+  it("does not publish a replacement while duplicate deletion is incomplete", async () => {
+    const pkg = structuredClone(pkgBase);
+    pkg.spec!.network!.expose = [{ host: "a", service: "web", port: 80 }];
+    pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
+    const routes: IstioVirtualService[] = ["old-a", "old-b"].map(name => ({
+      metadata: { name, namespace: "ns", ownerReferences: utils.getOwnerRef(pkg) },
+      spec: { hosts: ["a.uds.dev"], gateways: ["istio-tenant-gateway/tenant-gateway"], http: [{}] },
+    }));
+    listProtectedRoutes.mockImplementation(async () => ({ items: routes }));
+    vi.spyOn(utils, "deleteResourceIfUnchanged").mockResolvedValue(false);
+    await expect(istioResources(pkg, "ns")).rejects.toThrow("duplicate protected routes");
+    expect(publishHostRoute).not.toHaveBeenCalled();
+    expect(utils.purgeOrphans).not.toHaveBeenCalled();
   });
 });
 

@@ -4,6 +4,7 @@
  */
 
 import { K8s } from "pepr";
+import { createHash } from "node:crypto";
 
 import { Component, setupLogger } from "../../../logger";
 import { IstioServiceEntry, IstioSidecar, IstioVirtualService, UDSPackage } from "../../crd";
@@ -12,8 +13,8 @@ import {
   publishHostRoute,
   waitForHostRouteRetirement,
 } from "../keycloak/authservice/host-readiness";
-import { hostAuthRouteName } from "../domain-utils";
-import { getOwnerRef, purgeOrphans } from "../utils";
+import { getFqdn, hostAuthRouteName } from "../domain-utils";
+import { deleteResourceIfUnchanged, getOwnerRef, purgeOrphans } from "../utils";
 import { generateIngressServiceEntry } from "./service-entry";
 import { generateIngressVirtualService } from "./virtual-service";
 
@@ -47,13 +48,13 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
   // Create a Set of processed hosts (to maintain uniqueness)
   const hosts = new Set<string>();
 
-  const previousProtectedRoutes = (
-    await K8s(IstioVirtualService)
-      .InNamespace(namespace)
-      .WithLabel("uds/package", pkgName)
-      .WithLabel("uds/for", "host-auth")
-      .Get()
+  const existingRoutes = (
+    await K8s(IstioVirtualService).InNamespace(namespace).WithLabel("uds/package", pkgName).Get()
   ).items;
+  const previousProtectedRoutes = existingRoutes.filter(
+    route => route.metadata?.labels?.["uds/for"] === "host-auth",
+  );
+  const retiredRouteNames = new Set<string>();
 
   // Track which ServiceEntries we've created
   const serviceEntryNames: Map<string, boolean> = new Map();
@@ -70,6 +71,40 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
     );
 
     const protectingClient = pkg.spec?.sso?.find(s => s.authservice?.exposeHost === expose.host);
+    const catchalls = existingRoutes
+      .filter(
+        route =>
+          route.metadata?.ownerReferences?.some(owner => owner.uid === pkg.metadata!.uid) &&
+          route.spec?.hosts?.length === 1 &&
+          route.spec.hosts[0] === getFqdn(expose) &&
+          route.spec.gateways?.length === 1 &&
+          route.spec.gateways[0] === "istio-tenant-gateway/tenant-gateway" &&
+          route.spec.http?.some(http => !http.match?.length),
+      )
+      .sort((a, b) => a.metadata!.name!.localeCompare(b.metadata!.name!));
+    if (
+      protectingClient ||
+      catchalls.some(route => route.metadata?.labels?.["uds/for"] === "host-auth")
+    ) {
+      const hostId = createHash("sha256").update(getFqdn(expose)).digest("hex").slice(0, 12);
+      // Reuse existing routes during opt-in and opt-out. New protected hosts have stable names.
+      vsPayload.metadata!.name =
+        catchalls[0]?.metadata?.name ?? `host-auth-${pkg.metadata!.uid}-${hostId}`;
+      if (catchalls.length > 1) {
+        // Withdraw all duplicates so retirement can be proved even when their HTTP names coincide.
+        // Guards remain installed; a retry after interruption can safely publish one quarantined route.
+        for (const route of catchalls) await deleteResourceIfUnchanged(route);
+        const remaining = (await K8s(IstioVirtualService).InNamespace(namespace).Get()).items;
+        if (
+          remaining.some(route =>
+            catchalls.some(old => old.metadata?.name === route.metadata?.name),
+          )
+        )
+          throw new Error(`Waiting for duplicate protected routes on ${getFqdn(expose)} to retire`);
+        await waitForHostRouteRetirement(catchalls, pkg.metadata!.uid!);
+        for (const route of catchalls) retiredRouteNames.add(route.metadata!.name!);
+      }
+    }
     if (protectingClient) {
       vsPayload.metadata!.labels!["uds/for"] = "host-auth";
       vsPayload.spec!.http![0].name = hostAuthRouteName(pkg, expose);
@@ -138,7 +173,9 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
   }
   await waitForHostRouteRetirement(
     previousProtectedRoutes.filter(
-      route => !routes.items.some(current => current.metadata?.name === route.metadata?.name),
+      route =>
+        !retiredRouteNames.has(route.metadata!.name!) &&
+        !routes.items.some(current => current.metadata?.name === route.metadata?.name),
     ),
     pkg.metadata!.uid!,
   );

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { Expose, Protocol, UDSPackage } from "..";
 import { getFqdn } from "../../controllers/domain-utils";
 import { selectorsOverlap, validateHostAuthentication } from "./host-authentication";
+import { MethodElement } from "../generated/package-v1alpha1";
 
 function fixture() {
   const expose: Expose = {
@@ -45,10 +46,37 @@ describe("host authentication admission", () => {
     "/",
     "/logout",
     "/*",
+    "/.well-known/uds-host-auth/callback",
+    "/.well-known/uds-host-route/callback",
   ])("rejects callback %s", callback => {
     const { pkg } = fixture();
     pkg.spec!.sso![0].redirectUris = [new URL(callback, pkg.spec!.sso![0].redirectUris![0]).href];
     expect(validateHostAuthentication(pkg)).toMatch(/callback/);
+  });
+  it.each(["/.well-known/uds-host-auth/callback", "/.well-known/uds-host-route/callback"])(
+    "rejects an app SSO callback on Core probe path %s",
+    path => {
+      const { pkg } = fixture();
+      pkg.spec!.sso!.push({
+        name: "Native",
+        clientId: "native",
+        redirectUris: [new URL(path, pkg.spec!.sso![0].redirectUris![0]).href],
+      });
+      expect(validateHostAuthentication(pkg)).toMatch(/overlaps/);
+    },
+  );
+  it("keeps other well-known callbacks and broad native matchers available", () => {
+    const { pkg } = fixture();
+    pkg.spec!.sso![0].authservice!.nativeAuthExceptions = [
+      { name: "git", methods: [MethodElement.Get], path: { suffix: "/info/refs" } },
+      { name: "lfs", methods: [MethodElement.Post], path: { contains: ".git/info/lfs/" } },
+    ];
+    pkg.spec!.sso!.push({
+      name: "Native",
+      clientId: "native",
+      redirectUris: [new URL("/.well-known/app-callback", pkg.spec!.sso![0].redirectUris![0]).href],
+    });
+    expect(validateHostAuthentication(pkg)).toBeUndefined();
   });
   it.each<Pick<Expose, "service" | "selector">>([
     { service: "webservice", selector: { app: "different" } },

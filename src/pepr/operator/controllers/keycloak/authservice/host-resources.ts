@@ -24,6 +24,7 @@ import { Component, setupLogger } from "../../../../logger";
 import { deleteResourceIfUnchanged, getHostExposure, retryWithDelay } from "../../utils";
 import { waitForHostRouteRetirement } from "./host-readiness";
 import { gatewayNamespace, hostManifests } from "./host-manifests";
+import { resolveNativeInternalSources } from "./host-internal-sources";
 
 const log = setupLogger(Component.OPERATOR_AUTHSERVICE);
 const resourceTypes = {
@@ -72,7 +73,10 @@ export async function resolveHostSelectors(pkg: UDSPackage): Promise<void> {
   }
 }
 
-export async function applyHostPolicies(pkg: UDSPackage): Promise<void> {
+export async function applyHostPolicies(
+  pkg: UDSPackage,
+  internalSources = resolveNativeInternalSources(pkg),
+): Promise<void> {
   const clients = pkg.spec?.sso ?? [];
   const browsers = clients.filter(s => s.authservice);
   if (!browsers.length) return;
@@ -90,7 +94,15 @@ export async function applyHostPolicies(pkg: UDSPackage): Promise<void> {
         return undefined;
       });
     const previousReceipt = existingGuard?.metadata?.annotations?.["uds/guard-receipt"];
-    let manifests = hostManifests(pkg, expose, browser, ns.metadata!.uid!, previousReceipt);
+    const sources = internalSources.get(expose.host!) ?? [];
+    let manifests = hostManifests(
+      pkg,
+      expose,
+      browser,
+      ns.metadata!.uid!,
+      previousReceipt,
+      sources,
+    );
     if (previousReceipt) {
       const current = await Promise.all(
         manifests.map(resource =>
@@ -108,7 +120,7 @@ export async function applyHostPolicies(pkg: UDSPackage): Promise<void> {
       if (
         manifests.some((resource, index) => !isDeepStrictEqual(resource.spec, current[index]?.spec))
       )
-        manifests = hostManifests(pkg, expose, browser, ns.metadata!.uid!, randomUUID());
+        manifests = hostManifests(pkg, expose, browser, ns.metadata!.uid!, randomUUID(), sources);
     }
     for (const resource of manifests) {
       await K8s(resourceTypes[resource.kind]).Apply(resource, { force: true });

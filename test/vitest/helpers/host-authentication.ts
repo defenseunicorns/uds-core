@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 import { request as httpsRequest } from "node:https";
-import { constants as http2 } from "node:http2";
+import { constants as http2, connect as connectHttp2 } from "node:http2";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadAllYaml } from "@kubernetes/client-node";
 import { vi } from "vitest";
+import type { Allow } from "../../../src/pepr/operator/crd";
 
 export const kubectl = (args: string[], input?: string): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -22,6 +23,101 @@ export const kubectl = (args: string[], input?: string): Promise<string> =>
     child.stdin?.on("error", reject);
     child.stdin?.end(input);
   });
+
+/** Send the exact authority on the wire, including an explicit default port. */
+export function wireHostRequest(
+  origin: string,
+  authority: string,
+  options: {
+    path?: string;
+    method?: string;
+    headers?: Record<string, string | string[]>;
+    http2?: boolean;
+  } = {},
+): Promise<Response> {
+  const target = new URL(origin);
+  const port = Number(process.env.NATIVE_AUTH_GATEWAY_PORT || target.port || 443);
+  const path = options.path ?? "/";
+  const method = options.method ?? "GET";
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    if (options.http2) {
+      const session = connectHttp2(`https://${target.hostname}:${port}`, {
+        servername: target.hostname,
+      });
+      session.on("error", reject);
+      session.setTimeout(10000, () => session.destroy(new Error("HTTP/2 test request timed out")));
+      const request = session.request({
+        ":authority": authority,
+        ":method": method,
+        ":path": path,
+        ...options.headers,
+      });
+      let status = 0;
+      const headers = new Headers();
+      request.on("response", values => {
+        status = Number(values[":status"]);
+        for (const [name, value] of Object.entries(values)) {
+          if (name.startsWith(":")) continue;
+          for (const field of Array.isArray(value) ? value : [value])
+            if (field !== undefined) headers.append(name, String(field));
+        }
+      });
+      request.on("data", data => chunks.push(Buffer.from(data)));
+      request.on("error", error => {
+        session.destroy();
+        reject(error);
+      });
+      request.on("end", () => {
+        session.close();
+        resolve(
+          new Response([204, 205, 304].includes(status) ? null : Buffer.concat(chunks), {
+            status,
+            headers,
+          }),
+        );
+      });
+      request.end();
+    } else {
+      const headers = [
+        "Host",
+        authority,
+        ...Object.entries(options.headers ?? {}).flatMap(([name, values]) =>
+          (Array.isArray(values) ? values : [values]).flatMap(value => [name, value]),
+        ),
+      ];
+      const request = httpsRequest(
+        {
+          hostname: target.hostname,
+          servername: target.hostname,
+          port,
+          path,
+          method,
+          headers,
+          signal: AbortSignal.timeout(10000),
+        },
+        response => {
+          response.on("data", data => chunks.push(Buffer.from(data)));
+          response.on("error", reject);
+          response.on("end", () => {
+            const result = new Headers();
+            for (let i = 0; i < response.rawHeaders.length; i += 2)
+              result.append(response.rawHeaders[i], response.rawHeaders[i + 1]);
+            const status = response.statusCode!;
+            resolve(
+              new Response([204, 205, 304].includes(status) ? null : Buffer.concat(chunks), {
+                status,
+                headers: result,
+              }),
+            );
+          });
+        },
+      );
+      request.on("error", reject);
+      request.end();
+    }
+  });
+}
 
 export async function hostRequest(url: string, init: RequestInit = {}): Promise<Response> {
   // Preserve the public URL authority when a second local cluster uses another
@@ -92,9 +188,17 @@ export function hostAuthenticationFixture(mode: string) {
       { selector: { app: "httpbin" }, portName: "http", targetPort: 80, path: metricsPath },
     ],
     network: {
+      allow: [] as Allow[],
       serviceMesh: { mode },
       expose: [
-        { host: ns, service: "httpbin", port: 8000, targetPort: 80, selector: { app: "httpbin" } },
+        {
+          host: ns,
+          service: "httpbin",
+          port: 8000,
+          targetPort: 80,
+          selector: { app: "httpbin" },
+          description: "native auth fixture",
+        },
         {
           host: ns + "-public",
           service: "httpbin2",

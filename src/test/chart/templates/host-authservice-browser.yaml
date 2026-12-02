@@ -42,6 +42,11 @@ spec:
       clientId: host-auth-browser-{{ $mode }}
       authservice:
         exposeHost: browser-protected-{{ $mode }}
+        nativeAuthExceptions:
+          - name: native-echo
+            methods: [GET]
+            path:
+              exact: /anything/native
       redirectUris:
         - https://browser-protected-{{ $mode }}.uds.dev/authservice/callback
 ---
