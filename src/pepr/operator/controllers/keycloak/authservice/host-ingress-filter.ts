@@ -1,0 +1,78 @@
+/**
+ * Copyright 2026 Defense Unicorns
+ * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+ */
+import { IstioEnvoyFilter } from "../../../crd";
+import { browserHeader, machineHeader } from "./host-authentication-policies";
+import { ApplyTo, Context, Operation } from "../../../crd/generated/istio/envoyfilter-v1alpha3";
+import { probePath, probePrefix } from "./host-workload-filter";
+import { NativeAuthException, nativeClassifier } from "./native-auth";
+
+export function buildIngressFilter(
+  host: string,
+  routeName: string,
+  rules: NativeAuthException[],
+  metadataKey: string,
+  receipt: string,
+): NonNullable<IstioEnvoyFilter["spec"]> {
+  return {
+    workloadSelector: { labels: { app: "tenant-ingressgateway" } },
+    configPatches: [
+      {
+        applyTo: ApplyTo.HTTPFilter,
+        match: {
+          context: Context.Gateway,
+          listener: {
+            filterChain: { filter: { name: "envoy.filters.network.http_connection_manager" } },
+          },
+        },
+        // CUSTOM precedes AUTHN TrafficExtensions. INSERT_FIRST also avoids depending
+        // on the number of RBAC filters present on a shared gateway.
+        patch: {
+          operation: Operation.InsertFirst,
+          value: {
+            name: `uds.native-auth.${routeName}`,
+            typed_config: {
+              "@type": "type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua",
+              inlineCode: `function envoy_on_request(handle)
+  local authority = handle:headers():get(":authority")
+  if authority and authority:lower():match("^([^:]+)") == ${JSON.stringify(host)} then
+    local headers = handle:headers()
+    handle:streamInfo():dynamicMetadata():set("uds.host_auth", "host", ${JSON.stringify(host)})
+    local statusNonce = (headers:get(":path") or ""):match("^/%.well%-known/uds%-host%-route/([a-f0-9]+)$")
+    if statusNonce then
+      if #statusNonce == 32 and headers:get("x-uds-probe-key") == ${JSON.stringify(receipt)} then
+        handle:respond({[":status"] = "204", ["x-uds-route-probe"] = statusNonce, ["x-uds-active-route"] = handle:streamInfo():routeName() or ""}, "")
+      end
+      return
+    end
+${nativeClassifier(rules, metadataKey)}
+    local currentRoute = handle:streamInfo():routeName() == ${JSON.stringify(routeName)}
+    if path:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} then
+      -- Older generations let the current guard answer a private rollout probe.
+      handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify(metadataKey)}, "native")
+      if not currentRoute then return end
+      if path ~= ${JSON.stringify(probePath(routeName))} or method ~= "GET" or headers:get("x-uds-probe-key") ~= ${JSON.stringify(receipt)} then
+        handle:respond({[":status"] = "403"}, "Private enforcement probe")
+        return
+      end
+      headers:remove("x-uds-probe-key")
+      channel = "native"
+    end
+    if currentRoute then
+      headers:remove("${browserHeader}")
+      headers:remove("${machineHeader}")
+      headers:remove("x-uds-machine-presenter")
+      handle:streamInfo():dynamicMetadata():set("uds.host_auth", ${JSON.stringify(routeName)}, channel)
+      handle:streamInfo():dynamicMetadata():set("uds.host_auth", "rule", rule)
+      handle:streamInfo():dynamicMetadata():set("uds.host_auth", "channel", channel)
+    end
+  end
+end`,
+            },
+          },
+        },
+      },
+    ],
+  };
+}

@@ -805,6 +805,10 @@ export interface Sso {
    */
   attributes?: { [key: string]: string };
   /**
+   * Protect a tenant HTTP exposure with Authservice.
+   */
+  authservice?: Authservice;
+  /**
    * Default URL to use when the auth server needs to redirect or link back to the client.
    */
   baseUrl?: string;
@@ -825,8 +829,8 @@ export interface Sso {
    */
   description?: string;
   /**
-   * Labels to match pods to automatically protect with authservice. Leave empty to disable
-   * authservice protection
+   * Pod labels for selector-based Authservice protection. Omit when using
+   * authservice.exposeHost.
    */
   enableAuthserviceSelector?: { [key: string]: string };
   /**
@@ -910,6 +914,55 @@ export interface Sso {
    * not include the '*' wildcard though. To permit all origins, explicitly add '*'.
    */
   webOrigins?: string[];
+}
+
+/**
+ * Protect a tenant HTTP exposure with Authservice.
+ */
+export interface Authservice {
+  /**
+   * Host from spec.network.expose in this Package.
+   */
+  exposeHost: string;
+  /**
+   * Explicit routes delegated to application authentication. Matching requests are publicly
+   * reachable before application authentication; an exception does not authenticate the
+   * caller.
+   */
+  nativeAuthExceptions?: NativeAuthException[];
+}
+
+export interface NativeAuthException {
+  methods: MethodElement[];
+  name: string;
+  /**
+   * Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not
+   * participate in matching. Prefix and contains values end with /. Contains matches a
+   * literal protocol fragment across variable path segments.
+   */
+  path: Path;
+}
+
+export enum MethodElement {
+  Delete = "DELETE",
+  Get = "GET",
+  Head = "HEAD",
+  Options = "OPTIONS",
+  Patch = "PATCH",
+  Post = "POST",
+  Put = "PUT",
+}
+
+/**
+ * Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not
+ * participate in matching. Prefix and contains values end with /. Contains matches a
+ * literal protocol fragment across variable path segments.
+ */
+export interface Path {
+  contains?: string;
+  exact?: string;
+  prefix?: string;
+  suffix?: string;
 }
 
 /**

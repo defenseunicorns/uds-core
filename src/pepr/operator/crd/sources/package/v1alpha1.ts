@@ -360,9 +360,72 @@ const sso = {
     type: "object",
     required: ["clientId", "name"],
     properties: {
+      authservice: {
+        type: "object",
+        description: "Protect a tenant HTTP exposure with Authservice.",
+        required: ["exposeHost"],
+        properties: {
+          exposeHost: {
+            type: "string",
+            minLength: 1,
+            description: "Host from spec.network.expose in this Package.",
+          },
+          nativeAuthExceptions: {
+            type: "array",
+            maxItems: 32,
+            description:
+              "Explicit routes delegated to application authentication. Matching requests are publicly reachable before application authentication; an exception does not authenticate the caller.",
+            items: {
+              type: "object",
+              required: ["name", "methods", "path"],
+              "x-kubernetes-preserve-unknown-fields": true,
+              properties: {
+                name: {
+                  type: "string",
+                  minLength: 1,
+                  maxLength: 63,
+                  pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                },
+                methods: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 7,
+                  "x-kubernetes-list-type": "set",
+                  items: {
+                    type: "string",
+                    enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+                  },
+                },
+                path: {
+                  type: "object",
+                  "x-kubernetes-preserve-unknown-fields": true,
+                  oneOf: [
+                    { required: ["exact"] },
+                    { required: ["prefix"] },
+                    { required: ["suffix"] },
+                    { required: ["contains"] },
+                  ],
+                  description:
+                    "Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not participate in matching. Prefix and contains values end with /. Contains matches a literal protocol fragment across variable path segments.",
+                  properties: Object.fromEntries(
+                    ["exact", "prefix", "suffix", "contains"].map(key => [
+                      key,
+                      {
+                        type: "string",
+                        minLength: 2,
+                        maxLength: 512,
+                      },
+                    ]),
+                  ),
+                },
+              },
+            },
+          },
+        },
+      },
       enableAuthserviceSelector: {
         description:
-          "Labels to match pods to automatically protect with authservice. Leave empty to disable authservice protection",
+          "Pod labels for selector-based Authservice protection. Omit when using authservice.exposeHost.",
         type: "object",
         additionalProperties: {
           type: "string",

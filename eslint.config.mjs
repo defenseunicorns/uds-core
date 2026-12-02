@@ -44,7 +44,7 @@ export default defineConfig([
           "test/vitest/tsconfig.json",
           "test/playwright/tsconfig.json",
           "scripts/renovate/tsconfig.json",
-          "scripts/root-ca-retriever/tsconfig.json"
+          "scripts/root-ca-retriever/tsconfig.json",
         ],
       },
     },
@@ -53,7 +53,17 @@ export default defineConfig([
       "@typescript-eslint/no-floating-promises": ["error"],
       "class-methods-use-this": "error",
       "consistent-this": "error",
-      eqeqeq: ["error", "smart"]
+      eqeqeq: ["error", "smart"],
+    },
+  },
+  {
+    files: [
+      "src/pepr/operator/crd/generated/istio/trafficextension-v1alpha1.ts",
+      "src/pepr/operator/crd/generated/istio/envoyfilter-v1alpha3.ts",
+    ],
+    rules: {
+      // The upstream pluginConfig and EnvoyFilter patch values accept arbitrary JSON.
+      "@typescript-eslint/no-explicit-any": ["error", { fixToUnknown: true }],
     },
   },
 ]);

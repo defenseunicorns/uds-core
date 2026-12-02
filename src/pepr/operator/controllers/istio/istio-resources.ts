@@ -8,6 +8,11 @@ import { K8s } from "pepr";
 import { Component, setupLogger } from "../../../logger";
 import { IstioServiceEntry, IstioSidecar, IstioVirtualService, UDSPackage } from "../../crd";
 import { ExposeProtocol } from "../../crd/generated/package-v1alpha1";
+import {
+  publishHostRoute,
+  waitForHostRouteRetirement,
+} from "../keycloak/authservice/host-readiness";
+import { hostAuthRouteName } from "../domain-utils";
 import { getOwnerRef, purgeOrphans } from "../utils";
 import { generateIngressServiceEntry } from "./service-entry";
 import { generateIngressVirtualService } from "./virtual-service";
@@ -42,6 +47,14 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
   // Create a Set of processed hosts (to maintain uniqueness)
   const hosts = new Set<string>();
 
+  const previousProtectedRoutes = (
+    await K8s(IstioVirtualService)
+      .InNamespace(namespace)
+      .WithLabel("uds/package", pkgName)
+      .WithLabel("uds/for", "host-auth")
+      .Get()
+  ).items;
+
   // Track which ServiceEntries we've created
   const serviceEntryNames: Map<string, boolean> = new Map();
 
@@ -56,10 +69,29 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
       ownerRefs,
     );
 
+    const protectingClient = pkg.spec?.sso?.find(s => s.authservice?.exposeHost === expose.host);
+    if (protectingClient) {
+      vsPayload.metadata!.labels!["uds/for"] = "host-auth";
+      vsPayload.spec!.http![0].name = hostAuthRouteName(pkg, expose);
+    }
     log.debug(vsPayload, `Applying VirtualService ${vsPayload.metadata?.name}`);
 
+    if (
+      !protectingClient &&
+      previousProtectedRoutes.some(route => route.metadata?.name === vsPayload.metadata?.name)
+    ) {
+      vsPayload.spec!.http![0].name = `uds-host-retired-${pkg.metadata!.uid}-${generation}-${exposeList.indexOf(expose)}`;
+    }
+
     // Apply the VirtualService and force overwrite any existing policy
-    await K8s(IstioVirtualService).Apply(vsPayload, { force: true });
+    if (protectingClient) await publishHostRoute(pkg, expose, protectingClient, vsPayload);
+    else {
+      await K8s(IstioVirtualService).Apply(vsPayload, { force: true });
+      await waitForHostRouteRetirement(
+        previousProtectedRoutes.filter(route => route.metadata?.name === vsPayload.metadata?.name),
+        pkg.metadata!.uid!,
+      );
+    }
 
     vsPayload.spec!.hosts!.forEach(h => hosts.add(h));
 
@@ -87,6 +119,29 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
 
   // Purge any orphaned resources
   await purgeOrphans(generation, namespace, pkgName, IstioVirtualService, log);
+  // A conflicted or terminating route can survive deletion. Keep its policies until it is gone.
+  const routes = await K8s(IstioVirtualService)
+    .InNamespace(namespace)
+    .WithLabel("uds/package", pkgName)
+    .WithLabel("uds/for", "host-auth")
+    .Get();
+  if (
+    routes.items.some(
+      route =>
+        route.metadata?.deletionTimestamp ||
+        route.metadata?.labels?.["uds/generation"] !== generation,
+    )
+  ) {
+    throw new Error(
+      `Waiting for protected VirtualServices to match ${namespace}/${pkgName} generation ${generation}`,
+    );
+  }
+  await waitForHostRouteRetirement(
+    previousProtectedRoutes.filter(
+      route => !routes.items.some(current => current.metadata?.name === route.metadata?.name),
+    ),
+    pkg.metadata!.uid!,
+  );
   await purgeOrphans(generation, namespace, pkgName, IstioServiceEntry, log); // for ingress and egress
   await purgeOrphans(generation, namespace, pkgName, IstioSidecar, log); // for egress only
 

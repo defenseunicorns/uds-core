@@ -155,11 +155,34 @@ rbac:
       - list
       - patch
 
+  - apiGroups:
+      - extensions.istio.io
+    resources:
+      - trafficextensions
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+
+  - apiGroups:
+      - telemetry.istio.io
+    resources:
+      - telemetries
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+
   # Istio networking resources
   - apiGroups:
       - networking.istio.io
     resources:
       - destinationrules
+      - envoyfilters
       - gateways
       - serviceentries
       - sidecars
