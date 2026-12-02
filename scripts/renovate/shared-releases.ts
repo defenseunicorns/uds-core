@@ -27,6 +27,8 @@ export interface Pin {
   /** Renovate regex that extracts the source value from a publisher tag. */
   extractVersion?: string;
   versioning?: string;
+  /** Native values pins use Helm-values rules rather than custom regex rules. */
+  manager?: "helm-values";
 }
 
 export interface PublisherRelease {
@@ -128,6 +130,7 @@ export function appendConstraints<T extends { packageRules?: object[] }>(
       return {
         matchDatasources: [target.datasource],
         matchPackageNames: [target.packageName],
+        ...(target.pin.manager ? { matchManagers: [target.pin.manager] } : {}),
         matchFileNames: [target.pin.file],
         matchCurrentValue: exact(target.pin.currentValue),
         allowedVersions: exact(extracted ?? target.tag),
@@ -231,6 +234,12 @@ export function inventoryPins(dependency: Dependency, file: string, content: str
       }
   }
 
+  if (
+    dependency.datasource === "docker" &&
+    /(?:^|\/)(?:values(?:\/|\.ya?ml$)|[^/]*-values\.ya?ml$)/.test(file)
+  )
+    for (const pin of inventoryHelmValues(dependency, file, content)) add(pin);
+
   const lines = content.split("\n");
   for (let index = 0; index < lines.length; index++) {
     const annotation = /# renovate: (.*)/.exec(lines[index]);
@@ -242,9 +251,10 @@ export function inventoryPins(dependency: Dependency, file: string, content: str
     if (fields.datasource !== dependency.datasource || fields.depName !== dependency.packageName)
       continue;
 
-    const value = /(?:(?:default|version):\s*|[A-Z_]+=)["']?([^\s"']+)/.exec(
-      lines[index + 1] ?? "",
-    )?.[1];
+    const nextLine = lines[index + 1] ?? "";
+    const value =
+      /(?:(?:default|version|appVersion|tag):\s*|[A-Z_]+=)["']?([^\s"']+)/.exec(nextLine)?.[1] ??
+      /\b\w*image:\s*["']?[^\s"']+:([^\s"'/:]+)/i.exec(nextLine)?.[1];
     if (!value) throw new Error(`Unsupported annotated pin: ${file}:${index + 1}`);
     add({
       file,
@@ -263,6 +273,47 @@ export function inventoryPins(dependency: Dependency, file: string, content: str
     }
   }
 
+  return pins;
+}
+
+function inventoryHelmValues(dependency: Dependency, file: string, content: string): Pin[] {
+  const pins: Pin[] = [];
+  const add = (repository: string, tag: unknown, digest?: unknown) => {
+    if (repository !== dependency.packageName) return;
+    if (digest || (typeof tag === "string" && tag.includes("@")))
+      throw new Error(`Unsupported digest-pinned image: ${file}`);
+    if (tag === undefined || tag === null || tag === "") return;
+    if (typeof tag !== "string" && typeof tag !== "number")
+      throw new Error(`Unsupported image version: ${file}`);
+    const currentValue = String(tag);
+    if (/\$|\{\{|###/.test(currentValue)) return;
+    pins.push({ file, currentValue, manager: "helm-values" });
+  };
+
+  const visit = (value: unknown): void => {
+    if (!value || typeof value !== "object") return;
+    const fields = value as Record<string, unknown>;
+    for (const [key, image] of Object.entries(fields)) {
+      if (/image$/i.test(key) && typeof image === "string") {
+        const [reference, digest] = image.split("@");
+        const match = /^(.*):([^/:]+)$/.exec(reference);
+        add(match?.[1] ?? reference, match?.[2] ?? fields.tag ?? fields.version, digest);
+      } else if (
+        /image$/i.test(key) &&
+        image &&
+        typeof image === "object" &&
+        !Array.isArray(image)
+      ) {
+        const block = image as Record<string, unknown>;
+        const registry = block.registry ? `${block.registry}/` : "";
+        add(`${registry}${block.repository}`, block.tag ?? block.version, block.digest);
+      } else {
+        visit(image);
+      }
+    }
+  };
+
+  visit(yaml.parse(content));
   return pins;
 }
 
@@ -571,7 +622,7 @@ export function restrictionsForPin(
     matchPackageNames: dependency.packageName,
     matchDepNames: dependency.packageName,
     matchFileNames: pin.file,
-    matchManagers: "custom.regex",
+    matchManagers: pin.manager ?? "custom.regex",
     matchCurrentValue: pin.currentValue,
   };
 

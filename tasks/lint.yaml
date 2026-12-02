@@ -25,7 +25,7 @@ tasks:
       - description: Validate Renovate configuration
         env:
           - RENOVATE_FILE=${{ .inputs.file }}
-          - RENOVATE_IMAGE=ghcr.io/renovatebot/renovate:44.188.4@sha256:e66496afe14c7eb4904189a77b9f49c7d8d7c2128f607d2db922ec38e7b81eb6
+          - RENOVATE_IMAGE=ghcr.io/renovatebot/renovate:44.222.0@sha256:a8cb8222b49d15da701436954b7463427d535eae2203b294655c9a29675c47d1
         cmd: |
           set -eu
           config_dir="$(cd "$(dirname "$RENOVATE_FILE")" && pwd -P)"

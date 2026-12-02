@@ -135,7 +135,9 @@ For an image-only application, add an entry under `families` using this pattern,
           tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
 ```
 
-List every file containing the family's pins in `sourceFiles`. Use `github-tags` for a GitHub-tagged application source when appropriate. Patterns must match actual publisher tags and capture comparable versions in the named `version` group; prefixes and suffixes stay in the original tags. Run `npm test`, then inspect a fresh discovery report before enabling config writing. Unsupported applicable restrictions produce an error rather than a guessed selection.
+List every file containing the family's pins in `sourceFiles`, including Helm values and annotated chart metadata. Values extraction supports literal inline images and `repository`/`tag` or `repository`/`version` blocks with an optional `registry`. It skips empty or templated defaults and rejects matching digest-pinned images rather than constraining only their tags.
+
+Use `github-tags` for a GitHub-tagged application source when appropriate. Patterns must match actual publisher tags and capture comparable versions in the named `version` group; prefixes and suffixes stay in the original tags. Run `npm test`, then inspect a fresh discovery report before enabling config writing. Unsupported applicable restrictions produce an error rather than a guessed selection.
 
 Restriction selectors support case-insensitive globs and `/pattern/i` regexes, matching Renovate. Semver `allowedVersions` bounds require the publisher tag, after any existing `extractVersion`, to parse as the same semver as the normalized application version. Otherwise discovery reports `unsupported` and leaves config unchanged. This prevents normalization from removing meaningful prefixes or suffixes before generated constraints replace the original bounds.
 

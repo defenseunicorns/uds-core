@@ -109,6 +109,82 @@ describe("inventory and discovery", () => {
     ]);
   });
 
+  it("reads annotated appVersion pins without collecting unannotated chart versions", () => {
+    const file = "src/app/chart/Chart.yaml";
+    const content = [
+      "version: 99.0.0",
+      "# renovate: datasource=docker depName=example.com/app versioning=semver",
+      'appVersion: "v1.0.0"',
+    ].join("\n");
+
+    expect(inventoryPins(family.appDependency, file, content)).toEqual([
+      { file, currentValue: "v1.0.0", versioning: "semver" },
+    ]);
+  });
+
+  it("reads annotated inline image tags without treating the repository as the current value", () => {
+    const file = "src/app/tasks.yaml";
+    const content =
+      "# renovate: datasource=docker depName=example.com/app versioning=semver\nconfigImage: example.com/app:v1.0.0\n";
+
+    expect(inventoryPins(family.appDependency, file, content)).toEqual([
+      { file, currentValue: "v1.0.0", versioning: "semver" },
+    ]);
+  });
+
+  it("reads literal Helm-values image blocks and inline images with their manager identity", () => {
+    const file = "src/app/values/upstream-values.yaml";
+    const content = yaml.stringify({
+      image: { registry: "example.com", repository: "app", tag: "v1.0.0" },
+      initContainers: [{ image: "example.com/app:v1.1.0" }],
+      cli: { image: "example.com/app", version: "v1.2.0" },
+      unrelated: { image: "example.com/other:v9.0.0" },
+      defaults: { image: { repository: "example.com/app", tag: "" } },
+      templated: { image: { repository: "example.com/app", tag: "${APP_VERSION}" } },
+    });
+
+    expect(inventoryPins(family.appDependency, file, content)).toEqual([
+      { file, currentValue: "v1.0.0", manager: "helm-values" },
+      { file, currentValue: "v1.1.0", manager: "helm-values" },
+      { file, currentValue: "v1.2.0", manager: "helm-values" },
+    ]);
+  });
+
+  it.each([
+    { image: { repository: "example.com/app", tag: "v1.0.0", digest: "sha256:fixture" } },
+    { image: "example.com/app:v1.0.0@sha256:fixture" },
+  ])("rejects digest-pinned Helm images rather than constraining only their tags", content => {
+    expect(() =>
+      inventoryPins(family.appDependency, "src/app/values.yaml", yaml.stringify(content)),
+    ).toThrow(/digest/i);
+  });
+
+  it("honors Helm-values manager restrictions and scopes generated native rules to that manager", async () => {
+    const file = "src/app/values.yaml";
+    const snapshot = await discover(
+      [{ ...family, sourceFiles: [file], flavors: {} }],
+      { [file]: yaml.stringify({ image: { repository: "example.com/app", tag: "v1.0.0" } }) },
+      { packageRules: [{ matchManagers: ["helm-values"], allowedVersions: "<1.2" }] },
+      {
+        ...controlled,
+        lookup: async () => ["v1.1.0", "v1.2.0"].map(tag => ({ tag, eligible: true })),
+      },
+      "a".repeat(40),
+    );
+
+    expect(snapshot.families[0].selectedRelease).toBe("1.1.0");
+    expect(appendConstraints({}, snapshot.families).packageRules).toEqual([
+      {
+        matchDatasources: ["docker"],
+        matchPackageNames: ["example.com/app"],
+        matchManagers: ["helm-values"],
+        matchFileNames: [file],
+        matchCurrentValue: "/^v1\\.0\\.0$/",
+        allowedVersions: "/^v1\\.1\\.0$/",
+      },
+    ]);
+  });
+
   it.each([
     { scenario: "holds chart pins when Unicorn lacks the newer release", sharedUpgrade: false },
     {
@@ -124,7 +200,8 @@ describe("inventory and discovery", () => {
       "src/keycloak/common/zarf.yaml",
     ];
     const contents: Record<string, string> = {};
-    for (const file of sourceFiles) contents[file] = await readFile(join(root, file), "utf8");
+    for (const file of new Set([...sourceFiles, ...keycloak.sourceFiles]))
+      contents[file] = await readFile(join(root, file), "utf8");
     const currentVersion = yaml.parse(contents["src/keycloak/chart/Chart.yaml"]).version as string;
     const nextVersion = semver.inc(currentVersion, "patch")!;
     const registry1 = keycloak.flavors.registry1.images[0].repository;
@@ -159,7 +236,7 @@ describe("inventory and discovery", () => {
     const rules = appendConstraints({}, snapshot.families).packageRules;
 
     expect(snapshot.families[0].status).toBe(sharedUpgrade ? "update-available" : "current");
-    expect(rules).toHaveLength(5);
+    expect(rules).toHaveLength(9);
     expect(rules).toEqual(
       expect.arrayContaining([
         ...sourceFiles.map(file => ({
@@ -177,8 +254,124 @@ describe("inventory and discovery", () => {
           matchPackageNames: [unicorn],
           allowedVersions: `/^v${targetPattern}$/`,
         }),
+        ...[
+          {
+            file: "src/keycloak/chart/values.yaml",
+            pkg: "quay.io/keycloak/keycloak",
+            tag: targetPattern,
+          },
+          {
+            file: "src/keycloak/values/upstream-values.yaml",
+            pkg: "quay.io/keycloak/keycloak",
+            tag: targetPattern,
+          },
+          {
+            file: "src/keycloak/values/registry1-values.yaml",
+            pkg: registry1,
+            tag: `${targetPattern}-fips`,
+          },
+          {
+            file: "src/keycloak/values/unicorn-values.yaml",
+            pkg: unicorn,
+            tag: `v${targetPattern}`,
+          },
+        ].map(({ file, pkg, tag }) =>
+          expect.objectContaining({
+            matchPackageNames: [pkg],
+            matchManagers: ["helm-values"],
+            matchFileNames: [file],
+            allowedVersions: `/^${tag}$/`,
+          }),
+        ),
       ]),
     );
+  });
+
+  it.each([
+    { name: "velero", repo: "velero-io/velero", file: "src/velero/tasks.yaml" },
+    {
+      name: "identity-config",
+      repo: "defenseunicorns/uds-identity-config",
+      file: "src/keycloak/tasks.yaml",
+    },
+    {
+      name: "authservice",
+      repo: "ghcr.io/istio-ecosystem/authservice/authservice",
+      file: "src/authservice/chart/Chart.yaml",
+    },
+  ])("holds $name source pins with its required Docker images", async ({ name, repo, file }) => {
+    const manifest = parseFamilies(await readFile(join(root, "app-families.yaml"), "utf8"));
+    const selected = manifest.find(family => family.name === name)!;
+    const requiredFiles =
+      name === "velero"
+        ? [
+            file,
+            "src/velero/values/upstream-values.yaml",
+            "src/velero/values/registry1-values.yaml",
+            "src/velero/values/unicorn-values.yaml",
+          ]
+        : [file];
+    const contents: Record<string, string> = {};
+    for (const source of new Set([...selected.sourceFiles, ...requiredFiles]))
+      contents[source] = await readFile(join(root, source), "utf8");
+    const task = yaml.parse(contents[file]);
+    const sourceVersion =
+      name === "velero"
+        ? task.variables.find(
+            (variable: { name: string }) => variable.name === "VELERO_CRD_VERSION",
+          ).default
+        : name === "identity-config"
+          ? task.includes[0].config.match(/\/(v\d+\.\d+\.\d+)\/tasks\.yaml$/)[1]
+          : task.version;
+    const currentVersion = semver.valid(sourceVersion)!;
+    const nextVersion = semver.inc(currentVersion, "patch")!;
+    const heldPublisher = selected.flavors.registry1.images[0].repository;
+    const snapshot = await discover(
+      [selected],
+      contents,
+      {},
+      {
+        ...controlled,
+        lookup: async dependency => {
+          const versions =
+            dependency.packageName === heldPublisher
+              ? [currentVersion]
+              : [currentVersion, nextVersion];
+          return versions.flatMap(version =>
+            [version, `v${version}`, `${version}-fips`]
+              .filter(tag => new RegExp(dependency.tagPattern).test(tag))
+              .map(tag => ({ tag, eligible: true })),
+          );
+        },
+      },
+      "a".repeat(40),
+    );
+    const rules = appendConstraints({}, snapshot.families).packageRules;
+    const pattern = currentVersion.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    const sourcePattern = name === "authservice" ? pattern : `v${pattern}`;
+
+    expect(snapshot.families[0].status).toBe("current");
+    expect(rules).toContainEqual(
+      expect.objectContaining({
+        matchDatasources: [name === "authservice" ? "docker" : "github-tags"],
+        matchPackageNames: [repo],
+        matchFileNames: [file],
+        allowedVersions: `/^${sourcePattern}$/`,
+      }),
+    );
+    if (name === "velero") {
+      expect(rules).toEqual(
+        expect.arrayContaining(
+          requiredFiles.slice(1).map(source =>
+            expect.objectContaining({
+              matchManagers: ["helm-values"],
+              matchFileNames: [source],
+              allowedVersions: `/^v${pattern}$/`,
+            }),
+          ),
+        ),
+      );
+    }
   });
 
   it("applies app age and image version bounds without inventing publisher gaps", async () => {
@@ -811,6 +1004,13 @@ describe("discovery command", { timeout: 20_000 }, () => {
     async () => {
       const test = await createDiscoveryWorkspace();
       await writeFile(test.configFile, await readFile(join(root, "renovate.json"), "utf8"));
+      const manifest = JSON.parse(await readFile(test.manifest, "utf8"));
+      manifest.families[0].sourceFiles.push("src/app/values.yaml");
+      await writeFile(test.manifest, JSON.stringify(manifest));
+      await writeFile(
+        join(test.directory, "src/app/values.yaml"),
+        yaml.stringify({ image: { repository: "example.com/app", tag: "v1.0.0" } }),
+      );
 
       expect(
         await test.main([...test.args, "--write-config"], {
@@ -820,6 +1020,7 @@ describe("discovery command", { timeout: 20_000 }, () => {
       ).toBe(0);
       const config = JSON.parse(await readFile(test.configFile, "utf8"));
       expect(config.packageRules.at(-1).allowedVersions).toBe("/^v1\\.1\\.0$/");
+      expect(config.packageRules.at(-1).matchManagers).toEqual(["helm-values"]);
       // The container must read a caller-owned private file without changing its permissions.
       await chmod(test.configFile, 0o600);
 

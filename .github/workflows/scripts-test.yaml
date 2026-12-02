@@ -12,13 +12,13 @@ on:
     paths:
       - "scripts/renovate/**"
       - "app-families.yaml"
-      - "src/**/zarf.yaml"
-      - "src/**/tasks.yaml"
+      - "src/**/*.yaml"
+      - "src/**/*.yml"
       - "scripts/root-ca-retriever/**"
       - ".github/workflows/scripts-test.yaml"
+      - ".github/actions/setup-tools/action.yaml"
       - "tasks/lint.yaml"
       - "renovate.json"
-      - "app-families.yaml"
       - "mise.toml"
 
 concurrency:

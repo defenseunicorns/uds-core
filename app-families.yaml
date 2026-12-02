@@ -10,6 +10,15 @@ families:
       - src/istio/zarf.yaml
       - src/istio/tasks.yaml
       - src/pepr/tasks.yaml
+      - src/istio/values/registry1/cni.yaml
+      - src/istio/values/registry1/istiod.yaml
+      - src/istio/values/registry1/ztunnel.yaml
+      - src/istio/values/unicorn/cni.yaml
+      - src/istio/values/unicorn/istiod.yaml
+      - src/istio/values/unicorn/ztunnel.yaml
+      - src/istio/values/upstream/cni.yaml
+      - src/istio/values/upstream/istiod.yaml
+      - src/istio/values/upstream/ztunnel.yaml
     appDependency:
       datasource: github-tags
       packageName: istio/istio
@@ -60,7 +69,12 @@ families:
     flavors: {}
 
   - name: authservice
-    sourceFiles: [src/authservice/zarf.yaml]
+    sourceFiles:
+      - src/authservice/zarf.yaml
+      - src/authservice/chart/Chart.yaml
+      - src/authservice/values/registry1-values.yaml
+      - src/authservice/values/unicorn-values.yaml
+      - src/authservice/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: ghcr.io/istio-ecosystem/authservice/authservice
@@ -81,7 +95,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: vector
-    sourceFiles: [src/vector/zarf.yaml]
+    sourceFiles:
+      - src/vector/zarf.yaml
+      - src/vector/values/registry1-values.yaml
+      - src/vector/values/unicorn-values.yaml
+      - src/vector/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: timberio/vector
@@ -102,7 +120,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: metrics-server
-    sourceFiles: [src/metrics-server/zarf.yaml]
+    sourceFiles:
+      - src/metrics-server/zarf.yaml
+      - src/metrics-server/values/registry1-values.yaml
+      - src/metrics-server/values/unicorn-values.yaml
+      - src/metrics-server/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: registry.k8s.io/metrics-server/metrics-server
@@ -123,7 +145,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: loki
-    sourceFiles: [src/loki/zarf.yaml]
+    sourceFiles:
+      - src/loki/zarf.yaml
+      - src/loki/values/registry1-values.yaml
+      - src/loki/values/unicorn-values.yaml
+      - src/loki/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: docker.io/grafana/loki
@@ -144,7 +170,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: grafana
-    sourceFiles: [src/grafana/zarf.yaml]
+    sourceFiles:
+      - src/grafana/zarf.yaml
+      - src/grafana/values/registry1-values.yaml
+      - src/grafana/values/unicorn-values.yaml
+      - src/grafana/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: docker.io/grafana/grafana
@@ -169,6 +199,10 @@ families:
       - src/keycloak/zarf.yaml
       - src/keycloak/chart/Chart.yaml
       - src/keycloak/common/zarf.yaml
+      - src/keycloak/chart/values.yaml
+      - src/keycloak/values/registry1-values.yaml
+      - src/keycloak/values/unicorn-values.yaml
+      - src/keycloak/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: quay.io/keycloak/keycloak
@@ -189,11 +223,15 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: identity-config
-    sourceFiles: [src/keycloak/zarf.yaml, src/keycloak/tasks.yaml]
+    sourceFiles:
+      - src/keycloak/zarf.yaml
+      - src/keycloak/tasks.yaml
+      - src/keycloak/chart/values.yaml
+      - src/keycloak/values/registry1-values.yaml
     appDependency:
-      datasource: docker
-      packageName: ghcr.io/defenseunicorns/uds/identity-config
-      tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
+      datasource: github-tags
+      packageName: defenseunicorns/uds-identity-config
+      tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
     flavors:
       upstream:
@@ -210,10 +248,15 @@ families:
             tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
 
   - name: velero
-    sourceFiles: [src/velero/zarf.yaml]
+    sourceFiles:
+      - src/velero/zarf.yaml
+      - src/velero/tasks.yaml
+      - src/velero/values/registry1-values.yaml
+      - src/velero/values/unicorn-values.yaml
+      - src/velero/values/upstream-values.yaml
     appDependency:
-      datasource: docker
-      packageName: velero/velero
+      datasource: github-tags
+      packageName: velero-io/velero
       tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
     flavors:
@@ -231,7 +274,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: velero-plugin-for-aws
-    sourceFiles: [src/velero/zarf.yaml]
+    sourceFiles:
+      - src/velero/zarf.yaml
+      - src/velero/values/registry1-values.yaml
+      - src/velero/values/unicorn-values.yaml
+      - src/velero/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: velero/velero-plugin-for-aws
@@ -252,7 +299,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: velero-plugin-for-microsoft-azure
-    sourceFiles: [src/velero/zarf.yaml]
+    sourceFiles:
+      - src/velero/zarf.yaml
+      - src/velero/values/registry1-values.yaml
+      - src/velero/values/unicorn-values.yaml
+      - src/velero/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: velero/velero-plugin-for-microsoft-azure
@@ -273,7 +324,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: falco
-    sourceFiles: [src/falco/zarf.yaml]
+    sourceFiles:
+      - src/falco/zarf.yaml
+      - src/falco/values/registry1-values.yaml
+      - src/falco/values/unicorn-values.yaml
+      - src/falco/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: docker.io/falcosecurity/falco
@@ -294,7 +349,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: falcosidekick
-    sourceFiles: [src/falco/zarf.yaml]
+    sourceFiles:
+      - src/falco/zarf.yaml
+      - src/falco/values/registry1-values.yaml
+      - src/falco/values/unicorn-values.yaml
+      - src/falco/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: docker.io/falcosecurity/falcosidekick
@@ -315,7 +374,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: prometheus
-    sourceFiles: [src/prometheus-stack/zarf.yaml]
+    sourceFiles:
+      - src/prometheus-stack/zarf.yaml
+      - src/prometheus-stack/values/registry1/kube-prometheus-stack.yaml
+      - src/prometheus-stack/values/unicorn/kube-prometheus-stack.yaml
+      - src/prometheus-stack/values/upstream/kube-prometheus-stack.yaml
     appDependency:
       datasource: docker
       packageName: quay.io/prometheus/prometheus
@@ -336,7 +399,15 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: prometheus-operator
-    sourceFiles: [src/prometheus-stack/zarf.yaml, src/prometheus-stack/tasks.yaml]
+    sourceFiles:
+      - src/prometheus-stack/zarf.yaml
+      - src/prometheus-stack/tasks.yaml
+      - src/prometheus-stack/values/registry1/blackbox-exporter.yaml
+      - src/prometheus-stack/values/registry1/kube-prometheus-stack.yaml
+      - src/prometheus-stack/values/unicorn/blackbox-exporter.yaml
+      - src/prometheus-stack/values/unicorn/kube-prometheus-stack.yaml
+      - src/prometheus-stack/values/upstream/blackbox-exporter.yaml
+      - src/prometheus-stack/values/upstream/kube-prometheus-stack.yaml
     appDependency:
       datasource: github-tags
       packageName: prometheus-operator/prometheus-operator
@@ -363,7 +434,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: alertmanager
-    sourceFiles: [src/prometheus-stack/zarf.yaml]
+    sourceFiles:
+      - src/prometheus-stack/zarf.yaml
+      - src/prometheus-stack/values/registry1/kube-prometheus-stack.yaml
+      - src/prometheus-stack/values/unicorn/kube-prometheus-stack.yaml
+      - src/prometheus-stack/values/upstream/kube-prometheus-stack.yaml
     appDependency:
       datasource: docker
       packageName: quay.io/prometheus/alertmanager
@@ -384,7 +459,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: node-exporter
-    sourceFiles: [src/prometheus-stack/zarf.yaml]
+    sourceFiles:
+      - src/prometheus-stack/zarf.yaml
+      - src/prometheus-stack/values/registry1/kube-prometheus-stack.yaml
+      - src/prometheus-stack/values/unicorn/kube-prometheus-stack.yaml
+      - src/prometheus-stack/values/upstream/kube-prometheus-stack.yaml
     appDependency:
       datasource: docker
       packageName: quay.io/prometheus/node-exporter
@@ -405,7 +484,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: kube-state-metrics
-    sourceFiles: [src/prometheus-stack/zarf.yaml]
+    sourceFiles:
+      - src/prometheus-stack/zarf.yaml
+      - src/prometheus-stack/values/registry1/kube-prometheus-stack.yaml
+      - src/prometheus-stack/values/unicorn/kube-prometheus-stack.yaml
+      - src/prometheus-stack/values/upstream/kube-prometheus-stack.yaml
     appDependency:
       datasource: docker
       packageName: registry.k8s.io/kube-state-metrics/kube-state-metrics
@@ -426,7 +509,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: blackbox-exporter
-    sourceFiles: [src/prometheus-stack/zarf.yaml]
+    sourceFiles:
+      - src/prometheus-stack/zarf.yaml
+      - src/prometheus-stack/values/registry1/blackbox-exporter.yaml
+      - src/prometheus-stack/values/unicorn/blackbox-exporter.yaml
+      - src/prometheus-stack/values/upstream/blackbox-exporter.yaml
     appDependency:
       datasource: docker
       packageName: quay.io/prometheus/blackbox-exporter
@@ -447,7 +534,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: envoy-gateway
-    sourceFiles: [src/envoy-gateway/zarf.yaml]
+    sourceFiles:
+      - src/envoy-gateway/zarf.yaml
+      - src/envoy-gateway/values/registry1-values.yaml
+      - src/envoy-gateway/values/unicorn-values.yaml
+      - src/envoy-gateway/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: docker.io/envoyproxy/gateway
@@ -468,7 +559,11 @@ families:
             tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
 
   - name: envoy
-    sourceFiles: [src/envoy-gateway/zarf.yaml]
+    sourceFiles:
+      - src/envoy-gateway/zarf.yaml
+      - src/envoy-gateway/values/registry1-values.yaml
+      - src/envoy-gateway/values/unicorn-values.yaml
+      - src/envoy-gateway/values/upstream-values.yaml
     appDependency:
       datasource: docker
       packageName: docker.io/envoyproxy/envoy
