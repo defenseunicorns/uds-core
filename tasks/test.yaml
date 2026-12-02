@@ -232,7 +232,7 @@ tasks:
           ./uds zarf package deploy "$PKG" \
             --values test/values/k3d-standard/values.yaml \
             --components "*" \
-            --confirm --no-progress
+            --confirm
       - task: validate-packages
       - task: e2e-tests
 
