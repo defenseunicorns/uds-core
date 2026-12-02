@@ -223,7 +223,7 @@ tasks:
       - description: Withdraw protected browser fixtures before removing their Services
         cmd: |
           set -e
-          for mode in ambient sidecar; do
+          for mode in ambient sidecar ambient-forward sidecar-forward; do
             uds zarf tools kubectl delete package browser -n "host-auth-browser-$mode" --ignore-not-found --wait=true --timeout=2m
           done
       - description: Remove the test apps zarf package

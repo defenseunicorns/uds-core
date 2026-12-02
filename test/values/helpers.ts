@@ -46,6 +46,8 @@ const SLOW_RENDER_THRESHOLD_MS = 30_000;
 const MANIFEST_RENDER_TIMEOUT_MS = 300_000;
 
 const renderCache = new Map<string, Promise<K8sResource[]>>();
+// Zarf and Helm renders share download caches. Keep CLI invocations sequential.
+let renderQueue: Promise<void> = Promise.resolve();
 
 function cacheKey(pkg: string, opts?: RenderOptions): string {
   return JSON.stringify({ pkg, values: opts?.values, variables: opts?.variables });
@@ -68,10 +70,16 @@ export async function renderManifests(pkg: string, opts?: RenderOptions): Promis
   const cached = renderCache.get(key);
   if (cached) return cached;
 
-  const promise = renderManifestsUncached(pkg, opts).catch(err => {
-    renderCache.delete(key);
-    throw err;
-  });
+  const promise = renderQueue
+    .then(() => renderManifestsUncached(pkg, opts))
+    .catch(err => {
+      renderCache.delete(key);
+      throw err;
+    });
+  renderQueue = promise.then(
+    () => undefined,
+    () => undefined,
+  );
   renderCache.set(key, promise);
   return promise;
 }
