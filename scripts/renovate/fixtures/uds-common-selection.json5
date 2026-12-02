@@ -1,8 +1,9 @@
 // Copyright 2026 Defense Unicorns
 // SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
-// Selection rules from defenseunicorns/uds-common/config/renovate.json5,
-// observed 2026-11-12. Authentication and unrelated manager configuration omitted.
+// Selection rules and Helm-values file matching from
+// defenseunicorns/uds-common/config/renovate.json5, observed 2026-12-02.
+// Authentication and other manager configuration omitted; fileMatch migrated to managerFilePatterns.
 {
   extends: [
     ":dependencyDashboard",
@@ -10,6 +11,10 @@
     "helpers:pinGitHubActionDigests",
     "helpers:pinGitHubActionDigestsToSemver",
   ],
+
+  "helm-values": {
+    managerFilePatterns: ["/.*\\.ya?ml$/"],
+  },
 
   packageRules: [
     {

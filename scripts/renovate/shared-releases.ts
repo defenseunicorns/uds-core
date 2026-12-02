@@ -85,6 +85,7 @@ export interface Snapshot {
 }
 
 interface VersionRestrictions {
+  extractVersion?: string | null;
   enabled?: boolean;
   ignoreUnstable?: boolean;
   allowedVersions?: string | null;
@@ -501,6 +502,7 @@ const builtins = new Set([
 ]);
 
 const supported = [
+  "extractVersion",
   "allowedVersions",
   "minimumReleaseAge",
   "minimumReleaseAgeBehaviour",
@@ -664,7 +666,8 @@ export function isEligibleRelease(
     return false;
 
   const value = renovateValueForTag(pin, release.tag);
-  if (!value) throw new Error("Unsupported tag extraction");
+  if (!value || (pin.extractVersion && semver.valid(value) !== version))
+    throw new Error("Unsupported tag extraction");
 
   if (restrictions.allowedVersions !== undefined && restrictions.allowedVersions !== null) {
     const allowed = String(restrictions.allowedVersions);

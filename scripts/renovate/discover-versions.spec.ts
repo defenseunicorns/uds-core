@@ -20,13 +20,7 @@ import * as semver from "semver";
 import * as yaml from "yaml";
 import { discover, main } from "./discover-versions";
 import { createCliVersionSources, type RunCommand, type VersionSources } from "./publisher-sources";
-import {
-  appendConstraints,
-  inventoryPins,
-  buildDependencyObservation,
-  parseFamilies,
-  type Family,
-} from "./shared-releases";
+import { appendConstraints, inventoryPins, parseFamilies, type Family } from "./shared-releases";
 
 const family: Family = {
   name: "app",
@@ -184,6 +178,127 @@ describe("inventory and discovery", () => {
       },
     ]);
   });
+
+  it.each([
+    { status: "update-available", tags: ["v1.0.0", "v1.1.0", "v1.2.0"], target: "v1.1.0" },
+    { status: "current", tags: ["v1.0.0"], target: "v1.0.0" },
+    { status: "downgrade-blocked", tags: ["v0.9.0"], target: "v1.0.0" },
+  ])(
+    "keeps mapped Helm values and raw image tags distinct when $status",
+    async ({ status, tags, target }) => {
+      const file = "src/app/values.yaml";
+      const otherFile = "src/app/other-values.yaml";
+      const tagPattern = "^v(?<version>\\d+\\.\\d+\\.\\d+)-distroless$";
+      const extractVersion = "^(?<version>v\\d+\\.\\d+\\.\\d+)-distroless$";
+      const config = {
+        extends: ["github>example/presets//renovate.json5"],
+        packageRules: [
+          {
+            matchDatasources: ["docker"],
+            matchManagers: ["helm-values"],
+            matchPackageNames: ["example.com/app"],
+            matchFileNames: [file],
+            extractVersion,
+            allowedVersions: "<1.2",
+          },
+        ],
+      };
+      const snapshot = await discover(
+        [
+          {
+            ...family,
+            sourceFiles: [...family.sourceFiles, file, otherFile],
+            appDependency: { ...family.appDependency, tagPattern },
+            flavors: {},
+          },
+        ],
+        {
+          "src/app/zarf.yaml": "components:\n  - images: [example.com/app:v1.0.0-distroless]\n",
+          [file]: yaml.stringify({ image: { repository: "example.com/app", tag: "v1.0.0" } }),
+          [otherFile]: yaml.stringify({
+            image: { repository: "example.com/app", tag: "v1.0.0-distroless" },
+          }),
+        },
+        config,
+        {
+          // Local extraction must override this inherited mapping, not combine with it.
+          readPreset: async () =>
+            JSON.stringify({
+              packageRules: [
+                {
+                  matchManagers: ["helm-values"],
+                  matchFileNames: [file],
+                  extractVersion: "^inherited-(?<version>.*)$",
+                },
+              ],
+            }),
+          lookup: async () => tags.map(tag => ({ tag: `${tag}-distroless`, eligible: true })),
+        },
+        "a".repeat(40),
+      );
+
+      expect(snapshot.families[0].status).toBe(status);
+      const pins = snapshot.families[0].dependencies[0].current;
+      expect(pins.find(pin => pin.manager === "helm-values")).toMatchObject({
+        currentValue: "v1.0.0",
+        version: "1.0.0",
+        extractVersion,
+      });
+      expect(pins.find(pin => !pin.manager)?.extractVersion).toBeUndefined();
+      expect(pins.find(pin => pin.file === otherFile)?.extractVersion).toBeUndefined();
+      const rules = appendConstraints(config, snapshot.families).packageRules;
+      const escapedTarget = target.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+      expect(rules).toContainEqual(
+        expect.objectContaining({
+          matchManagers: ["helm-values"],
+          matchFileNames: [file],
+          allowedVersions: `/^${escapedTarget}$/`,
+        }),
+      );
+      expect(rules).toContainEqual(
+        expect.objectContaining({
+          matchFileNames: ["src/app/zarf.yaml"],
+          allowedVersions: `/^${escapedTarget}-distroless$/`,
+        }),
+      );
+      expect(rules).toContainEqual(
+        expect.objectContaining({
+          matchManagers: ["helm-values"],
+          matchFileNames: [otherFile],
+          allowedVersions: `/^${escapedTarget}-distroless$/`,
+        }),
+      );
+    },
+  );
+
+  it.each([false, "[", "^v(?<version>\\d+\\.\\d+)\\.\\d+-distroless$"])(
+    "fails closed when an applicable source extraction is invalid: %s",
+    async extractVersion => {
+      const file = "src/app/values.yaml";
+      const snapshot = await discover(
+        [
+          {
+            ...family,
+            sourceFiles: [file],
+            appDependency: {
+              ...family.appDependency,
+              tagPattern: "^v(?<version>\\d+\\.\\d+\\.\\d+)-distroless$",
+            },
+            flavors: {},
+          },
+        ],
+        { [file]: yaml.stringify({ image: { repository: "example.com/app", tag: "v1.0.0" } }) },
+        JSON.parse(
+          JSON.stringify({ packageRules: [{ matchManagers: ["helm-values"], extractVersion }] }),
+        ),
+        { ...controlled, lookup: async () => [{ tag: "v1.1.0-distroless", eligible: true }] },
+        "a".repeat(40),
+      );
+      expect(snapshot.families[0].status).toBe("unsupported");
+      expect(snapshot.families[0].selectedRelease).toBeNull();
+      expect(snapshot.families[0].targets[0].tag).toBe("v1.0.0");
+    },
+  );
 
   it.each([
     { scenario: "holds chart pins when Unicorn lacks the newer release", sharedUpgrade: false },
@@ -501,28 +616,20 @@ describe("inventory and discovery", () => {
     for (const file of new Set(families.flatMap(family => family.sourceFiles)))
       contents[file] = await readFile(join(root, file), "utf8");
 
-    for (const family of families) {
-      const dependencies = [
-        family.appDependency,
-        ...Object.values(family.flavors).flatMap(flavor =>
-          flavor.images.map(image => ({
-            datasource: "docker" as const,
-            packageName: image.repository,
-            tagPattern: image.tagPattern,
-          })),
-        ),
-      ];
-
-      for (const dependency of dependencies) {
-        const pins = family.sourceFiles.flatMap(file =>
-          inventoryPins(dependency, file, contents[file]),
-        );
+    const snapshot = await discover(
+      families,
+      contents,
+      JSON.parse(await readFile(join(root, "renovate.json"), "utf8")),
+      { readPreset: readPresetFixture, lookup: async () => [] },
+      "a".repeat(40),
+    );
+    for (const family of snapshot.families) {
+      for (const dependency of family.dependencies) {
         const label = `${family.name}: ${dependency.packageName}`;
-
-        expect(pins.length, label).toBeGreaterThan(0);
+        expect(dependency.current.length, label).toBeGreaterThan(0);
         // Current pins must remain comparable even without publisher data.
         expect(
-          buildDependencyObservation(dependency, "app", pins, []).current.every(pin => pin.version),
+          dependency.current.every(pin => pin.version),
           label,
         ).toBe(true);
       }

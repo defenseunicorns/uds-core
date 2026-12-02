@@ -245,28 +245,22 @@ async function inspectDependency(
     return observation;
   }
 
-  const observation = buildDependencyObservation(dependency, flavor, pins, publisherReleases);
-  if (!observation.error) applyVersionRestrictions(observation, rules, now);
-
-  return observation;
-}
-
-function applyVersionRestrictions(
-  observation: Observation,
-  rules: VersionRules,
-  now: number,
-): void {
+  let observation = buildDependencyObservation(dependency, flavor, pins, publisherReleases);
   try {
-    // Resolve lazily to preserve short-circuiting when an earlier pin rejects a release.
-    const policies = new Map<Pin, ReturnType<typeof restrictionsForPin>>();
-    for (const release of observation.releases) {
-      release.eligible = observation.current.every(pin => {
-        const policy = policies.get(pin) ?? restrictionsForPin(observation, pin, rules);
-        policies.set(pin, policy);
-        return isEligibleRelease(pin, release, policy, now);
+    // Extraction affects current-pin interpretation, before release restrictions are evaluated.
+    const extractionRules = rules.filter(rule => "extractVersion" in rule);
+    if (extractionRules.length) {
+      const mappedPins = pins.map(pin => {
+        const policy = restrictionsForPin(dependency, pin, extractionRules);
+        if (policy.extractVersion != null && typeof policy.extractVersion !== "string")
+          throw new Error("Unsupported extractVersion");
+        return "extractVersion" in policy
+          ? { ...pin, extractVersion: policy.extractVersion ?? undefined }
+          : pin;
       });
-      release.reason = release.eligible ? undefined : "version-policy";
+      observation = buildDependencyObservation(dependency, flavor, mappedPins, publisherReleases);
     }
+    if (!observation.error) applyVersionRestrictions(observation, rules, now);
   } catch {
     for (const release of observation.releases) {
       release.eligible = false;
@@ -277,6 +271,25 @@ function applyVersionRestrictions(
       kind: "unsupported",
       message: `Cannot safely evaluate version policy: ${observation.packageName}`,
     };
+  }
+
+  return observation;
+}
+
+function applyVersionRestrictions(
+  observation: Observation,
+  rules: VersionRules,
+  now: number,
+): void {
+  // Resolve lazily to preserve short-circuiting when an earlier pin rejects a release.
+  const policies = new Map<Pin, ReturnType<typeof restrictionsForPin>>();
+  for (const release of observation.releases) {
+    release.eligible = observation.current.every(pin => {
+      const policy = policies.get(pin) ?? restrictionsForPin(observation, pin, rules);
+      policies.set(pin, policy);
+      return isEligibleRelease(pin, release, policy, now);
+    });
+    release.reason = release.eligible ? undefined : "version-policy";
   }
 }
 

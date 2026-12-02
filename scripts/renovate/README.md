@@ -87,7 +87,8 @@ flowchart TD
     members --> pins["inventoryPins()"]
     pins --> inspect["inspectDependency()"]
     inspect --> lookup["lookup(): publisher tags"]
-    lookup --> observe["buildDependencyObservation()<br/>Normalize versions"]
+    lookup --> extraction["restrictionsForPin()<br/>Resolve applicable extractVersion rules"]
+    extraction --> observe["buildDependencyObservation()<br/>Normalize versions"]
     observe --> policy["applyVersionRestrictions()"]
     policy --> select["selectFamilyRelease()<br/>After all members"]
 ```
@@ -138,6 +139,8 @@ For an image-only application, add an entry under `families` using this pattern,
 List every file containing the family's pins in `sourceFiles`, including Helm values and annotated chart metadata. Values extraction supports literal inline images and `repository`/`tag` or `repository`/`version` blocks with an optional `registry`. It skips empty or templated defaults and rejects matching digest-pinned images rather than constraining only their tags.
 
 Use `github-tags` for a GitHub-tagged application source when appropriate. Patterns must match actual publisher tags and capture comparable versions in the named `version` group; prefixes and suffixes stay in the original tags. Run `npm test`, then inspect a fresh discovery report before enabling config writing. Unsupported applicable restrictions produce an error rather than a guessed selection.
+
+Discovery reads literal source pins, not rendered Helm manifests. When a chart transforms an image tag, declare the publisher-to-source mapping in a scoped Renovate `extractVersion` package rule. For example, the node-exporter rule in [`renovate.json`](../../renovate.json) maps publisher tag `v1.13.1-distroless` to Helm value `v1.13.1`; the chart adds the suffix during rendering. Discovery applies inherited rules before local overrides and uses the extracted values for policy checks and generated constraints. Scope the rule by manager, file, and package so Zarf images retain their full tags. Extraction must preserve the normalized application version.
 
 Restriction selectors support case-insensitive globs and `/pattern/i` regexes, matching Renovate. Semver `allowedVersions` bounds require the publisher tag, after any existing `extractVersion`, to parse as the same semver as the normalized application version. Otherwise discovery reports `unsupported` and leaves config unchanged. This prevents normalization from removing meaningful prefixes or suffixes before generated constraints replace the original bounds.
 
@@ -199,7 +202,7 @@ Discovery calls GitHub through `gh`, so those tests supply known command respons
 
 Registry tests run the installed `crane` against an authenticated local registry. A mocked tag list would not prove that the real CLI uses Docker credentials and credential helpers, follows pagination, or fails when a later page cannot be read. The local registry checks those boundaries with known data and failures, without requiring publisher accounts.
 
-With UDS CLI and Docker available, run type checking and the test suite with container validation enabled from the same directory:
+With UDS CLI and Docker available, run type checking and the test suite with container checks enabled from the same directory:
 
 ```bash
 npm run test:config
@@ -207,7 +210,9 @@ npm run test:config
 
 Unit tests can confirm that generated rules have the expected shape, but not that Renovate accepts them. This check generates constraints for one representative family on top of the real repository configuration, then runs Renovate's actual validator. It catches unsupported options and invalid regexes and confirms that validation errors produce a failing command. The pinned container keeps Renovate, Node, and the native RE2 regex engine consistent between local and CI runs.
 
-Scripts CI runs the same command. Without this opt-in, the suite skips container validation because it requires Docker. This validates configuration compatibility, not Renovate's extraction/update execution or access to live publishers.
+The container checks also run Renovate's real Helm-values extraction and update lookup against a controlled registry. This verifies that the node-exporter rule proposes an unsuffixed Helm value for the shared release even when the registry has a newer tag. Renovate's local platform proposes updates without writing files or branches; this check does not exercise PR creation or live publisher access.
+
+Scripts CI runs the same command. Without this opt-in, the suite skips both container checks because they require Docker.
 
 ## Related documentation
 

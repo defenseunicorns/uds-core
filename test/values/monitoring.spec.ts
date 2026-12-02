@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
+import { readFileSync } from "node:fs";
+import { parse } from "yaml";
 import { describe, it, expect, beforeAll } from "vitest";
 import {
   renderManifests,
@@ -11,6 +13,7 @@ import {
   expectNoExcludedValues,
   hasNetworkAllowDescription,
   resourceNumber,
+  resourceString,
   resourceStringArray,
   DOMAIN_SCENARIOS,
   K8sResource,
@@ -60,6 +63,20 @@ beforeAll(async () => {
 });
 
 describe("monitoring package values", () => {
+  it("renders the node-exporter image packaged for the upstream flavor", () => {
+    const daemonSet = findResource(
+      manifests,
+      "DaemonSet",
+      "kube-prometheus-stack-prometheus-node-exporter",
+    );
+    const image = resourceString(daemonSet, "spec", "template", "spec", "containers", 0, "image");
+    const config = parse(readFileSync("src/prometheus-stack/zarf.yaml", "utf8")) as {
+      components: { only?: { flavor: string }; images?: string[] }[];
+    };
+    const upstreamImages = config.components.find(c => c.only?.flavor === "upstream")?.images;
+    expect(upstreamImages).toContain(image);
+  });
+
   it("prometheus has seven replicas", () => {
     const r = findResource(manifests, "Prometheus", "kube-prometheus-stack-prometheus");
     expect(resourceNumber(r, "spec", "replicas")).toBe(7);
