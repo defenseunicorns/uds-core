@@ -21,7 +21,6 @@ export function validateNativeAuthExceptions(
   callback: string,
 ): string | undefined {
   const names = new Set<string>();
-  if (rules.length > 32) return "At most 32 nativeAuthExceptions are supported";
   for (const rule of rules) {
     if (Object.keys(rule).some(key => !["name", "methods", "path"].includes(key)))
       return "nativeAuthExceptions only support name, methods, and path; header conditions are not authentication";
@@ -48,7 +47,6 @@ export function validateNativeAuthExceptions(
     if (
       typeof path !== "string" ||
       path.length < 2 ||
-      path.length > 512 ||
       /[^\x21-\x7e]/.test(path) ||
       (kind !== "contains" && !path.startsWith("/")) ||
       (kind === "contains" && (!path.includes("/") || !path.endsWith("/"))) ||

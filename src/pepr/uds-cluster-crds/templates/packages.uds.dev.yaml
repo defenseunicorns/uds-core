@@ -1091,7 +1091,6 @@ spec:
                             description: Host from spec.network.expose in this Package.
                           nativeAuthExceptions:
                             type: array
-                            maxItems: 32
                             description: >-
                               Explicit routes delegated to application
                               authentication. Matching requests are publicly
@@ -1148,19 +1147,15 @@ spec:
                                     exact:
                                       type: string
                                       minLength: 2
-                                      maxLength: 512
                                     prefix:
                                       type: string
                                       minLength: 2
-                                      maxLength: 512
                                     suffix:
                                       type: string
                                       minLength: 2
-                                      maxLength: 512
                                     contains:
                                       type: string
                                       minLength: 2
-                                      maxLength: 512
                       enableAuthserviceSelector:
                         description: >-
                           Pod labels for selector-based Authservice protection.

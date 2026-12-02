@@ -18,7 +18,7 @@ const rule: NativeAuthException = {
 const check = (rules: NativeAuthException[]) =>
   validateNativeAuthExceptions(rules, "/authservice/callback");
 describe("native authentication exception admission", () => {
-  it("allows browser-only hosts and bounded literal rules", () => {
+  it("allows browser-only hosts and literal rules", () => {
     expect(check([])).toBeUndefined();
     expect(check([rule])).toBeUndefined();
     expect(check([{ ...rule, path: { contains: ".git/info/lfs/" } }])).toBeUndefined();
@@ -53,9 +53,14 @@ describe("native authentication exception admission", () => {
     expect(check([{ ...rule, methods: [MethodElement.Get, MethodElement.Get] }])).toMatch(
       /methods/,
     );
-    expect(check(Array.from({ length: 33 }, (_, i) => ({ ...rule, name: `rule-${i}` })))).toMatch(
-      /32/,
-    );
+  });
+  it("accepts more than 32 exceptions and literal paths longer than 512 characters", () => {
+    expect(
+      check(Array.from({ length: 64 }, (_, i) => ({ ...rule, name: `rule-${i}` }))),
+    ).toBeUndefined();
+    for (const kind of ["exact", "prefix", "suffix", "contains"] as const) {
+      expect(check([{ ...rule, path: { [kind]: "/" + "a".repeat(1024) + "/" } }])).toBeUndefined();
+    }
   });
   it("preserves segment boundaries and supports nested Git repositories", () => {
     expect(

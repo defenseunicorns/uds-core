@@ -372,7 +372,6 @@ const sso = {
           },
           nativeAuthExceptions: {
             type: "array",
-            maxItems: 32,
             description:
               "Explicit routes delegated to application authentication. Matching requests are publicly reachable before application authentication; an exception does not authenticate the caller.",
             items: {
@@ -413,7 +412,6 @@ const sso = {
                       {
                         type: "string",
                         minLength: 2,
-                        maxLength: 512,
                       },
                     ]),
                   ),
