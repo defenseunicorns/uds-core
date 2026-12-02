@@ -60,7 +60,11 @@ export function validateNativeAuthExceptions(
 }
 
 /** Values are restricted to printable literals by admission. JSON quotes are valid Lua strings here. */
-export function nativeClassifier(rules: NativeAuthException[], metadataKey: string): string {
+export function nativeClassifier(
+  rules: NativeAuthException[],
+  metadataKey: string,
+  publishDecision = true,
+): string {
   const tests = rules
     .map(rule => {
       const path = rule.path;
@@ -84,8 +88,8 @@ export function nativeClassifier(rules: NativeAuthException[], metadataKey: stri
     if method == known then safeMethod = known end
   end
   handle:streamInfo():dynamicMetadata():set("uds.host_auth", "method", safeMethod)
-  -- Match both the wire path and its safe decoded form without rewriting application data.
-  -- Encoded slashes in GitLab project IDs remain usable; traversal and double decoding do not.
+  -- Envoy has already normalized this path. Encoded separators remain literal.
+  -- Decoding is an additional safety check, not a way to create a matching path boundary.
   local ambiguous = false
   local decoded = path:gsub("%%(%x%x)", function(hex)
     local byte = tonumber(hex, 16)
@@ -123,6 +127,6 @@ export function nativeClassifier(rules: NativeAuthException[], metadataKey: stri
   local channel = "browser"
   local rule = "browser"
 ${tests}
-  handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify(metadataKey)}, channel)
+${publishDecision ? `  handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify(metadataKey)}, channel)` : ""}
 `;
 }

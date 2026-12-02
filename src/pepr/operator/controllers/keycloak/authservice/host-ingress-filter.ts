@@ -47,7 +47,7 @@ export function buildIngressFilter(
       handle:clearRouteCache()
     end
     handle:streamInfo():dynamicMetadata():set("uds.host_auth", "host", ${JSON.stringify(host)})
-${nativeClassifier(rules, metadataKey)}
+${nativeClassifier(rules, metadataKey, false)}
     local activeRoute = handle:streamInfo():routeName() or ""
     local currentRoute = activeRoute == ${JSON.stringify(routeName)} or activeRoute == ${JSON.stringify(routeName + "-blocked")}
     local activeProtectedRoute = activeRoute:sub(1, 14) == "uds-host-auth-"
@@ -76,11 +76,17 @@ ${nativeClassifier(rules, metadataKey)}
       headers:remove("x-uds-probe-key")
       channel = "native"
     end
+    if not currentRoute then
+      -- Another retained generation may own this route. Its guard must make the decision.
+      if not activeProtectedRoute then handle:respond({[":status"] = "403"}, "Unexpected protected host route") end
+      return
+    end
     if currentRoute then
+      handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify(metadataKey)}, channel)
       headers:remove("${browserHeader}")
       headers:remove("${machineHeader}")
       headers:remove("x-uds-machine-presenter")
-      handle:streamInfo():dynamicMetadata():set("uds.host_auth", ${JSON.stringify(routeName)}, channel)
+      handle:streamInfo():dynamicMetadata():set("uds.host_auth", activeRoute, channel)
       handle:streamInfo():dynamicMetadata():set("uds.host_auth", "rule", rule)
       handle:streamInfo():dynamicMetadata():set("uds.host_auth", "channel", channel)
     end

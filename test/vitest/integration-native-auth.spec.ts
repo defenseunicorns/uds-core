@@ -172,6 +172,38 @@ for (const mode of ["ambient", "sidecar"]) {
       ])
         expect((await get(path, { Authorization: basic })).status).not.toBe(200);
     });
+    test.each([false, true])(
+      "matches Envoy-normalized paths with literal encoded separators (HTTP/2=%s)",
+      async http2 => {
+        const host = new URL(origin).hostname;
+        const request = (path: string) =>
+          wireHostRequest(origin, host, { http2, path, headers: { Authorization: basic } });
+        for (const path of [
+          "/basic-auth/native/password",
+          "/basic-auth//native/password",
+          "/basic-auth/x/../native/password",
+          "/basic-auth\\native/password",
+          "/basic-auth/native%2Fpassword",
+        ])
+          expect((await request(path)).status, path).toBe(200);
+        for (const path of ["/basic-auth%2Fnative/password", "/basic-auth/../anything"]) {
+          const response = await request(path);
+          expect([302, 303], path).toContain(response.status);
+          expect(new URL(response.headers.get("location")!).hostname).toBe("sso.uds.dev");
+        }
+        expect((await request("/basic-auth%252Fnative/password")).status).toBe(400);
+        const echo = await wireHostRequest(origin, host, {
+          http2,
+          method: "POST",
+          path: "/anything//normalized?keep=a%2Fb",
+        });
+        expect(echo.status).toBe(200);
+        const body = await echo.json();
+        expect(new URL(body.url).pathname).toBe("/anything/normalized");
+        expect(body.args.keep).toBe("a/b");
+      },
+    );
+
     test("keeps credentials and raw URLs out of Core request logs", async () => {
       const since = new Date().toISOString();
       const marker = "credential-probe-" + randomUUID();
@@ -373,6 +405,57 @@ for (const mode of ["ambient", "sidecar"]) {
       }
       expect((await get("/headers", { Authorization: basic })).status).toBe(200);
     });
+    test("rejects same-host routes to an unprotected backend", async () => {
+      const name = "same-host-foreign";
+      const host = new URL(origin).hostname;
+      expect((await get("/headers", { Authorization: basic })).status).toBe(200);
+      try {
+        await fixture.apply({
+          apiVersion: "networking.istio.io/v1",
+          kind: "VirtualService",
+          metadata: { name, namespace: fixture.ns },
+          spec: {
+            hosts: [host],
+            gateways: ["istio-tenant-gateway/tenant-gateway"],
+            http: [
+              {
+                name,
+                match: [{ uri: { exact: "/headers" } }, { uri: { exact: "/anything" } }],
+                route: [
+                  {
+                    destination: {
+                      host: `httpbin2.${fixture.ns}.svc.cluster.local`,
+                      port: { number: 8000 },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        });
+        for (const path of ["/headers", "/anything"])
+          await vi.waitFor(
+            async () =>
+              expect(
+                (
+                  await get(path, {
+                    Authorization: basic,
+                    "x-uds-authservice-token": "Bearer spoofed",
+                    "x-uds-machine-token": "spoofed",
+                  })
+                ).status,
+              ).toBe(403),
+            { timeout: 30000 },
+          );
+      } finally {
+        await kubectl(["delete", "virtualservice", name, "-n", fixture.ns, "--ignore-not-found"]);
+      }
+      await vi.waitFor(
+        async () => expect((await get("/headers", { Authorization: basic })).status).toBe(200),
+        { timeout: 30000 },
+      );
+    });
+
     test("binds internal native access to the granted service account despite independent connectivity", async () => {
       const original = spec.network.allow;
       const grant = {
