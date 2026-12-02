@@ -243,7 +243,7 @@ describe("packageReconciler", () => {
     });
     try {
       await packageReconciler(mockPackage);
-      expect(applyHostPolicies).toHaveBeenCalledWith(mockPackage, new Map([["protected", []]]));
+      expect(applyHostPolicies).toHaveBeenCalledWith(mockPackage);
     } finally {
       UDSConfig.isIdentityDeployed = identityDeployed;
     }

@@ -2,7 +2,6 @@
  * Copyright 2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
-import { Direction } from "../../../crd";
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { expect, it } from "vitest";
 import { hostAuthRouteName } from "../../domain-utils";
@@ -72,41 +71,37 @@ function denied(policy: IstioAuthorizationPolicy, attributes: Record<string, str
 }
 
 it.each([Mode.Ambient, Mode.Sidecar])(
-  "allows only configured Prometheus scrapes without host credentials in %s",
+  "leaves internal access and monitoring to existing network controls in %s",
   mode => {
-    const pkg: UDSPackage = makePackage(mode);
-    pkg.spec!.monitor = [
-      { selector: expose.selector, portName: "http", targetPort: 80 },
-      { selector: expose.selector, portName: "metrics", targetPort: 8080, path: "/custom" },
-      { selector: { app: "other" }, portName: "metrics", targetPort: 80, path: "/other" },
-    ];
-    const resolved = { ...expose, selector: { ...expose.selector, component: "server" } };
-    pkg.spec!.network!.expose = [resolved];
-    const policy = hostManifests(pkg, resolved, browser, "namespace-uid").filter(
+    const policy = hostManifests(makePackage(mode), expose, browser, "namespace-uid").filter(
       r => r.kind === "AuthorizationPolicy",
     )[1];
-    const scrape = {
-      "source.principal": PROMETHEUS_PRINCIPAL,
-      hosts: "10.0.0.1",
-      ports: "80",
-      paths: "/metrics",
-    };
-    expect(denied(policy, scrape)).toBe(false);
-    expect(denied(policy, { ...scrape, ports: "8080", paths: "/custom" })).toBe(false);
-    expect(denied(policy, { ...scrape, paths: "/custom" })).toBe(true);
-    expect(denied(policy, { ...scrape, ports: "8080" })).toBe(true);
-    expect(denied(policy, { ...scrape, paths: "/other" })).toBe(true);
-    expect(denied(policy, { ...scrape, paths: "/headers" })).toBe(true);
-    for (const source of [
-      "cluster.local/ns/other/sa/client",
-      "cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway",
+    // Host authentication adds no ALLOW rule and no token or public-path requirement for internal callers.
+    expect(policy.spec.action).toBe("DENY");
+    for (const principal of [
+      PROMETHEUS_PRINCIPAL,
+      "cluster.local/ns/app/sa/backend",
+      "cluster.local/ns/peer/sa/worker",
     ]) {
-      expect(denied(policy, { ...scrape, "source.principal": source })).toBe(true);
+      for (const path of ["/metrics", "/private-api", "/headers"]) {
+        expect(
+          denied(policy, {
+            "source.principal": principal,
+            hosts: "web.app.svc.cluster.local",
+            ports: "80",
+            paths: path,
+          }),
+        ).toBe(false);
+      }
     }
-    expect(denied(policy, { ...scrape, ports: "15020", paths: "/stats/prometheus" })).toBe(
-      mode !== Mode.Sidecar,
-    );
-    expect(denied(policy, { ...scrape, paths: "/stats/prometheus" })).toBe(true);
+    expect(
+      denied(policy, {
+        "source.principal": "cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway",
+        hosts: "web.app.svc.cluster.local",
+        ports: "80",
+        paths: "/private-api",
+      }),
+    ).toBe(true);
   },
 );
 
@@ -168,8 +163,8 @@ it.each([Mode.Ambient, Mode.Sidecar])("generates host authentication policies fo
 
 it.each([
   [Mode.Ambient, 8080, [{ mode: "SERVER" }]],
-  [Mode.Sidecar, undefined, [{ mode: "SERVER", ports: [{ number: 80 }] }]],
-  [Mode.Sidecar, 8080, [{ mode: "SERVER", ports: [{ number: 8080 }] }]],
+  [Mode.Sidecar, undefined, [{ mode: "SERVER" }]],
+  [Mode.Sidecar, 8080, [{ mode: "SERVER" }]],
 ] as const)("builds %s filters with targetPort %s", (mode, targetPort, expectedMatch) => {
   const target = { ...expose, targetPort };
   const pkg = {
@@ -185,6 +180,9 @@ it.each([
 
   expect(classifier.spec?.phase).toBe("AUTHZ");
   expect(classifier.spec?.match).toEqual(expectedMatch);
+  expect(classifier.spec.lua?.inlineCode).toContain(
+    `destinationPort == "${mode === Mode.Sidecar ? (targetPort ?? 80) : 80}"`,
+  );
   expect(ingressHost.metadata?.namespace).toBe("istio-tenant-gateway");
   expect(classifier.spec).toMatchObject(
     mode === Mode.Sidecar
@@ -203,34 +201,3 @@ it("requires Authservice unless trusted ingress classification explicitly matche
   for (const value of [undefined, "browser", "spoofed"])
     expect(denied(policy, { hosts: "app.uds.dev", [key]: value })).toBe(true);
 });
-
-it.each([Mode.Ambient, Mode.Sidecar])(
-  "requires native rules and the declared port for explicit internal sources in %s",
-  mode => {
-    const pkg: UDSPackage = makePackage(mode);
-    pkg.spec!.network!.allow = [
-      {
-        direction: Direction.Ingress,
-        remoteNamespace: "trusted",
-        remoteServiceAccount: "worker",
-        port: 80,
-      },
-    ];
-    const policy = hostManifests(pkg, expose, browser, "namespace").filter(
-      r => r.kind === "AuthorizationPolicy",
-    )[1];
-    const key = `experimental.envoy.filters.http.lua[uds_native_${hostAuthRouteName(pkg, expose)}]`;
-    const native = {
-      hosts: "web.app.svc.cluster.local",
-      ports: "80",
-      [key]: "native",
-      "source.principal": "cluster.local/ns/trusted/sa/worker",
-    };
-    expect(denied(policy, native)).toBe(false);
-    expect(denied(policy, { ...native, ports: "8080" })).toBe(true);
-    expect(denied(policy, { ...native, [key]: "browser" })).toBe(true);
-    expect(
-      denied(policy, { ...native, "source.principal": "cluster.local/ns/untrusted/sa/worker" }),
-    ).toBe(true);
-  },
-);

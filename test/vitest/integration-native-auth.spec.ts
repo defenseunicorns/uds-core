@@ -10,8 +10,8 @@ import {
   kubectl,
   wireHostRequest,
 } from "./helpers/host-authentication";
+import { checkInternalAccess } from "./helpers/host-internal-access";
 import { checkIngressJwt } from "./helpers/host-ingress-jwt";
-import { Direction } from "../../src/pepr/operator/crd/generated/package-v1alpha1";
 
 for (const mode of ["ambient", "sidecar"]) {
   describe.sequential(`native application authentication (${mode})`, () => {
@@ -461,160 +461,8 @@ for (const mode of ["ambient", "sidecar"]) {
       );
     });
 
-    test("binds internal native access to the granted service account despite independent connectivity", async () => {
-      const original = spec.network.allow;
-      const grant = {
-        direction: Direction.Ingress,
-        selector: { app: "httpbin" },
-        remoteNamespace: fixture.ns,
-        remoteSelector: { "native-test": "true" },
-        port: 80,
-        remoteServiceAccount: undefined as string | undefined,
-      };
-      spec.network.allow = [grant];
-      const deployment = JSON.parse(
-        await kubectl(["get", "deployment", "httpbin", "-n", fixture.ns, "-o", "json"]),
-      );
-      const names = ["native-allowed", "native-other"];
-      const query = async (name: string, path: string) => {
-        const url = `http://httpbin.${fixture.ns}.svc.cluster.local:8000${path}`;
-        const code = `import urllib.request,urllib.error\nr=urllib.request.Request(${JSON.stringify(url)},headers={'Authorization':${JSON.stringify(basic)}})\ntry:\n x=urllib.request.urlopen(r,timeout=10); print(x.status)\nexcept urllib.error.HTTPError as e: print(e.code)`;
-        return Number(
-          (
-            await kubectl([
-              "exec",
-              name,
-              "-n",
-              fixture.ns,
-              "-c",
-              "httpbin",
-              "--",
-              "python3",
-              "-c",
-              code,
-            ])
-          ).trim(),
-        );
-      };
-      try {
-        await fixture.update();
-        for (const name of names) {
-          await fixture.apply({
-            apiVersion: "v1",
-            kind: "ServiceAccount",
-            metadata: { name, namespace: fixture.ns },
-          });
-          await fixture.apply({
-            apiVersion: "v1",
-            kind: "Pod",
-            metadata: {
-              name,
-              namespace: fixture.ns,
-              labels: { app: "native-client", "native-test": "true", "zarf.dev/agent": "ignore" },
-            },
-            spec: {
-              ...deployment.spec.template.spec,
-              serviceAccountName: name,
-              // The injected Istio containers also pull from Zarf's authenticated registry in CI.
-              ...(!process.env.NATIVE_AUTH_TEST_IMAGE && {
-                imagePullSecrets: [{ name: "private-registry" }],
-              }),
-            },
-          });
-        }
-        // Supply independent L4 and mesh ALLOW rules to both callers. Core's DENY boundary must still distinguish them.
-        for (const direction of ["Ingress", "Egress"]) {
-          await fixture.apply({
-            apiVersion: "networking.k8s.io/v1",
-            kind: "NetworkPolicy",
-            metadata: { name: "native-client-" + direction.toLowerCase(), namespace: fixture.ns },
-            spec: { podSelector: {}, policyTypes: [direction], [direction.toLowerCase()]: [{}] },
-          });
-        }
-        await fixture.apply({
-          apiVersion: "security.istio.io/v1",
-          kind: "AuthorizationPolicy",
-          metadata: { name: "native-client-connectivity", namespace: fixture.ns },
-          spec: {
-            ...(mode === "sidecar"
-              ? { selector: { matchLabels: { app: "httpbin" } } }
-              : {
-                  targetRefs: [
-                    {
-                      group: "gateway.networking.k8s.io",
-                      kind: "Gateway",
-                      name: fixture.browser + "-waypoint",
-                    },
-                  ],
-                }),
-            action: "ALLOW",
-            rules: [
-              {
-                from: [
-                  {
-                    source: {
-                      principals: names.map(name => `cluster.local/ns/${fixture.ns}/sa/${name}`),
-                    },
-                  },
-                ],
-              },
-            ],
-          },
-        });
-        for (const name of names)
-          await kubectl([
-            "wait",
-            "pod/" + name,
-            "-n",
-            fixture.ns,
-            "--for=condition=Ready",
-            "--timeout=120s",
-          ]);
-        for (const name of names)
-          await vi.waitFor(
-            async () => expect(await query(name, "/basic-auth/native/password")).toBe(403),
-            { timeout: 30000 },
-          );
-        grant.remoteServiceAccount = "native-allowed";
-        await fixture.update();
-        await vi.waitFor(
-          async () =>
-            expect(await query("native-allowed", "/basic-auth/native/password")).toBe(200),
-          { timeout: 30000 },
-        );
-        expect(await query("native-other", "/basic-auth/native/password")).toBe(403);
-        expect(await query("native-allowed", "/anything")).toBe(403);
-      } finally {
-        spec.network.allow = original;
-        await fixture.update();
-        await kubectl([
-          "delete",
-          "authorizationpolicy",
-          "native-client-connectivity",
-          "-n",
-          fixture.ns,
-          "--ignore-not-found",
-        ]);
-        await kubectl([
-          "delete",
-          "networkpolicy",
-          "native-client-ingress",
-          "native-client-egress",
-          "-n",
-          fixture.ns,
-          "--ignore-not-found",
-        ]);
-        for (const name of names)
-          await kubectl([
-            "delete",
-            "pod",
-            name,
-            "-n",
-            fixture.ns,
-            "--ignore-not-found",
-            "--wait=false",
-          ]);
-      }
+    test("keeps internal network grants separate from public exceptions and validates supplied tokens", async () => {
+      await checkInternalAccess(fixture, mode);
     }, 480000);
     test("protects the published Service against removal and selector changes", async () => {
       await expect(kubectl(["delete", "service", "httpbin", "-n", fixture.ns])).rejects.toThrow();

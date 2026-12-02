@@ -9,10 +9,8 @@ import { UDSConfig } from "../../config/config";
 import { getFqdn, hostAuthRouteName } from "../../domain-utils";
 import { getOwnerRef } from "../../utils";
 import { getWaypointName } from "../../istio/waypoint-utils";
-import { nativeInternalSources } from "./host-internal-sources";
 import { buildAuthenticationPolicies } from "./host-authentication-policies";
 import { buildAuthorizationPolicies } from "./host-authorization-policies";
-import { computeMonitorExemptions } from "../../monitoring/monitor-exemptions";
 import { buildIngressFilter } from "./host-ingress-filter";
 import { buildWorkloadFilter } from "./host-workload-filter";
 
@@ -25,7 +23,6 @@ export function hostManifests(
   browser: Sso,
   namespaceUid: string,
   receipt: string = randomUUID(),
-  internalSources: string[] = nativeInternalSources(pkg, expose),
 ) {
   const namespace = pkg.metadata!.namespace!;
   const metadata = createMetadata(pkg, expose, namespaceUid);
@@ -45,7 +42,6 @@ export function hostManifests(
   const host = getFqdn(expose);
   const issuer = `https://sso.${UDSConfig.domain}/realms/uds`;
   const metadataKey = `uds_native_${hostAuthRouteName(pkg, expose)}`;
-  const monitors = computeMonitorExemptions(pkg, expose.selector!, true);
   const rules = browser.authservice?.nativeAuthExceptions ?? [];
   const authenticationSpecs = buildAuthenticationPolicies(
     issuer,
@@ -58,10 +54,6 @@ export function hostManifests(
     [host, `${host}:*`],
     metadataKey,
     gatewayNamespace,
-    isSidecar,
-    monitors,
-    internalSources,
-    enforcementPort,
   );
   // Install safe logging before exposing requests to the workload.
   // Apply the classifier before enforcement and the route marker last.
@@ -83,7 +75,6 @@ export function hostManifests(
       spec: {
         ...workloadTarget,
         ...buildWorkloadFilter(
-          isSidecar,
           enforcementPort,
           rules,
           metadataKey,
@@ -91,15 +82,7 @@ export function hostManifests(
           issuer,
           browser.clientId,
           hostAuthRouteName(pkg, expose),
-          monitors,
           receipt,
-          internalSources,
-          [
-            `${expose.service}.${namespace}.svc.cluster.local`,
-            `${expose.service}.${namespace}.svc`,
-            `${expose.service}.${namespace}`,
-            expose.service!,
-          ],
           browser.authservice?.forwardToken,
         ),
       },
