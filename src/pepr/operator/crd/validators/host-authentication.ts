@@ -66,6 +66,16 @@ export function validateHostAuthentication(pkg: UDSPackage): string | undefined 
     ) {
       return "Host authentication requires a tenant HTTP Service exposure without advanced routing or uptime checks";
     }
+    if (
+      pkg.spec?.monitor?.some(
+        ({ path, podSelector, selector: monitorSelector }) =>
+          path &&
+          /^\*|\*$|\{\*\*?\}/.test(path) &&
+          selectorsOverlap(selector, podSelector ?? monitorSelector),
+      )
+    ) {
+      return "Host authentication requires literal monitoring paths";
+    }
     const fqdn = getFqdn(expose);
     if (
       browser.enableAuthserviceSelector ||

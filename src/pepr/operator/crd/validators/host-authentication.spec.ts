@@ -40,6 +40,11 @@ describe("host authentication admission", () => {
     const { pkg } = fixture();
     expect(validateHostAuthentication(pkg)).toBeUndefined();
   });
+  it.each(["/metrics*", "/metrics/{**}"])("rejects protected monitor pattern %s", path => {
+    const { pkg, expose } = fixture();
+    pkg.spec!.monitor = [{ selector: expose.selector!, portName: "http", targetPort: 80, path }];
+    expect(validateHostAuthentication(pkg)).toMatch(/literal monitoring paths/);
+  });
   it.each([
     "http://gitlab.uds.dev/callback",
     "https://other.uds.dev/callback",

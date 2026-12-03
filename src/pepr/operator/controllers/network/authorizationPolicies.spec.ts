@@ -116,6 +116,26 @@ test.each([true, false])(
   },
 );
 
+test("scopes the Sidecar host-auth monitor grant to the configured path", async () => {
+  const selector = { app: "web" };
+  const pkg: UDSPackage = {
+    metadata: { name: "test", namespace: "test-ns" },
+    spec: {
+      network: {
+        serviceMesh: { mode: Mode.Sidecar },
+        expose: [{ host: "web", port: 80, selector: { ...selector, version: "v1" } }],
+      },
+      sso: [{ name: "web", clientId: "web", authservice: { exposeHost: "web" } }],
+      monitor: [{ selector, targetPort: 8083, path: "/scrape", portName: "metrics" }],
+    },
+  };
+  const policies = await generateAuthorizationPolicies(pkg, "test-ns", Mode.Sidecar);
+  const grant = policies.find(policy => policy.metadata?.name === "protect-test-monitor-8083-web");
+  expect(grant?.spec?.rules?.[0].to).toEqual([
+    { operation: { ports: ["8083"], paths: ["/scrape"] } },
+  ]);
+});
+
 describe("flexible gateway configuration", () => {
   test("should generate correct principal for custom gateway", async () => {
     const pkg: UDSPackage = {

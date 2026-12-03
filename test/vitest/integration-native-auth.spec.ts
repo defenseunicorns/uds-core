@@ -569,19 +569,9 @@ for (const mode of ["ambient", "sidecar"]) {
           rule => rule.name !== "basic",
         );
         await fixture.update();
-        expect(
+        expect((await get("/headers", { Authorization: basic })).status).toBe(200);
+        expect([302, 303]).toContain(
           (await get("/basic-auth/native/password", { Authorization: basic })).status,
-        ).not.toBe(200);
-        await vi.waitFor(
-          async () =>
-            expect([302, 303]).toContain(
-              (await get("/basic-auth/native/password", { Authorization: basic })).status,
-            ),
-          { timeout: 30000 },
-        );
-        await vi.waitFor(
-          async () => expect((await get("/headers", { Authorization: basic })).status).toBe(200),
-          { timeout: 30000 },
         );
         const current = await routes();
         expect(current).toHaveLength(1);

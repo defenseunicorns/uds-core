@@ -4,7 +4,6 @@
  */
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { expect, it } from "vitest";
-import { hostAuthRouteName } from "../../domain-utils";
 import { hostManifests, hostWorkloadPolicyPrefix } from "./host-manifests";
 import { IstioAuthorizationPolicy, UDSPackage } from "../../../crd";
 import { PROMETHEUS_PRINCIPAL } from "../../utils";
@@ -132,11 +131,16 @@ it.each([Mode.Ambient, Mode.Sidecar])(
         [channelKey]: "",
       }),
     ).toBe(true);
+    const scrape = { ...request, "source.principal": PROMETHEUS_PRINCIPAL };
+    expect(denied(authorization[1], scrape)).toBe(false);
+    expect(denied(authorization[1], { ...scrape, paths: "/private-api" })).toBe(
+      mode === Mode.Ambient,
+    );
   },
 );
 
 it.each([Mode.Ambient, Mode.Sidecar])(
-  "reuses workload auth resource names across Package generations and assigns new names when the workload port changes in %s",
+  "reuses workload auth resource names when the Package generation or workload port changes in %s",
   mode => {
     const pkg = makePackage(mode);
     const before = hostManifests(pkg, expose, browser, "namespace-uid");
@@ -148,8 +152,8 @@ it.each([Mode.Ambient, Mode.Sidecar])(
     }
     expect(after[1].spec).not.toEqual(before[1].spec);
     expect(after[5].metadata.name).not.toBe(before[5].metadata.name);
-    const moved = { ...expose, port: 8080 };
-    expect(hostWorkloadPolicyPrefix(pkg, moved, browser)).not.toBe(
+    const moved = { ...expose, port: 8080, targetPort: 8081 };
+    expect(hostWorkloadPolicyPrefix(pkg, moved, browser)).toBe(
       hostWorkloadPolicyPrefix(pkg, expose, browser),
     );
   },
@@ -211,13 +215,16 @@ it.each([
   );
 });
 
-it("requires Authservice unless trusted ingress classification explicitly matches a native rule", () => {
+it("keeps ingress Authservice decisions consistent across retained Package generations", () => {
   const pkg = makePackage(Mode.Sidecar);
-  const policy = hostManifests(pkg, expose, browser, "namespace").find(
-    r => r.kind === "AuthorizationPolicy",
-  )!;
-  const key = `experimental.envoy.filters.http.lua[uds_native_${hostAuthRouteName(pkg, expose)}]`;
-  expect(denied(policy, { hosts: "app.uds.dev", [key]: "native" })).toBe(false);
-  for (const value of [undefined, "browser", "spoofed"])
-    expect(denied(policy, { hosts: "app.uds.dev", [key]: value })).toBe(true);
+  const previous = hostManifests(pkg, expose, browser, "namespace")[2];
+  pkg.metadata.generation++;
+  const current = hostManifests(pkg, expose, browser, "namespace")[2];
+  const key = current.spec.rules![0].when![0].key;
+  expect(key).toBe("experimental.envoy.filters.http.lua[uds_native_app.uds.dev]");
+  for (const policy of [previous, current]) {
+    expect(denied(policy, { hosts: "app.uds.dev", [key]: "native" })).toBe(false);
+    for (const value of [undefined, "browser", "spoofed"])
+      expect(denied(policy, { hosts: "app.uds.dev", [key]: value })).toBe(true);
+  }
 });

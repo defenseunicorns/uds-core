@@ -67,8 +67,6 @@ ${nativeClassifier(rules, metadataKey, false)}
       return
     end
     if path:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} or decoded:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} then
-      -- Older generations let the current guard answer a private rollout probe.
-      handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify(metadataKey)}, "native")
       if not currentRoute then
         if not activeProtectedRoute then handle:respond({[":status"] = "403"}, "Private enforcement probe") end
         return
@@ -85,15 +83,13 @@ ${nativeClassifier(rules, metadataKey, false)}
       if not activeProtectedRoute then handle:respond({[":status"] = "403"}, "Unexpected protected host route") end
       return
     end
-    if currentRoute then
-      handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify(metadataKey)}, channel)
-      headers:remove("${browserHeader}")
-      headers:remove("${machineHeader}")
-      headers:remove("x-uds-machine-presenter")
-      handle:streamInfo():dynamicMetadata():set("uds.host_auth", activeRoute, channel)
-      handle:streamInfo():dynamicMetadata():set("uds.host_auth", "rule", rule)
-      handle:streamInfo():dynamicMetadata():set("uds.host_auth", "channel", channel)
-    end
+    handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify(metadataKey)}, channel)
+    headers:remove("${browserHeader}")
+    headers:remove("${machineHeader}")
+    headers:remove("x-uds-machine-presenter")
+    handle:streamInfo():dynamicMetadata():set("uds.host_auth", activeRoute, channel)
+    handle:streamInfo():dynamicMetadata():set("uds.host_auth", "rule", rule)
+    handle:streamInfo():dynamicMetadata():set("uds.host_auth", "channel", channel)
   end
 end`,
             },

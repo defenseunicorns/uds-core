@@ -14,6 +14,7 @@ import {
 } from "../../crd/generated/istio/authorizationpolicy-v1";
 import { Mode } from "../../crd/generated/package-v1alpha1";
 import { RemoteProtocol } from "../../crd/generated/package-v1alpha1";
+import { selectorsOverlap } from "../../crd/validators/host-authentication";
 import { IstioState } from "../istio/namespace";
 import { getWaypointName, matchesLabels, shouldUseAmbientWaypoint } from "../istio/waypoint-utils";
 import { monitorWaypoints } from "../monitoring/monitor-exemptions";
@@ -168,13 +169,14 @@ function buildAuthPolicy(
   source: Source,
   ports: string[],
   additionalLabels?: Record<string, string>,
+  path?: string,
 ): AuthorizationPolicy {
   const ruleEntry: Rule = {};
   if (!isEmpty(source)) {
     ruleEntry.from = [{ source }];
   }
   if (ports.length > 0) {
-    ruleEntry.to = [{ operation: { ports } }];
+    ruleEntry.to = [{ operation: { ports, ...(path && { paths: [path] }) } }];
   }
 
   const pkgName = pkg.metadata?.name ?? "unknown";
@@ -341,9 +343,16 @@ export async function generateAuthorizationPolicies(
   }
 
   const monitorPolicyNames = new Set<string>();
+  const sidecarHostClients =
+    istioMode === IstioState.Sidecar
+      ? getAuthserviceClients(pkg).filter(client => client.authservice)
+      : [];
   for (const [index, monitor] of (pkg.spec?.monitor ?? []).entries()) {
     const name = generateMonitorName(monitor);
     const selector = monitor.podSelector ?? monitor.selector;
+    const hostSidecar = sidecarHostClients.some(client =>
+      selectorsOverlap(selector, client.enableAuthserviceSelector!),
+    );
     for (const waypoint of monitorWaypoints(pkg, monitor)) {
       const suffix = waypoint ? `monitor-${name}-${waypoint}` : name;
       const policyName = sanitizeResourceName(`protect-${pkgName}-${suffix}`);
@@ -359,6 +368,7 @@ export async function generateAuthorizationPolicies(
           { principals: [PROMETHEUS_PRINCIPAL] },
           [monitor.targetPort.toString()],
           waypoint ? { "uds/waypoint": waypoint } : undefined,
+          hostSidecar ? monitor.path || "/metrics" : undefined,
         ),
       );
     }

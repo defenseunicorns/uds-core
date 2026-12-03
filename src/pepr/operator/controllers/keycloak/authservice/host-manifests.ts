@@ -7,8 +7,12 @@ import { Expose, Sso, UDSPackage } from "../../../crd";
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { UDSConfig } from "../../config/config";
 import { getFqdn, hostAuthRouteName } from "../../domain-utils";
-import { getOwnerRef } from "../../utils";
+import { getOwnerRef, PROMETHEUS_PRINCIPAL } from "../../utils";
 import { getWaypointName } from "../../istio/waypoint-utils";
+import {
+  buildMonitorOperations,
+  computeMonitorExemptions,
+} from "../../monitoring/monitor-exemptions";
 import { buildAuthenticationPolicies } from "./host-authentication-policies";
 import { buildAuthorizationPolicies } from "./host-authorization-policies";
 import { buildIngressFilter } from "./host-ingress-filter";
@@ -23,7 +27,6 @@ export function hostWorkloadPolicyPrefix(pkg: UDSPackage, expose: Expose, browse
     getFqdn(expose),
     browser.clientId,
     isSidecar,
-    isSidecar ? (expose.targetPort ?? expose.port) : expose.port,
     Object.entries(expose.selector!).sort(),
   ];
   const hash = createHash("sha256").update(JSON.stringify(binding)).digest("hex").slice(0, 16);
@@ -54,8 +57,8 @@ export function hostManifests(
       };
   const host = getFqdn(expose);
   const issuer = `https://sso.${UDSConfig.domain}/realms/uds`;
-  const metadataKey = `uds_native_${hostAuthRouteName(pkg, expose)}`;
-  // Replace the guard in place when only the rules change, so two generations cannot classify the same request.
+  // Retained gateway policies use the classification from the active route.
+  const metadataKey = `uds_native_${host}`;
   const workloadPrefix = hostWorkloadPolicyPrefix(pkg, expose, browser);
   const workloadMetadata = (suffix: string) => ({
     ...metadata(suffix, namespace),
@@ -76,6 +79,19 @@ export function hostManifests(
     workloadKey,
     gatewayNamespace,
   );
+  if (!isSidecar) {
+    // The Ambient monitor grant is L4. Enforce the path at the waypoint without adding an ALLOW list.
+    const { nonMetrics } = buildMonitorOperations(
+      computeMonitorExemptions(pkg, expose.selector!, true),
+    );
+    const offPath = nonMetrics.filter(({ operation }) => operation?.notPaths);
+    if (offPath.length) {
+      authorizationSpecs.workload.rules!.push({
+        from: [{ source: { principals: [PROMETHEUS_PRINCIPAL] } }],
+        to: offPath,
+      });
+    }
+  }
   // Install safe logging before exposing requests to the workload.
   // Apply the classifier before enforcement and the route marker last.
   return [

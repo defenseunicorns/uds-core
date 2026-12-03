@@ -82,7 +82,7 @@ export async function checkIngressJwt(ns: string, origin: string, clientId: stri
                 inlineCode: `function envoy_on_request(handle)
   local headers = handle:headers()
   if headers:get(":authority") ~= ${JSON.stringify(host)} or headers:get(":path") ~= ${JSON.stringify(path)} then return end
-  handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify("uds_native_" + route)}, "native")
+  handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify("uds_native_" + host)}, "native")
   local token = headers:get("x-test-authservice-output")
   if token then headers:replace("x-uds-authservice-token", token) end
 end`,

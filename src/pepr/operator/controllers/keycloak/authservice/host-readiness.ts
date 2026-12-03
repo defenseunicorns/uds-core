@@ -6,12 +6,11 @@ import { isDeepStrictEqual } from "node:util";
 import { randomBytes } from "node:crypto";
 import { rootCertificates } from "node:tls";
 import { buildCABundleContent } from "../../ca-bundles/ca-bundle";
-import { request } from "node:https";
+import { get } from "node:https";
 import { K8s, kind } from "pepr";
 import { Expose, IstioGateway, IstioVirtualService, Sso, UDSPackage } from "../../../crd";
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { TrafficExtension } from "../../../crd/generated/istio/trafficextension-v1alpha1";
-import { deleteResourceIfUnchanged } from "../../utils";
 import { getFqdn, hostAuthRouteName } from "../../domain-utils";
 import { getWaypointName } from "../../istio/waypoint-utils";
 import { gatewayNamespace, hostWorkloadPolicyPrefix } from "./host-manifests";
@@ -53,30 +52,44 @@ async function probeGateway(
   key?: string,
 ) {
   return new Promise<Record<string, string | string[] | undefined>>((resolve, reject) => {
-    const req = request(
+    get(
       {
         hostname: gateway.status!.podIP!,
         port: gatewayProbePort(service, gateway),
         servername: host,
         path,
-        method: "GET",
         agent: false,
+        signal: AbortSignal.timeout(2000),
         ca,
         headers: { Host: host, ...(key && { "x-uds-probe-key": key }) },
       },
       response => {
-        response.resume();
-        response.on("end", () =>
-          response.statusCode === 204
-            ? resolve(response.headers)
-            : reject(new Error(`Host enforcement probe returned ${response.statusCode}`)),
-        );
+        if (response.statusCode === 204) resolve(response.headers);
+        else reject(new Error(`Host enforcement probe returned ${response.statusCode}`));
+        response.destroy();
       },
-    );
-    req.setTimeout(2000, () => req.destroy(new Error("Host enforcement probe timed out")));
-    req.on("error", reject);
-    req.end();
+    ).on("error", reject);
   });
+}
+
+async function observedRoute(
+  gateway: kind.Pod,
+  service: kind.Service,
+  host: string,
+  ca: string,
+  receipt: string,
+) {
+  const nonce = randomBytes(16).toString("hex");
+  const state = await probeGateway(
+    gateway,
+    service,
+    host,
+    `/.well-known/uds-host-route/${nonce}`,
+    ca,
+    receipt,
+  );
+  if (state["x-uds-route-probe"] !== nonce) throw new Error("Missing current route probe response");
+  return state["x-uds-active-route"];
 }
 
 async function gatewayCA() {
@@ -142,16 +155,7 @@ export async function publishHostRoute(
     while (Date.now() < deadline) {
       try {
         for (const gateway of gateways) {
-          const nonce = randomBytes(16).toString("hex");
-          const state = await probeGateway(
-            gateway,
-            service,
-            host,
-            `/.well-known/uds-host-route/${nonce}`,
-            ca,
-            receipt,
-          );
-          if (state["x-uds-active-route"] !== generation || state["x-uds-route-probe"] !== nonce)
+          if ((await observedRoute(gateway, service, host, ca, receipt)) !== generation)
             throw new Error("Route has not converged");
           const proof = await probeGateway(
             gateway,
@@ -186,37 +190,13 @@ export async function publishHostRoute(
     },
   ];
   await K8s(IstioVirtualService).Apply(quarantine, { force: true });
-  // Earlier builds used an AUTHN TrafficExtension at ingress. Keeping that
-  // classifier alongside the pre-CUSTOM filter can consume a private probe twice.
-  const legacy = await K8s(TrafficExtension)
-    .InNamespace(gatewayNamespace)
-    .WithLabel("uds/for", "host-auth")
-    .WithLabel("uds/package", pkg.metadata!.name!)
-    .Get();
-  for (const resource of legacy.items) {
-    if (
-      resource.metadata?.name?.startsWith(`host-auth-${pkg.metadata!.uid}-`) &&
-      resource.metadata.name.endsWith("-forward") &&
-      Number(resource.metadata.labels?.["uds/generation"]) <= pkg.metadata!.generation!
-    )
-      await deleteResourceIfUnchanged(resource);
-  }
   const observed = new Set<string>();
   const pending = new Set(workloads.map(p => p.metadata!.name!));
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
     try {
       for (const gateway of gateways) {
-        const nonce = randomBytes(16).toString("hex");
-        const state = await probeGateway(
-          gateway,
-          service,
-          host,
-          `/.well-known/uds-host-route/${nonce}`,
-          ca,
-          receipt,
-        );
-        if (state["x-uds-route-probe"] !== nonce || state["x-uds-active-route"] !== blocked)
+        if ((await observedRoute(gateway, service, host, ca, receipt)) !== blocked)
           throw new Error("Waiting for quarantined route");
         observed.add(gateway.metadata!.name!);
         const proof = await probeGateway(
@@ -246,17 +226,8 @@ export async function publishHostRoute(
   for (const gateway of gateways) {
     let active = false;
     for (let attempt = 0; attempt < 30; attempt++) {
-      const nonce = randomBytes(16).toString("hex");
       try {
-        const state = await probeGateway(
-          gateway,
-          service,
-          host,
-          `/.well-known/uds-host-route/${nonce}`,
-          ca,
-          receipt,
-        );
-        active = state["x-uds-route-probe"] === nonce && state["x-uds-active-route"] === generation;
+        active = (await observedRoute(gateway, service, host, ca, receipt)) === generation;
       } catch {
         /* Retry while Envoy receives the route. */
       }
@@ -305,20 +276,10 @@ export async function waitForHostRouteRetirement(
     for (const gateway of gateways) {
       let retired = false;
       for (let attempt = 0; attempt < 30; attempt++) {
-        const nonce = randomBytes(16).toString("hex");
         for (const receipt of receipts) {
           try {
-            const state = await probeGateway(
-              gateway,
-              service,
-              host,
-              `/.well-known/uds-host-route/${nonce}`,
-              ca,
-              receipt,
-            );
-            retired =
-              state["x-uds-route-probe"] === nonce &&
-              !String(state["x-uds-active-route"] ?? "").startsWith(`uds-host-auth-${packageUid}-`);
+            const route = await observedRoute(gateway, service, host, ca, receipt);
+            retired = !String(route ?? "").startsWith(`uds-host-auth-${packageUid}-`);
             if (retired) break;
           } catch {
             /* Try another retained generation without dropping its guards. */
