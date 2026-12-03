@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Expose, Sso, UDSPackage } from "../../../crd";
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { UDSConfig } from "../../config/config";
-import { getFqdn, hostAuthRouteName } from "../../domain-utils";
+import { getFqdn } from "../../domain-utils";
 import { getOwnerRef, PROMETHEUS_PRINCIPAL } from "../../utils";
 import { getWaypointName } from "../../istio/waypoint-utils";
 import {
@@ -33,6 +33,21 @@ export function hostWorkloadPolicyPrefix(pkg: UDSPackage, expose: Expose, browse
   return `host-auth-${pkg.metadata!.uid}-${hash}`;
 }
 
+// Rotate the route and its gateway filters when the binding or authentication changes.
+export function hostAuthRouteName(pkg: UDSPackage, expose: Expose, browser: Sso) {
+  const revision = [
+    hostWorkloadPolicyPrefix(pkg, expose, browser),
+    expose.service,
+    expose.port,
+    expose.targetPort ?? expose.port,
+    browser.redirectUris?.[0],
+    browser.authservice?.nativeAuthExceptions ?? [],
+    browser.authservice?.forwardToken ?? false,
+  ];
+  const hash = createHash("sha256").update(JSON.stringify(revision)).digest("hex").slice(0, 16);
+  return `uds-host-auth-${pkg.metadata!.uid}-${hash}`;
+}
+
 export function hostManifests(
   pkg: UDSPackage,
   expose: Expose,
@@ -41,7 +56,8 @@ export function hostManifests(
   receipt: string = randomUUID(),
 ) {
   const namespace = pkg.metadata!.namespace!;
-  const metadata = createMetadata(pkg, expose, namespaceUid);
+  const routeName = hostAuthRouteName(pkg, expose, browser);
+  const metadata = createMetadata(pkg, routeName, namespaceUid);
   const isSidecar = pkg.spec?.network?.serviceMesh?.mode === Mode.Sidecar;
   const enforcementPort = isSidecar ? (expose.targetPort ?? expose.port!) : expose.port!;
   const workloadTarget = isSidecar
@@ -118,7 +134,7 @@ export function hostManifests(
           host,
           issuer,
           browser.clientId,
-          hostAuthRouteName(pkg, expose),
+          routeName,
           receipt,
           browser.authservice?.forwardToken,
         ),
@@ -144,7 +160,7 @@ export function hostManifests(
       metadata: metadata("forward", gatewayNamespace),
       spec: buildIngressFilter(
         host,
-        hostAuthRouteName(pkg, expose),
+        routeName,
         rules,
         metadataKey,
         receipt,
@@ -155,13 +171,12 @@ export function hostManifests(
   ] as const;
 }
 
-function createMetadata(pkg: UDSPackage, expose: Expose, namespaceUid: string) {
+function createMetadata(pkg: UDSPackage, routeName: string, namespaceUid: string) {
   const namespace = pkg.metadata!.namespace!;
   const generation = (pkg.metadata?.generation ?? 0).toString();
   const ownerRefs = getOwnerRef(pkg);
-  const id = `${pkg.metadata!.uid}-${generation}-${pkg.spec!.network!.expose!.indexOf(expose)}`;
   return (suffix: string, ns: string) => ({
-    name: `host-auth-${id}-${suffix}`,
+    name: `${routeName.slice("uds-".length)}-${suffix}`,
     namespace: ns,
     ownerReferences:
       ns === gatewayNamespace

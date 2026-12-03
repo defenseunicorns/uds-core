@@ -11,7 +11,7 @@ import { K8s, kind } from "pepr";
 import { Expose, IstioGateway, IstioVirtualService, Sso, UDSPackage } from "../../../crd";
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { TrafficExtension } from "../../../crd/generated/istio/trafficextension-v1alpha1";
-import { getFqdn, hostAuthRouteName } from "../../domain-utils";
+import { getFqdn } from "../../domain-utils";
 import { getWaypointName } from "../../istio/waypoint-utils";
 import { gatewayNamespace, hostWorkloadPolicyPrefix } from "./host-manifests";
 import { probePath } from "./host-workload-filter";
@@ -122,7 +122,7 @@ export async function publishHostRoute(
   route: IstioVirtualService,
 ): Promise<void> {
   const namespace = pkg.metadata!.namespace!;
-  const generation = hostAuthRouteName(pkg, expose);
+  const routeName = route.spec!.http![0].name!;
   const guard = await K8s(TrafficExtension)
     .InNamespace(namespace)
     .Get(`${hostWorkloadPolicyPrefix(pkg, expose, browser)}-channel`);
@@ -149,40 +149,46 @@ export async function publishHostRoute(
       if (error.status !== 404) throw error;
       return undefined;
     });
-  if (isDeepStrictEqual(existingRoute?.spec, route.spec)) {
-    const pending = new Set(workloads.map(pod => pod.metadata!.name!));
-    const deadline = Date.now() + 3000;
+  const pending = new Set(workloads.map(pod => pod.metadata!.name!));
+  const waitForGuard = async (expectedRoute: string, timeout: number) => {
+    const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       try {
         for (const gateway of gateways) {
-          if ((await observedRoute(gateway, service, host, ca, receipt)) !== generation)
+          if ((await observedRoute(gateway, service, host, ca, receipt)) !== expectedRoute)
             throw new Error("Route has not converged");
           const proof = await probeGateway(
             gateway,
             service,
             host,
-            probePath(generation),
+            probePath(routeName),
             ca,
             receipt,
           );
           if (
             proof["x-uds-guard-receipt"] !== receipt ||
-            proof["x-uds-host-generation"] !== generation
+            proof["x-uds-host-generation"] !== routeName
           )
             throw new Error("Guard has not converged");
           pending.delete(String(proof["x-uds-proxy-id"]));
         }
-        if (!pending.size) return;
+        if (!pending.size) return true;
       } catch {
-        break;
+        /* Wait for the selected route and guard to converge. */
       }
+      await new Promise(resolve => setTimeout(resolve, 200));
     }
+    return false;
+  };
+  if (isDeepStrictEqual(existingRoute?.spec, route.spec) && (await waitForGuard(routeName, 3000))) {
+    await K8s(IstioVirtualService).Apply(route, { force: true });
+    return;
   }
-  const blocked = generation + "-blocked";
+  const blocked = routeName + "-blocked";
   const quarantine = structuredClone(route);
   const original = quarantine.spec!.http![0];
   quarantine.spec!.http = [
-    { ...original, name: generation, match: [{ uri: { exact: probePath(generation) } }] },
+    { ...original, match: [{ uri: { exact: probePath(routeName) } }] },
     {
       ...original,
       name: blocked,
@@ -190,52 +196,12 @@ export async function publishHostRoute(
     },
   ];
   await K8s(IstioVirtualService).Apply(quarantine, { force: true });
-  const observed = new Set<string>();
-  const pending = new Set(workloads.map(p => p.metadata!.name!));
-  const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline) {
-    try {
-      for (const gateway of gateways) {
-        if ((await observedRoute(gateway, service, host, ca, receipt)) !== blocked)
-          throw new Error("Waiting for quarantined route");
-        observed.add(gateway.metadata!.name!);
-        const proof = await probeGateway(
-          gateway,
-          service,
-          host,
-          probePath(generation),
-          ca,
-          receipt,
-        );
-        if (
-          proof["x-uds-guard-receipt"] === receipt &&
-          proof["x-uds-host-generation"] === generation
-        )
-          pending.delete(String(proof["x-uds-proxy-id"]));
-      }
-      if (observed.size === gateways.length && !pending.size) break;
-    } catch {
-      /* A missing or stale filter keeps the host quarantined. */
-    }
-    await new Promise(resolve => setTimeout(resolve, 200));
-  }
-  if (pending.size || observed.size !== gateways.length)
+  if (!(await waitForGuard(blocked, 30_000)))
     throw new Error("Waiting for active host guards; application route remains quarantined");
   await K8s(IstioVirtualService).Apply(route, { force: true });
-  // Ready follows route activation, not just the Kubernetes apply response.
-  for (const gateway of gateways) {
-    let active = false;
-    for (let attempt = 0; attempt < 30; attempt++) {
-      try {
-        active = (await observedRoute(gateway, service, host, ca, receipt)) === generation;
-      } catch {
-        /* Retry while Envoy receives the route. */
-      }
-      if (active) break;
-      await new Promise(resolve => setTimeout(resolve, 200));
-    }
-    if (!active) throw new Error("Waiting for protected route activation");
-  }
+  // Every workload was proved before publication. Recheck the activated route through each gateway.
+  if (!(await waitForGuard(routeName, 6000 * gateways.length)))
+    throw new Error("Waiting for protected route activation");
 }
 
 /** Keep workload guards until gateways stop serving every withdrawn protected route. */

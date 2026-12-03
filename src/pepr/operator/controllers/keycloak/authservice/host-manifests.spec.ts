@@ -140,22 +140,23 @@ it.each([Mode.Ambient, Mode.Sidecar])(
 );
 
 it.each([Mode.Ambient, Mode.Sidecar])(
-  "reuses workload auth resource names when the Package generation or workload port changes in %s",
+  "keeps auth resources stable through description changes in %s",
   mode => {
     const pkg = makePackage(mode);
-    const before = hostManifests(pkg, expose, browser, "namespace-uid");
+    const render = (target: typeof expose) =>
+      hostManifests(pkg, target, browser, "namespace-uid", "same-receipt");
+    const before = render(expose);
     pkg.metadata.generation++;
-    const after = hostManifests(pkg, expose, browser, "namespace-uid");
-    for (const index of [1, 3, 4]) {
+    const renamed = { ...expose, description: "renamed" };
+    const after = render(renamed);
+    for (const index of before.keys()) {
       expect(after[index].metadata.name).toBe(before[index].metadata.name);
       expect(after[index].metadata.labels?.["uds/generation"]).toBe("2");
+      expect(after[index].spec).toEqual(before[index].spec);
     }
-    expect(after[1].spec).not.toEqual(before[1].spec);
-    expect(after[5].metadata.name).not.toBe(before[5].metadata.name);
-    const moved = { ...expose, port: 8080, targetPort: 8081 };
-    expect(hostWorkloadPolicyPrefix(pkg, moved, browser)).toBe(
-      hostWorkloadPolicyPrefix(pkg, expose, browser),
-    );
+    const moved = render({ ...expose, port: 8080 });
+    expect(moved[1].metadata.name).toBe(before[1].metadata.name);
+    expect(moved[5].metadata.name).not.toBe(before[5].metadata.name);
   },
 );
 
@@ -219,7 +220,9 @@ it("keeps ingress Authservice decisions consistent across retained Package gener
   const pkg = makePackage(Mode.Sidecar);
   const previous = hostManifests(pkg, expose, browser, "namespace")[2];
   pkg.metadata.generation++;
-  const current = hostManifests(pkg, expose, browser, "namespace")[2];
+  const updated = { ...browser, authservice: { ...browser.authservice, forwardToken: true } };
+  const current = hostManifests(pkg, expose, updated, "namespace")[2];
+  expect(current.metadata.name).not.toBe(previous.metadata.name);
   const key = current.spec.rules![0].when![0].key;
   expect(key).toBe("experimental.envoy.filters.http.lua[uds_native_app.uds.dev]");
   for (const policy of [previous, current]) {

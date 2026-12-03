@@ -16,6 +16,7 @@ import {
   publishHostRoute,
   waitForHostRouteRetirement,
 } from "../keycloak/authservice/host-readiness";
+import { hostAuthRouteName } from "../keycloak/authservice/host-manifests";
 import { UDSConfig } from "../config/config";
 
 vi.mock("../keycloak/authservice/host-readiness", () => ({
@@ -49,13 +50,14 @@ vi.mock("pepr", () => {
 
 describe("istio-resources (ingress)", () => {
   const originalDomain = UDSConfig.domain;
+  const protectedExpose = { host: "a", service: "web", port: 80, selector: { app: "web" } };
   const pkgBase: UDSPackage = {
     apiVersion: "uds.dev/v1alpha1",
     kind: "Package",
     metadata: { name: "pkg", namespace: "ns", generation: 7, uid: "pkg-uid" },
     spec: {
       network: {
-        expose: [{ host: "a" }, { host: "b" }],
+        expose: [protectedExpose, { host: "b" }],
         allow: [],
         serviceMesh: { mode: Mode.Sidecar },
       },
@@ -239,9 +241,7 @@ describe("istio-resources (ingress)", () => {
     "reuses the owned host route after a %s change",
     async field => {
       const pkg = structuredClone(pkgBase);
-      pkg.spec!.network!.expose = [
-        { host: "a", service: "web", port: 80, description: "original" },
-      ];
+      pkg.spec!.network!.expose = [{ ...protectedExpose, description: "original" }];
       if (field === "port") pkg.spec!.network!.expose[0].port = 8080;
       else pkg.spec!.network!.expose[0][field] = "changed";
       pkg.spec!.sso = [
@@ -261,22 +261,23 @@ describe("istio-resources (ingress)", () => {
         spec: {
           hosts: ["a.uds.dev"],
           gateways: ["istio-tenant-gateway/tenant-gateway"],
-          http: [{ name: "uds-host-auth-pkg-uid-6-0" }],
+          http: [{ name: hostAuthRouteName(pkg, protectedExpose, pkg.spec!.sso[0]) }],
         },
       };
+      const previousName = old.spec!.http![0].name;
       listProtectedRoutes.mockImplementation(async () => ({ items: [old] }));
       applyVS.mockImplementation(async payload => {
         Object.assign(old, structuredClone(payload));
       });
       await istioResources(pkg, "ns");
       expect(old.metadata!.name).toBe(`old-${field}`);
-      expect(old.spec!.http![0].name).toBe("uds-host-auth-pkg-uid-7-0");
+      expect(old.spec!.http![0].name === previousName).toBe(field === "description");
     },
   );
 
   it("reuses the route across opt-in and renamed opt-out", async () => {
     const pkg = structuredClone(pkgBase);
-    pkg.spec!.network!.expose = [{ host: "a", service: "web", port: 80 }];
+    pkg.spec!.network!.expose = [{ ...protectedExpose }];
     pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
     const route: IstioVirtualService = {
       metadata: {
@@ -304,7 +305,7 @@ describe("istio-resources (ingress)", () => {
 
   it("retires duplicate owned catch-alls before publishing one route", async () => {
     const pkg = structuredClone(pkgBase);
-    pkg.spec!.network!.expose = [{ host: "a", service: "web", port: 80 }];
+    pkg.spec!.network!.expose = [{ ...protectedExpose }];
     pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
     let routes: IstioVirtualService[] = ["old-a", "old-b"].map(name => ({
       metadata: {
@@ -337,7 +338,7 @@ describe("istio-resources (ingress)", () => {
   });
   it("resumes a quarantined route after an interrupted publication", async () => {
     const pkg = structuredClone(pkgBase);
-    pkg.spec!.network!.expose = [{ host: "a", service: "web", port: 80 }];
+    pkg.spec!.network!.expose = [{ ...protectedExpose }];
     pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
     const routes = new Map<string, IstioVirtualService>();
     listProtectedRoutes.mockImplementation(async () => ({ items: [...routes.values()] }));
@@ -352,9 +353,10 @@ describe("istio-resources (ingress)", () => {
     });
     await expect(istioResources(pkg, "ns")).rejects.toThrow("operator interrupted");
     const name = [...routes.keys()][0];
+    const blocked = routes.get(name)!.spec!.http![0].name!;
     await istioResources(pkg, "ns");
     expect([...routes.keys()]).toEqual([name]);
-    expect(routes.get(name)!.spec!.http![0].name).toBe("uds-host-auth-pkg-uid-7-0");
+    expect(routes.get(name)!.spec!.http![0].name + "-blocked").toBe(blocked);
   });
 
   it("does not publish a replacement while duplicate deletion is incomplete", async () => {

@@ -189,11 +189,17 @@ it("reuses receipts for unchanged enforcement and rotates them when generated po
       .annotations?.["uds/guard-receipt"];
   const first = receipt();
   expect(first).toBeTruthy();
+  pkg.metadata!.generation = 2;
+  pkg.spec!.network!.expose![0].description = "renamed";
   await applyHostPolicies(pkg);
   expect(receipt()).toBe(first);
   // A generated-policy change can occur without a Package edit, e.g. a Core upgrade.
   (
-    resources.get("AuthorizationPolicy/host-auth-pkg-1-0-browser") as IstioAuthorizationPolicy
+    [...resources.values()].find(
+      resource =>
+        resource.kind === "AuthorizationPolicy" &&
+        resource.metadata.namespace === "istio-tenant-gateway",
+    ) as IstioAuthorizationPolicy
   ).spec!.rules = [];
   await applyHostPolicies(pkg);
   expect(receipt()).not.toBe(first);

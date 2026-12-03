@@ -13,7 +13,8 @@ import {
   publishHostRoute,
   waitForHostRouteRetirement,
 } from "../keycloak/authservice/host-readiness";
-import { getFqdn, hostAuthRouteName } from "../domain-utils";
+import { hostAuthRouteName } from "../keycloak/authservice/host-manifests";
+import { getFqdn } from "../domain-utils";
 import { deleteResourceIfUnchanged, getOwnerRef, purgeOrphans } from "../utils";
 import { generateIngressServiceEntry } from "./service-entry";
 import { generateIngressVirtualService } from "./virtual-service";
@@ -107,7 +108,7 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
     }
     if (protectingClient) {
       vsPayload.metadata!.labels!["uds/for"] = "host-auth";
-      vsPayload.spec!.http![0].name = hostAuthRouteName(pkg, expose);
+      vsPayload.spec!.http![0].name = hostAuthRouteName(pkg, expose, protectingClient);
     }
     log.debug(vsPayload, `Applying VirtualService ${vsPayload.metadata?.name}`);
 

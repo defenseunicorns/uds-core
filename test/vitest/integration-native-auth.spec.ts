@@ -17,6 +17,17 @@ for (const mode of ["ambient", "sidecar"]) {
   describe.sequential(`native application authentication (${mode})`, () => {
     const fixture = hostAuthenticationFixture(mode);
     const { origin, basic, get, spec } = fixture;
+    const routes = () =>
+      kubectl([
+        "get",
+        "virtualservices",
+        "-n",
+        fixture.ns,
+        "-l",
+        "uds/for=host-auth",
+        "-o",
+        "json",
+      ]).then(value => JSON.parse(value).items);
     const authority = new URL(origin).hostname;
     // Retry fail-closed responses while the data plane converges after reconciliation.
     const waitForStatus = (path: string, expected: number[], headers?: Record<string, string>) =>
@@ -514,13 +525,15 @@ for (const mode of ["ambient", "sidecar"]) {
       );
     });
     test("requires private proof for the reserved workload readiness route", async () => {
-      const pkg = await fixture.readPackage();
-      const route = `uds-host-auth-${pkg.metadata.uid}-${pkg.metadata.generation}-0`;
-      expect((await get("/.well-known/uds-host-auth/" + route)).status).toBe(403);
+      const [route] = await routes();
+      expect((await get("/.well-known/uds-host-auth/" + route.spec.http[0].name)).status).toBe(403);
     });
     test("keeps old protection while changing and revoking exceptions", async () => {
       const original = structuredClone(spec.sso[0].authservice.nativeAuthExceptions);
-      spec.network.expose[0].description = "renamed during revocation";
+      const [route] = await routes();
+      spec.network.expose[0].description = "renamed";
+      await fixture.update();
+      expect((await routes())[0].metadata.generation).toBe(route.metadata.generation);
       spec.sso[0].authservice.nativeAuthExceptions = original.filter(r => r.name !== "basic");
       await fixture.update();
       const path = "/basic-auth/native/password";
@@ -537,17 +550,6 @@ for (const mode of ["ambient", "sidecar"]) {
       const service = JSON.parse(
         await kubectl(["get", "service", originalExpose.service, "-n", fixture.ns, "-o", "json"]),
       );
-      const routes = () =>
-        kubectl([
-          "get",
-          "virtualservices",
-          "-n",
-          fixture.ns,
-          "-l",
-          "uds/for=host-auth",
-          "-o",
-          "json",
-        ]).then(value => JSON.parse(value).items);
       const previousName = (await routes())[0].metadata.name;
       await fixture.apply({
         apiVersion: "v1",
@@ -585,19 +587,7 @@ for (const mode of ["ambient", "sidecar"]) {
       }
     }, 480000);
     test("recovers from duplicate owned catch-all routes", async () => {
-      const listed = JSON.parse(
-        await kubectl([
-          "get",
-          "virtualservices",
-          "-n",
-          fixture.ns,
-          "-l",
-          "uds/for=host-auth",
-          "-o",
-          "json",
-        ]),
-      );
-      const original = listed.items[0];
+      const [original] = await routes();
       const duplicate = {
         ...original,
         metadata: {
@@ -610,19 +600,7 @@ for (const mode of ["ambient", "sidecar"]) {
       await fixture.apply(duplicate);
       spec.network.expose[0].description = "recover duplicate routes";
       await fixture.update();
-      const current = JSON.parse(
-        await kubectl([
-          "get",
-          "virtualservices",
-          "-n",
-          fixture.ns,
-          "-l",
-          "uds/for=host-auth",
-          "-o",
-          "json",
-        ]),
-      );
-      expect(current.items).toHaveLength(1);
+      expect(await routes()).toHaveLength(1);
       expect([302, 303]).toContain((await get("/")).status);
       await vi.waitFor(
         async () =>
