@@ -58,6 +58,23 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
       ]),
     );
   };
+  const assertAllowed = async (client: (typeof clients)[number]) => {
+    const response = await query(client);
+    expect(response.status, `${client.namespace}/${client.name}: internal access`).toBe(200);
+    expect(response.appAuth).toBe(true);
+  };
+  const assertDenied = async (client: (typeof clients)[number]) => {
+    const response = await query(client);
+    const connectionFailure =
+      /^upstream connect error or disconnect\/reset before headers\./.test(response.detail ?? "") &&
+      /(?:remote connection failure|connection failure|connection timeout)/.test(
+        response.detail ?? "",
+      );
+    // Report only the status and known proxy failure class, never arbitrary response bodies.
+    const diagnostic = `${client.namespace}/${client.name}: HTTP ${response.status}, upstream connection failure=${connectionFailure}`;
+    expect([0, 403, 503], diagnostic).toContain(response.status);
+    if (response.status === 503) expect(connectionFailure, diagnostic).toBe(true);
+  };
   let validated = false;
   let authentication:
     | {
@@ -66,6 +83,18 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
       }
     | undefined;
   try {
+    if (mode === "sidecar") {
+      // Exercise new connections. NetworkPolicy changes need not close established connections.
+      await fixture.apply({
+        apiVersion: "networking.istio.io/v1",
+        kind: "DestinationRule",
+        metadata: { name: "internal-fresh-connections", namespace: ns },
+        spec: {
+          host: `httpbin.${ns}.svc.cluster.local`,
+          trafficPolicy: { connectionPool: { http: { maxRequestsPerConnection: 1 } } },
+        },
+      });
+    }
     await fixture.apply({
       apiVersion: "v1",
       kind: "Namespace",
@@ -152,13 +181,8 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
         },
       });
     }
-    for (const client of clients) {
-      await fixture.apply({
-        apiVersion: "v1",
-        kind: "ServiceAccount",
-        metadata: { name: client.name, namespace: client.namespace },
-      });
-      await fixture.apply({
+    const createClient = (client: (typeof clients)[number]) =>
+      fixture.apply({
         apiVersion: "v1",
         kind: "Pod",
         metadata: {
@@ -178,6 +202,13 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
           }),
         },
       });
+    for (const client of clients) {
+      await fixture.apply({
+        apiVersion: "v1",
+        kind: "ServiceAccount",
+        metadata: { name: client.name, namespace: client.namespace },
+      });
+      await createClient(client);
     }
     await Promise.all(
       clients.map(client =>
@@ -192,13 +223,35 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
       ),
     );
     for (const client of [clients[0], clients[2]]) {
-      await vi.waitFor(async () => expect((await query(client)).status).toBe(200), {
-        timeout: 30000,
-      });
+      await vi.waitFor(() => assertAllowed(client), { timeout: 30000 });
     }
-    await vi.waitFor(async () => expect([0, 403]).toContain((await query(clients[1])).status), {
-      timeout: 30000,
-    });
+    await vi.waitFor(() => assertDenied(clients[1]), { timeout: 30000 });
+    // Prove this caller can reach the app when its selector matches, then deny it again.
+    await kubectl([
+      "label",
+      "pod/internal-other",
+      "-n",
+      ns,
+      "client-access=allowed",
+      "--overwrite",
+    ]);
+    await vi.waitFor(() => assertAllowed(clients[1]), { timeout: 30000 });
+    await kubectl(["label", "pod/internal-other", "-n", ns, "client-access=denied", "--overwrite"]);
+    if (mode === "ambient") {
+      // A new caller pod avoids reusing the previously authorized Ambient connection.
+      await kubectl(["delete", "pod/internal-other", "-n", ns, "--wait=true", "--timeout=120s"]);
+      await createClient(clients[1]);
+      await kubectl([
+        "wait",
+        "pod/internal-other",
+        "-n",
+        ns,
+        "--for=condition=Ready",
+        "--timeout=120s",
+      ]);
+    }
+    await vi.waitFor(() => assertDenied(clients[1]), { timeout: 30000 });
+    for (const client of [clients[0], clients[2]]) await assertAllowed(client);
     // The internal API was not added to nativeAuthExceptions and still requires browser login externally.
     expect([302, 303]).toContain((await fixture.get(path)).status);
     const pending = (await fixture.get("/")).headers.get("set-cookie")!.split(";")[0];
@@ -311,13 +364,30 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
       else authservice.forwardToken = originalForward;
       await fixture.update();
       if (validated) {
+        // A healthy public native route distinguishes revoked access from a backend outage.
+        await vi.waitFor(
+          async () =>
+            expect(
+              (await fixture.get("/basic-auth/native/password", { Authorization: fixture.basic }))
+                .status,
+            ).toBe(200),
+          { timeout: 30000 },
+        );
         for (const client of [clients[0], clients[2]]) {
-          await vi.waitFor(async () => expect([0, 403]).toContain((await query(client)).status), {
-            timeout: 30000,
-          });
+          await vi.waitFor(() => assertDenied(client), { timeout: 30000 });
         }
       }
     } finally {
+      if (mode === "sidecar") {
+        await kubectl([
+          "delete",
+          "destinationrule",
+          "internal-fresh-connections",
+          "-n",
+          ns,
+          "--ignore-not-found",
+        ]);
+      }
       await kubectl([
         "delete",
         "networkpolicy",
