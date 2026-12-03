@@ -185,8 +185,8 @@ it("reuses receipts for unchanged enforcement and rotates them when generated po
   };
   await applyHostPolicies(pkg);
   const receipt = () =>
-    (resources.get("TrafficExtension/host-auth-pkg-1-0-channel") as TrafficExtension).metadata!
-      .annotations!["uds/guard-receipt"];
+    [...resources.values()].find(resource => resource.kind === "TrafficExtension")?.metadata
+      .annotations?.["uds/guard-receipt"];
   const first = receipt();
   expect(first).toBeTruthy();
   await applyHostPolicies(pkg);

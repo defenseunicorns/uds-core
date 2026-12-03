@@ -23,7 +23,7 @@ import { getFqdn } from "../../domain-utils";
 import { Component, setupLogger } from "../../../../logger";
 import { deleteResourceIfUnchanged, getHostExposure, retryWithDelay } from "../../utils";
 import { waitForHostRouteRetirement } from "./host-readiness";
-import { gatewayNamespace, hostManifests } from "./host-manifests";
+import { gatewayNamespace, hostManifests, hostWorkloadPolicyPrefix } from "./host-manifests";
 
 const log = setupLogger(Component.OPERATOR_AUTHSERVICE);
 const resourceTypes = {
@@ -81,7 +81,7 @@ export async function applyHostPolicies(pkg: UDSPackage): Promise<void> {
   const ns = await K8s(kind.Namespace).Get(namespace);
   for (const browser of browsers) {
     const expose = getHostExposure(pkg, browser)!;
-    const guardName = `host-auth-${pkg.metadata!.uid}-${pkg.metadata!.generation}-${pkg.spec!.network!.expose!.indexOf(expose)}-channel`;
+    const guardName = `${hostWorkloadPolicyPrefix(pkg, expose, browser)}-channel`;
     const existingGuard = await K8s(TrafficExtension)
       .InNamespace(namespace)
       .Get(guardName)

@@ -22,6 +22,12 @@ import { PackageStore } from "../../controllers/packages/package-store";
 import { Mode, RemoteProtocol } from "../generated/package-v1alpha1";
 import { validator } from "./package-validator";
 
+const { getService } = vi.hoisted(() => ({ getService: vi.fn() }));
+vi.mock("pepr", async importOriginal => ({
+  ...(await importOriginal<typeof import("pepr")>()),
+  K8s: () => ({ InNamespace: () => ({ Get: getService }) }),
+}));
+
 PackageStore.init();
 UDSConfig.domain = "uds.dev";
 UDSConfig.adminDomain = "admin.uds.dev";
@@ -1487,6 +1493,39 @@ describe("Test validation of Package CRs", () => {
       UDSConfig.domain = previousDomain;
     }
   });
+
+  it.each([
+    { servicePort: 8181, rejection: undefined },
+    { servicePort: 8888, rejection: "Service web must expose TCP port 8181" },
+    { servicePort: undefined, rejection: undefined },
+  ])(
+    "validates a protected exposure with Service port $servicePort",
+    async ({ servicePort, rejection }) => {
+      const req = makeMockReq(
+        {},
+        [{ host: "app", service: "web", port: 8181, selector: { app: "web" } }],
+        [],
+        [{ authservice: { exposeHost: "app" } }],
+        [],
+      );
+      if (servicePort === undefined) getService.mockRejectedValueOnce({ status: 404 });
+      else
+        getService.mockResolvedValueOnce({
+          spec: { selector: { app: "web" }, ports: [{ port: servicePort }] },
+        });
+
+      await validator(req);
+
+      expect(getService).toHaveBeenCalledWith("web");
+      if (rejection) {
+        expect(req.Deny).toHaveBeenCalledWith(rejection);
+        expect(req.Approve).not.toHaveBeenCalled();
+      } else {
+        expect(req.Approve).toHaveBeenCalledOnce();
+        expect(req.Deny).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it("denies a Package that declares both an SSO client and its reserved probe ID", async () => {
     const req = makeMockReq(

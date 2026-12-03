@@ -14,7 +14,7 @@ import { TrafficExtension } from "../../../crd/generated/istio/trafficextension-
 import { deleteResourceIfUnchanged } from "../../utils";
 import { getFqdn, hostAuthRouteName } from "../../domain-utils";
 import { getWaypointName } from "../../istio/waypoint-utils";
-import { gatewayNamespace } from "./host-manifests";
+import { gatewayNamespace, hostWorkloadPolicyPrefix } from "./host-manifests";
 import { probePath } from "./host-workload-filter";
 
 const ready = (pod: kind.Pod) =>
@@ -110,10 +110,12 @@ export async function publishHostRoute(
 ): Promise<void> {
   const namespace = pkg.metadata!.namespace!;
   const generation = hostAuthRouteName(pkg, expose);
-  const id = `${pkg.metadata!.uid}-${pkg.metadata!.generation}-${pkg.spec!.network!.expose!.indexOf(expose)}`;
-  const guard = await K8s(TrafficExtension).InNamespace(namespace).Get(`host-auth-${id}-channel`);
+  const guard = await K8s(TrafficExtension)
+    .InNamespace(namespace)
+    .Get(`${hostWorkloadPolicyPrefix(pkg, expose, browser)}-channel`);
   const receipt = guard.metadata?.annotations?.["uds/guard-receipt"];
-  if (!receipt) throw new Error("Missing workload guard receipt");
+  if (!receipt || guard.metadata?.labels?.["uds/generation"] !== String(pkg.metadata!.generation))
+    throw new Error("Missing workload guard receipt for current generation");
   const ca = await gatewayCA();
   const service = await K8s(kind.Service)
     .InNamespace(gatewayNamespace)

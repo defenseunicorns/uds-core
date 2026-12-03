@@ -5,7 +5,7 @@
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { expect, it } from "vitest";
 import { hostAuthRouteName } from "../../domain-utils";
-import { hostManifests } from "./host-manifests";
+import { hostManifests, hostWorkloadPolicyPrefix } from "./host-manifests";
 import { IstioAuthorizationPolicy, UDSPackage } from "../../../crd";
 import { PROMETHEUS_PRINCIPAL } from "../../utils";
 
@@ -113,6 +113,7 @@ it.each([Mode.Ambient, Mode.Sidecar])(
     const manifests = hostManifests(pkg, expose, browser, "namespace-uid");
     const authorization = manifests.filter(r => r.kind === "AuthorizationPolicy");
     const authentication = manifests.filter(r => r.kind === "RequestAuthentication");
+    const channelKey = `experimental.envoy.filters.http.lua[uds_native_${hostWorkloadPolicyPrefix(pkg, expose, browser)}]`;
     const request = {
       "source.principal": "cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway",
       hosts: "app.uds.dev",
@@ -121,17 +122,36 @@ it.each([Mode.Ambient, Mode.Sidecar])(
       "request.auth.claims[iss]": authentication[0].spec.jwtRules![0].issuer,
       "request.auth.audiences": browser.clientId,
       "request.auth.presenter": browser.clientId,
-      [`experimental.envoy.filters.http.lua[uds_native_${hostAuthRouteName(pkg, expose)}]`]:
-        "browser",
+      [channelKey]: "browser",
     };
     expect(denied(authorization[1], request)).toBe(false);
     expect(denied(authorization[1], { ...request, "request.auth.audiences": "wrong" })).toBe(true);
     expect(
       denied(authorization[1], {
         ...request,
-        [`experimental.envoy.filters.http.lua[uds_native_${hostAuthRouteName(pkg, expose)}]`]: "",
+        [channelKey]: "",
       }),
     ).toBe(true);
+  },
+);
+
+it.each([Mode.Ambient, Mode.Sidecar])(
+  "reuses workload auth resource names across Package generations and assigns new names when the workload port changes in %s",
+  mode => {
+    const pkg = makePackage(mode);
+    const before = hostManifests(pkg, expose, browser, "namespace-uid");
+    pkg.metadata.generation++;
+    const after = hostManifests(pkg, expose, browser, "namespace-uid");
+    for (const index of [1, 3, 4]) {
+      expect(after[index].metadata.name).toBe(before[index].metadata.name);
+      expect(after[index].metadata.labels?.["uds/generation"]).toBe("2");
+    }
+    expect(after[1].spec).not.toEqual(before[1].spec);
+    expect(after[5].metadata.name).not.toBe(before[5].metadata.name);
+    const moved = { ...expose, port: 8080 };
+    expect(hostWorkloadPolicyPrefix(pkg, moved, browser)).not.toBe(
+      hostWorkloadPolicyPrefix(pkg, expose, browser),
+    );
   },
 );
 

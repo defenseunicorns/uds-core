@@ -528,13 +528,8 @@ for (const mode of ["ambient", "sidecar"]) {
       expect((await get("/headers", { Authorization: basic })).status).toBe(200);
       spec.sso[0].authservice.nativeAuthExceptions = original;
       await fixture.update();
-      await vi.waitFor(
-        async () =>
-          expect((await get("/basic-auth/native/password", { Authorization: basic })).status).toBe(
-            200,
-          ),
-        { timeout: 30000 },
-      );
+      const restored = await get("/basic-auth/native/password", { Authorization: basic });
+      expect(restored.status, await restored.text()).toBe(200);
     }, 300000);
     test("converges a Service and port change while revoking an exception", async () => {
       const originalExpose = structuredClone(spec.network.expose[0]);

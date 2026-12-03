@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
-import { type PeprValidateRequest } from "pepr";
+import { K8s, kind, type PeprValidateRequest } from "pepr";
 import { isDeepStrictEqual } from "node:util";
 
 import { Direction, Gateway, Protocol, RemoteGenerated, RemoteProtocol, UDSPackage } from "..";
@@ -14,11 +14,12 @@ import { generateMonitorName } from "../../controllers/monitoring/common";
 import { generateName } from "../../controllers/network/generate";
 import { PackageStore } from "../../controllers/packages/package-store";
 import { getFqdn } from "../../controllers/domain-utils";
-import { sanitizeResourceName } from "../../controllers/utils";
+import { getHostExposure, sanitizeResourceName } from "../../controllers/utils";
 import { ExposeProtocol, Kind, Mode } from "../../crd/generated/package-v1alpha1";
 import { migrate } from "../migrate";
 
 import { validateHostAuthentication } from "./host-authentication";
+import { protectedServiceError } from "./host-service";
 
 const invalidNamespaces = ["kube-system", "kube-public", "_unknown_", "pepr-system"];
 
@@ -80,6 +81,22 @@ export async function validator(req: PeprValidateRequest<UDSPackage>) {
   if (!specUnchanged) {
     const hostAuthError = validateHostAuthentication(pkg);
     if (hostAuthError) return req.Deny(hostAuthError);
+
+    for (const client of pkg.spec?.sso ?? []) {
+      const expose = getHostExposure(pkg, client);
+      if (!expose) continue;
+      const service = await K8s(kind.Service)
+        .InNamespace(ns)
+        .Get(expose.service!)
+        .catch(error => {
+          // A Package can be installed before its Service.
+          if (error.status !== 404) throw error;
+          return undefined;
+        });
+      if (!service) continue;
+      const serviceError = protectedServiceError(expose, service);
+      if (serviceError) return req.Deny(serviceError);
+    }
   }
 
   for (const [index, expose] of exposeList.entries()) {

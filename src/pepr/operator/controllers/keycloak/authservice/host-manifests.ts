@@ -2,7 +2,7 @@
  * Copyright 2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Expose, Sso, UDSPackage } from "../../../crd";
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { UDSConfig } from "../../config/config";
@@ -16,6 +16,19 @@ import { buildWorkloadFilter } from "./host-workload-filter";
 
 export const gatewayNamespace = "istio-tenant-gateway";
 const gatewaySelector = { selector: { matchLabels: { app: "tenant-ingressgateway" } } };
+
+export function hostWorkloadPolicyPrefix(pkg: UDSPackage, expose: Expose, browser: Sso) {
+  const isSidecar = pkg.spec?.network?.serviceMesh?.mode === Mode.Sidecar;
+  const binding = [
+    getFqdn(expose),
+    browser.clientId,
+    isSidecar,
+    isSidecar ? (expose.targetPort ?? expose.port) : expose.port,
+    Object.entries(expose.selector!).sort(),
+  ];
+  const hash = createHash("sha256").update(JSON.stringify(binding)).digest("hex").slice(0, 16);
+  return `host-auth-${pkg.metadata!.uid}-${hash}`;
+}
 
 export function hostManifests(
   pkg: UDSPackage,
@@ -42,6 +55,13 @@ export function hostManifests(
   const host = getFqdn(expose);
   const issuer = `https://sso.${UDSConfig.domain}/realms/uds`;
   const metadataKey = `uds_native_${hostAuthRouteName(pkg, expose)}`;
+  // Replace the guard in place when only the rules change, so two generations cannot classify the same request.
+  const workloadPrefix = hostWorkloadPolicyPrefix(pkg, expose, browser);
+  const workloadMetadata = (suffix: string) => ({
+    ...metadata(suffix, namespace),
+    name: `${workloadPrefix}-${suffix}`,
+  });
+  const workloadKey = `uds_native_${workloadPrefix}`;
   const rules = browser.authservice?.nativeAuthExceptions ?? [];
   const authenticationSpecs = buildAuthenticationPolicies(
     issuer,
@@ -53,6 +73,7 @@ export function hostManifests(
     browser.clientId,
     [host, `${host}:*`],
     metadataKey,
+    workloadKey,
     gatewayNamespace,
   );
   // Install safe logging before exposing requests to the workload.
@@ -69,7 +90,7 @@ export function hostManifests(
     {
       kind: "TrafficExtension",
       metadata: {
-        ...metadata("channel", namespace),
+        ...workloadMetadata("channel"),
         annotations: { "uds/guard-receipt": receipt, "uds/protected-host": host },
       },
       spec: {
@@ -77,7 +98,7 @@ export function hostManifests(
         ...buildWorkloadFilter(
           enforcementPort,
           rules,
-          metadataKey,
+          workloadKey,
           host,
           issuer,
           browser.clientId,
@@ -94,12 +115,12 @@ export function hostManifests(
     },
     {
       kind: "AuthorizationPolicy",
-      metadata: metadata("workload", namespace),
+      metadata: workloadMetadata("workload"),
       spec: { ...workloadTarget, ...authorizationSpecs.workload },
     },
     {
       kind: "RequestAuthentication",
-      metadata: metadata("workload", namespace),
+      metadata: workloadMetadata("workload"),
       spec: { ...workloadTarget, ...authenticationSpecs.workload },
     },
     {

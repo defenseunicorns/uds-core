@@ -8,18 +8,20 @@ export function buildAuthorizationPolicies(
   issuer: string,
   clientId: string,
   hosts: string[],
-  metadataKey: string,
+  ingressKey: string,
+  workloadKey: string,
   gatewayNamespace: string,
 ) {
   const to = [{ operation: { hosts } }];
-  const channelMetadataKey = `experimental.envoy.filters.http.lua[${metadataKey}]`;
+  const ingressChannelKey = `experimental.envoy.filters.http.lua[${ingressKey}]`;
+  const channelMetadataKey = `experimental.envoy.filters.http.lua[${workloadKey}]`;
   const browserChannel = { key: channelMetadataKey, values: ["browser"] };
   const browser: NonNullable<IstioAuthorizationPolicy["spec"]> = {
     action: IstioAction.Custom,
     provider: { name: "authservice" },
     // The ingress Lua filter derives metadata before CUSTOM runs. Missing metadata
     // invokes Authservice, and native rules are independently repeated at the workload.
-    rules: [{ to, when: [{ key: channelMetadataKey, notValues: ["native"] }] }],
+    rules: [{ to, when: [{ key: ingressChannelKey, notValues: ["native"] }] }],
   };
   const workload: NonNullable<IstioAuthorizationPolicy["spec"]> = {
     action: IstioAction.Deny,
