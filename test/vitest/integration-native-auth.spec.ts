@@ -17,6 +17,15 @@ for (const mode of ["ambient", "sidecar"]) {
   describe.sequential(`native application authentication (${mode})`, () => {
     const fixture = hostAuthenticationFixture(mode);
     const { origin, basic, get, spec } = fixture;
+    const authority = new URL(origin).hostname;
+    // Retry fail-closed responses while the data plane converges after reconciliation.
+    const waitForStatus = (path: string, expected: number[], headers?: Record<string, string>) =>
+      vi.waitUntil(async () => {
+        const { status } = await wireHostRequest(origin, authority, { path, headers, http2: true });
+        if (expected.includes(status)) return true;
+        expect([302, 303, 403, 503], path).toContain(status);
+        return false;
+      }, 30000);
     beforeAll(() => fixture.deploy(), 480000);
     afterAll(() => fixture.cleanup(), 245000);
 
@@ -125,6 +134,7 @@ for (const mode of ["ambient", "sidecar"]) {
       ];
       try {
         await fixture.update();
+        await waitForStatus("/.well-known/openid-configuration", [404]);
         for (const path of [
           "/.well-known/uds-host-auth/anything",
           "/.well-known/uds-host-auth%2Fanything",
@@ -132,13 +142,8 @@ for (const mode of ["ambient", "sidecar"]) {
           "/.well-known/uds-host-route%2Fanything",
           "/.well-known/uds-host-route/" + "a".repeat(32),
         ]) {
-          const response = await get(path, { "x-uds-probe-key": "spoofed" });
-          expect(response.status, path).toBe(403);
+          await waitForStatus(path, [403], { "x-uds-probe-key": "spoofed" });
         }
-        await vi.waitFor(
-          async () => expect((await get("/.well-known/openid-configuration")).status).toBe(404),
-          { timeout: 30000 },
-        );
       } finally {
         spec.sso[0].authservice.nativeAuthExceptions = original;
         await fixture.update();
@@ -518,18 +523,13 @@ for (const mode of ["ambient", "sidecar"]) {
       spec.network.expose[0].description = "renamed during revocation";
       spec.sso[0].authservice.nativeAuthExceptions = original.filter(r => r.name !== "basic");
       await fixture.update();
-      await vi.waitFor(
-        async () =>
-          expect([302, 303]).toContain(
-            (await get("/basic-auth/native/password", { Authorization: basic })).status,
-          ),
-        { timeout: 30000 },
-      );
-      expect((await get("/headers", { Authorization: basic })).status).toBe(200);
+      const path = "/basic-auth/native/password";
+      const headers = { Authorization: basic };
+      await waitForStatus(path, [302, 303], headers);
+      await waitForStatus("/headers", [200], headers);
       spec.sso[0].authservice.nativeAuthExceptions = original;
       await fixture.update();
-      const restored = await get("/basic-auth/native/password", { Authorization: basic });
-      expect(restored.status, await restored.text()).toBe(200);
+      await waitForStatus(path, [200], headers);
     }, 300000);
     test("converges a Service and port change while revoking an exception", async () => {
       const originalExpose = structuredClone(spec.network.expose[0]);
