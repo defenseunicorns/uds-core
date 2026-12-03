@@ -7,8 +7,11 @@ import * as semver from "semver";
 import * as yaml from "yaml";
 
 export interface Dependency {
-  datasource: "docker" | "github-tags";
+  datasource: "docker" | "github-tags" | "helm";
   packageName: string;
+  /** Public HTTPS Helm repository; omit for Docker/OCI and GitHub dependencies. */
+  registryUrl?: string;
+  /** Capture the application semver from a publisher tag or chart version. */
   tagPattern: string;
 }
 
@@ -16,13 +19,16 @@ export interface Family {
   name: string;
   sourceFiles: string[];
   appDependency: Dependency;
+  /** Required upstream charts versioned with this family's application release. */
+  sameReleaseCharts?: Dependency[];
   flavors: Record<string, { images: Array<{ repository: string; tagPattern: string }> }>;
 }
 
 export interface Pin {
   file: string;
-  /** Literal source value, which may already omit the publisher's tag prefix. */
+  /** Literal source pin; it may omit publisher tag prefixes or suffixes. */
   currentValue: string;
+  /** Normalized application semver used for comparison, not a value to write back. */
   version?: string;
   /** Renovate regex that extracts the source value from a publisher tag. */
   extractVersion?: string;
@@ -32,7 +38,7 @@ export interface Pin {
 }
 
 export interface PublisherRelease {
-  /** Publisher tag verbatim; normalization must not change the eventual target tag. */
+  /** Publisher tag/version verbatim; normalization must not change the eventual target. */
   tag: string;
   eligible: boolean;
   reason?: string;
@@ -47,6 +53,7 @@ interface ApplicationRelease extends PublisherRelease {
 type FailureKind = "lookup-failed" | "unsupported" | "invalid-data" | "missing-pin";
 
 export interface Observation extends Dependency {
+  /** Application source, same-release chart, or image flavor; schema 2 retains this field name. */
   flavor: string;
   current: Pin[];
   releases: ApplicationRelease[];
@@ -58,7 +65,7 @@ export interface Observation extends Dependency {
 
 interface Target extends Dependency {
   pin: Pin;
-  /** Raw publisher tag for an upgrade; unchanged source value for a held selection. */
+  /** Raw publisher tag/chart version for an upgrade; original source value when held. */
   tag: string;
 }
 
@@ -73,7 +80,12 @@ export interface Selection {
    * Catalog gaps at the app's latest observed version, independent of eligibility.
    * A family can be current while some publishers still lack that newer version.
    */
-  publisherGaps: Array<{ flavor: string; packageName: string; missingRelease: string }>;
+  publisherGaps: Array<{
+    flavor: string;
+    packageName: string;
+    registryUrl?: string;
+    missingRelease: string;
+  }>;
 }
 
 export interface Snapshot {
@@ -145,6 +157,12 @@ export function appendConstraints<T extends { packageRules?: object[] }>(
   };
 }
 
+/** Helm chart names are scoped to a repository; Docker/GitHub names already include their namespace. */
+export function publisherKey(dependency: Dependency): string {
+  const repository = dependency.registryUrl?.replace(/\/+$/, "");
+  return `${dependency.datasource}:${repository ? `${repository}/` : ""}${dependency.packageName}`;
+}
+
 export function parseFamilies(content: string): Family[] {
   const data = yaml.parse(content);
   if (!data || !Array.isArray(data.families) || !data.families.length)
@@ -167,11 +185,27 @@ export function parseFamilies(content: string): Family[] {
   function validateDependency(value: Dependency): void {
     if (
       !value ||
-      !["docker", "github-tags"].includes(value.datasource) ||
+      !["docker", "github-tags", "helm"].includes(value.datasource) ||
       typeof value.packageName !== "string" ||
-      !/^[\w.-]+(?:\/[\w.-]+)+$/.test(value.packageName)
+      !(value.datasource === "helm" ? /^[\w.-]+$/ : /^[\w.-]+(?:\/[\w.-]+)+$/).test(
+        value.packageName,
+      )
     )
       throw new Error("Invalid dependency identity");
+    if (value.datasource === "helm") {
+      if (typeof value.registryUrl !== "string") throw new Error("Expected Helm repository URL");
+      const repository = new URL(value.registryUrl);
+      if (
+        repository.protocol !== "https:" ||
+        repository.username ||
+        repository.password ||
+        repository.search ||
+        repository.hash
+      )
+        throw new Error("Expected public HTTPS Helm repository URL");
+    } else if (value.registryUrl !== undefined) {
+      throw new Error("Registry URL is only supported for Helm dependencies");
+    }
     validateTagPattern(value.tagPattern);
   }
 
@@ -191,6 +225,20 @@ export function parseFamilies(content: string): Family[] {
       throw new Error("Invalid sourceFiles");
 
     validateDependency(family.appDependency);
+    if ("charts" in family)
+      throw new Error("Use sameReleaseCharts instead of charts in an application family");
+    if (family.sameReleaseCharts !== undefined && !Array.isArray(family.sameReleaseCharts))
+      throw new Error(`Expected sameReleaseCharts array in family ${family.name}`);
+    for (const chart of family.sameReleaseCharts ?? []) {
+      validateDependency(chart);
+      if (chart.datasource === "github-tags")
+        throw new Error("Expected Helm or OCI chart dependency");
+      const key = publisherKey(chart);
+      const owner = owners.get(key);
+      if (owner && owner !== family.name)
+        throw new Error(`Chart belongs to multiple families: ${key}`);
+      owners.set(key, family.name);
+    }
     if (!family.flavors || typeof family.flavors !== "object" || Array.isArray(family.flavors))
       throw new Error("Expected flavor definitions");
 
@@ -225,14 +273,43 @@ export function inventoryPins(dependency: Dependency, file: string, content: str
     if (!pins.some(existing => JSON.stringify(existing) === JSON.stringify(pin))) pins.push(pin);
   };
 
-  if (dependency.datasource === "docker" && file.endsWith("zarf.yaml")) {
+  if (["docker", "helm"].includes(dependency.datasource) && file.endsWith("zarf.yaml")) {
     const document = yaml.parse(content);
-    for (const component of document?.components ?? [])
-      for (const image of component.images ?? []) {
-        if (typeof image !== "string") throw new Error(`Invalid image data: ${file}`);
-        if (image.startsWith(`${dependency.packageName}:`))
-          add({ file, currentValue: image.slice(dependency.packageName.length + 1) });
-      }
+    const charts = (document?.components ?? []).flatMap(
+      (component: { charts?: Array<{ name: string; url?: string; version?: string }> }) =>
+        component.charts ?? [],
+    ) as Array<{ name: string; url?: string; version?: string }>;
+    for (const chart of charts) {
+      const matches =
+        dependency.datasource === "helm"
+          ? chart.name === dependency.packageName &&
+            chart.url?.replace(/\/+$/, "") === dependency.registryUrl?.replace(/\/+$/, "")
+          : chart.url === `oci://${dependency.packageName}`;
+      if (!matches || chart.version === undefined) continue;
+      if (typeof chart.version !== "string") throw new Error(`Invalid chart version: ${file}`);
+      if (
+        dependency.datasource === "helm" &&
+        charts.some(
+          other =>
+            other.name === chart.name &&
+            other.version === chart.version &&
+            /^https?:\/\//.test(other.url ?? "") &&
+            !other.url?.endsWith(".git") &&
+            other.url?.replace(/\/+$/, "") !== chart.url?.replace(/\/+$/, ""),
+        )
+      )
+        throw new Error(
+          `Ambiguous Helm chart ${dependency.packageName} in ${file}: separate pins from different repositories`,
+        );
+      add({ file, currentValue: chart.version });
+    }
+    if (dependency.datasource === "docker")
+      for (const component of document?.components ?? [])
+        for (const image of component.images ?? []) {
+          if (typeof image !== "string") throw new Error(`Invalid image data: ${file}`);
+          if (image.startsWith(`${dependency.packageName}:`))
+            add({ file, currentValue: image.slice(dependency.packageName.length + 1) });
+        }
   }
 
   if (
@@ -337,7 +414,7 @@ export function buildDependencyObservation(
 ): Observation {
   const current = pins.map(pin => ({
     ...pin,
-    // Annotated source values may already have the publisher prefix removed.
+    // Extracted source values may omit publisher prefixes or suffixes.
     version:
       applicationVersionFromTag(dependency.tagPattern, pin.currentValue) ??
       (pin.extractVersion ? (semver.valid(pin.currentValue) ?? undefined) : undefined),
@@ -376,7 +453,7 @@ export function buildDependencyObservation(
 }
 
 /**
- * Choose the newest eligible version shared by the app and every required image.
+ * Choose the newest eligible version shared by the app and every required image or chart.
  * Uses already-evaluated observations; errors, no intersection, or any downgrade
  * retain the original source targets rather than generating partial upgrades.
  */
@@ -408,6 +485,7 @@ export function selectFamilyRelease(name: string, dependencies: Observation[]): 
       .map(dependency => ({
         flavor: dependency.flavor,
         packageName: dependency.packageName,
+        ...(dependency.registryUrl ? { registryUrl: dependency.registryUrl } : {}),
         missingRelease: app.latestVersion!,
       }));
   }
@@ -435,6 +513,7 @@ function retainedTargets(dependencies: Observation[]): Target[] {
       const target = {
         datasource: dependency.datasource,
         packageName: dependency.packageName,
+        ...(dependency.registryUrl ? { registryUrl: dependency.registryUrl } : {}),
         tagPattern: dependency.tagPattern,
         pin,
         tag: pin.currentValue,
@@ -475,11 +554,7 @@ function targetsForRelease(
 ): Target[] {
   return targets.map(target => {
     const candidates = dependencies
-      .find(
-        dependency =>
-          dependency.datasource === target.datasource &&
-          dependency.packageName === target.packageName,
-      )!
+      .find(dependency => publisherKey(dependency) === publisherKey(target))!
       .releases.filter(release => release.version === version && release.eligible);
     const sameFormat = target.pin.currentValue.replace(target.pin.version!, version);
 

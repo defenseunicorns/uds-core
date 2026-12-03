@@ -3,7 +3,8 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { Dependency, PublisherRelease } from "./shared-releases";
+import * as yaml from "yaml";
+import { publisherKey, type Dependency, type PublisherRelease } from "./shared-releases";
 
 export interface VersionSources {
   lookup(dependency: Dependency): Promise<PublisherRelease[]>;
@@ -97,12 +98,17 @@ interface GitHubRelease {
   prerelease: boolean;
 }
 
+interface HelmIndex {
+  entries: Record<string, Array<{ version: string; created?: string }>>;
+}
+
 /**
- * Read Docker tags with crane and GitHub tags/releases/presets with gh api.
+ * Read Docker tags with crane, GitHub data with gh api, and public Helm indexes over HTTPS.
  * Requires complete pagination and retains raw publisher tags and release metadata.
  * Failures retain only allowlisted context, never raw command output or response bodies.
  */
-export function createCliVersionSources(run: RunCommand = runCommand): VersionSources {
+export function createPublisherSources(run: RunCommand = runCommand): VersionSources {
+  const helmIndexes = new Map<string, Promise<HelmIndex>>();
   return {
     async readPreset(preset) {
       const match = /^github>([^/]+\/[^/]+)\/\/([^#]+)(?:#(.+))?$/.exec(preset);
@@ -133,6 +139,47 @@ export function createCliVersionSources(run: RunCommand = runCommand): VersionSo
             .split(/\r?\n/)
             .filter(Boolean)
             .map(tag => ({ tag, eligible: true }));
+        }
+
+        if (dependency.datasource === "helm") {
+          if (!dependency.registryUrl) throw new Error("Missing Helm repository URL");
+          const repository = dependency.registryUrl.replace(/\/+$/, "");
+          if (!helmIndexes.has(repository)) {
+            helmIndexes.set(
+              repository,
+              (async () => {
+                const response = await fetch(`${repository}/index.yaml`);
+                if (!response.ok)
+                  throw new VersionSourceError("Cannot read Helm index", `http=${response.status}`);
+                const index = yaml.parse(await response.text());
+                if (
+                  index?.apiVersion !== "v1" ||
+                  !index.entries ||
+                  typeof index.entries !== "object" ||
+                  Array.isArray(index.entries)
+                )
+                  throw new Error("Invalid Helm index");
+                return index as HelmIndex;
+              })(),
+            );
+          }
+          const index = await helmIndexes.get(repository)!;
+          const entries = index.entries[dependency.packageName];
+          if (!Array.isArray(entries)) throw new Error("Missing Helm chart entries");
+          return entries.map(entry => {
+            if (
+              typeof entry.version !== "string" ||
+              !entry.version ||
+              (entry.created !== undefined &&
+                (typeof entry.created !== "string" || !Number.isFinite(Date.parse(entry.created))))
+            )
+              throw new Error("Invalid Helm release metadata");
+            return {
+              tag: entry.version,
+              eligible: true,
+              ...(entry.created ? { releaseTimestamp: entry.created } : {}),
+            };
+          });
         }
 
         const [owner, name, extra] = dependency.packageName.split("/");
@@ -205,7 +252,7 @@ export function createCliVersionSources(run: RunCommand = runCommand): VersionSo
       } catch (error) {
         // Never include CLI output or response bodies, which may contain credentials.
         throw new VersionSourceError(
-          `Publisher lookup failed: ${dependency.datasource}:${dependency.packageName}`,
+          `Publisher lookup failed: ${publisherKey(dependency)}`,
           safeFailureDetails(error),
         );
       }

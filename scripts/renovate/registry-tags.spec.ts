@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createCliVersionSources } from "./publisher-sources";
+import { createPublisherSources } from "./publisher-sources";
 
 const credentials = "fixture-user:fixture-password";
 const authorization = `Basic ${Buffer.from(credentials).toString("base64")}`;
@@ -85,7 +85,7 @@ async function writeDockerCredentials(host: string) {
 }
 
 async function lookup(host: string) {
-  const sources = createCliVersionSources(async (command, args) => {
+  const sources = createPublisherSources(async (command, args) => {
     const { stdout } = await promisify(execFile)(command, args, {
       encoding: "utf8",
       timeout: 15_000,

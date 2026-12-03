@@ -6,7 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
-  createCliVersionSources,
+  createPublisherSources,
   safeFailureDetails,
   type VersionSources,
 } from "./publisher-sources";
@@ -16,6 +16,7 @@ import {
   inventoryPins,
   isEligibleRelease,
   parseFamilies,
+  publisherKey,
   readVersionRules,
   restrictionsForPin,
   selectFamilyRelease,
@@ -45,7 +46,7 @@ interface FamilyMember {
  */
 export async function main(
   args = process.argv.slice(2),
-  sources = createCliVersionSources(),
+  sources = createPublisherSources(),
   root = resolve(__dirname, "../.."),
 ): Promise<number> {
   const { values } = parseArgs({
@@ -120,7 +121,7 @@ function logFamilyFailures(families: Selection[]): void {
         dependency.error?.kind ?? (!dependency.current.length ? "missing-pin" : undefined);
       if (!kind) continue;
 
-      const key = `${dependency.datasource}:${dependency.packageName}: ${kind}`;
+      const key = `${publisherKey(dependency)}: ${kind}`;
       if (!failures.has(key)) failures.set(key, new Set());
       failures.get(key)!.add(dependency.flavor);
     }
@@ -166,7 +167,7 @@ export async function discover(
 
   const catalogs = new Map<string, Promise<PublisherRelease[]>>();
   const lookup: VersionSources["lookup"] = dependency => {
-    const key = `${dependency.datasource}:${dependency.packageName}`;
+    const key = publisherKey(dependency);
     if (!catalogs.has(key)) catalogs.set(key, lookupPublisher(dependency, sources));
     return catalogs.get(key)!;
   };
@@ -195,17 +196,19 @@ async function lookupPublisher(
   dependency: Dependency,
   sources: VersionSources,
 ): Promise<PublisherRelease[]> {
-  const key = `${dependency.datasource}:${dependency.packageName}`;
+  const key = publisherKey(dependency);
   console.error(`[discovery] Lookup started ${key}`);
   try {
     const releases = await sources.lookup(dependency);
-    console.error(`[discovery] Lookup complete ${key}: tags=${releases.length}`);
+    const entryKind = dependency.datasource === "helm" ? "versions" : "tags";
+    console.error(`[discovery] Lookup complete ${key}: ${entryKind}=${releases.length}`);
     return releases;
   } catch (error) {
-    const command = dependency.datasource === "docker" ? "crane" : "gh";
-    console.error(
-      `[discovery] Lookup failed ${key} (command=${command}, ${safeFailureDetails(error)})`,
-    );
+    const transport =
+      dependency.datasource === "helm"
+        ? "transport=https"
+        : `command=${dependency.datasource === "docker" ? "crane" : "gh"}`;
+    console.error(`[discovery] Lookup failed ${key} (${transport}, ${safeFailureDetails(error)})`);
     throw error;
   }
 }
@@ -213,6 +216,10 @@ async function lookupPublisher(
 function familyMembers(family: Family): FamilyMember[] {
   return [
     { dependency: family.appDependency, flavor: "app" },
+    ...(family.sameReleaseCharts ?? []).map(dependency => ({
+      dependency,
+      flavor: "same-release-chart",
+    })),
     ...Object.entries(family.flavors).flatMap(([flavor, value]) =>
       value.images.map(image => ({
         flavor,
@@ -240,7 +247,7 @@ async function inspectDependency(
     const observation = buildDependencyObservation(dependency, flavor, pins, []);
     observation.error = {
       kind: "lookup-failed",
-      message: `Publisher lookup failed: ${dependency.datasource}:${dependency.packageName}`,
+      message: `Publisher lookup failed: ${publisherKey(dependency)}`,
     };
     return observation;
   }

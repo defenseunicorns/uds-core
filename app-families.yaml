@@ -8,6 +8,7 @@ families:
   - name: istio
     sourceFiles:
       - src/istio/zarf.yaml
+      - src/istio/common/zarf.yaml
       - src/istio/tasks.yaml
       - src/pepr/tasks.yaml
       - src/istio/values/registry1/cni.yaml
@@ -23,6 +24,28 @@ families:
       datasource: github-tags
       packageName: istio/istio
       tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
+
+    sameReleaseCharts:
+      - datasource: helm
+        packageName: base
+        registryUrl: https://blob.istio.io/istio-release/charts
+        tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
+      - datasource: helm
+        packageName: istiod
+        registryUrl: https://blob.istio.io/istio-release/charts
+        tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
+      - datasource: helm
+        packageName: cni
+        registryUrl: https://blob.istio.io/istio-release/charts
+        tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
+      - datasource: helm
+        packageName: ztunnel
+        registryUrl: https://blob.istio.io/istio-release/charts
+        tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
+      - datasource: helm
+        packageName: gateway
+        registryUrl: https://blob.istio.io/istio-release/charts
+        tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
 
     flavors:
       upstream:
@@ -536,6 +559,7 @@ families:
   - name: envoy-gateway
     sourceFiles:
       - src/envoy-gateway/zarf.yaml
+      - src/envoy-gateway/common/zarf.yaml
       - src/envoy-gateway/values/registry1-values.yaml
       - src/envoy-gateway/values/unicorn-values.yaml
       - src/envoy-gateway/values/upstream-values.yaml
@@ -543,6 +567,11 @@ families:
       datasource: docker
       packageName: docker.io/envoyproxy/gateway
       tagPattern: '^v(?<version>\d+\.\d+\.\d+)$'
+
+    sameReleaseCharts:
+      - datasource: docker
+        packageName: docker.io/envoyproxy/gateway-helm
+        tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
 
     flavors:
       upstream:

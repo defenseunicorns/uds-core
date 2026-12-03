@@ -1,17 +1,19 @@
 # Renovate scripts
 
-This directory contains shared-release discovery and Renovate PR readiness scripts. Discovery selects compatible application versions before a separate Renovate run. The readiness scripts compare PR changes for the existing [renovate-readiness action](../../.github/actions/renovate-readiness/action.yaml).
+This directory contains shared-release discovery and Renovate PR readiness scripts. Discovery selects shared application releases before a separate Renovate run. The readiness scripts compare PR changes for the existing [renovate-readiness action](../../.github/actions/renovate-readiness/action.yaml).
 
 ## Shared-release discovery
 
-[`discover-versions.ts`](discover-versions.ts) selects the newest eligible application release available across every required image in [`app-families.yaml`](../../app-families.yaml). It retains current pins when no shared upgrade exists or an update would downgrade a pin. Existing grouping and unrelated Renovate updates remain unchanged.
+[`discover-versions.ts`](discover-versions.ts) selects the newest eligible application release available across every required image and explicitly linked same-release chart in [`app-families.yaml`](../../app-families.yaml). It retains current pins when no shared upgrade exists or an update would downgrade a pin. Existing grouping and unrelated Renovate updates remain unchanged.
+
+No production workflow invokes discovery or consumes its generated constraints yet. The existing lint workflows do use the pinned config validator, and the repository's Renovate rules apply independently.
 
 Discovery produces two distinct outputs:
 
 - **Discovery report**: JSON diagnostic/results data recording current pins, selected releases, publisher gaps, and failures. It is not Renovate configuration.
 - **Renovate config**: the configuration discovery reads to honor existing restrictions. With `--write-config`, discovery appends constraints to this same file.
 
-Use the repository's Node version and install Git, GitHub CLI (`gh`), and the repository-pinned `crane`. Discovery uses your existing `gh` authentication and registry logins or Docker credential helpers.
+Use the repository's Node version and install Git, GitHub CLI (`gh`), and the repository-pinned `crane`. Discovery uses your existing `gh` authentication and registry logins or Docker credential helpers. HTTP Helm repositories must expose a public HTTPS `index.yaml`; OCI charts use the existing registry authentication.
 
 ### 1. Inspect available shared releases
 
@@ -24,7 +26,7 @@ npx --no-install tsx discover-versions.ts --report /tmp/shared-release-report.js
 
 Defaults come from the checkout containing the script: `app-families.yaml`, `renovate.json`, and manifest `sourceFiles`. Explicit relative paths for `--families-file`, `--config`, and `--report` resolve from your working directory. Manifest source paths remain checkout-relative even with an alternate manifest. For focused troubleshooting, use `--families-file /tmp/focused-families.yaml` with only the families you want to inspect.
 
-Exit `0` means discovery completed, including legitimate gaps or held upgrades. Exit `2` writes family-error diagnostics to the discovery report without changing config. Exit `1` means an input or command failure. A failure can leave an older report at the output path, so check the exit code before consuming it. The report records the checkout's current `HEAD`; discovery does not switch branches or enforce a clean `main` checkout.
+Exit `0` means discovery completed, including legitimate gaps or held upgrades. Exit `2` writes family-error diagnostics to the discovery report without changing config. Exit `1` means a global failure, such as invalid input, unavailable presets, or a filesystem error. A failure can leave an older report at the output path, so check the exit code before consuming it. The report records the checkout's current `HEAD`; discovery does not switch branches or enforce a clean `main` checkout.
 
 ### 2. Generate constraints safely
 
@@ -36,7 +38,7 @@ cp ../../renovate.json "$workdir/renovate.json"
 npx --no-install tsx discover-versions.ts --report "$workdir/discovery-report.json" --config "$workdir/renovate.json" --write-config
 ```
 
-Start each run with the original config; do not commit generated constraints. Without `--config`, `--write-config` modifies your checkout's `renovate.json`. The script does not run Renovate itself.
+Start each run with the original config; do not commit generated constraints. Without `--config`, `--write-config` modifies your checkout's `renovate.json`. The script does not run Renovate itself. Generated constraints limit allowed versions; they do not force Renovate to update every pin or make the resulting changes atomic.
 
 ### 3. Validate the resulting Renovate config
 
@@ -50,9 +52,9 @@ Pass the Renovate config, not the discovery report. The task uses the same diges
 
 ### Read discovery progress
 
-Discovery prints progress and a final summary to stderr: publisher lookup starts and tag counts, each family's status and selected release, the discovery-report path, and whether discovery wrote or left config unchanged. Lookup progress appears once per publisher lookup, even when multiple roles share it. On failure, the final recap lists each failed family and affected publishers, failure kinds, and roles. Publishers shared across roles appear once per failure kind in that family's recap.
+Discovery prints progress and a final summary to stderr: publisher lookup starts and tag or chart-version counts, each family's status and selected release, the discovery-report path, and whether discovery wrote or left config unchanged. Lookup progress appears once per publisher lookup, even when multiple roles share it. On failure, the final recap lists each failed family and affected publishers, failure kinds, and roles. Publishers shared across roles appear once per failure kind in that family's recap.
 
-Publisher and preset failures report the command name and available safe metadata: numeric exit codes, recognized HTTP statuses, and known process error codes or termination signals. They do not print raw command output or response bodies; unknown failure details remain unavailable.
+Publisher and preset failures report the command name or HTTPS transport and available safe metadata: numeric exit codes, recognized HTTP statuses, and known process error codes or termination signals. They do not print raw command output or response bodies; unknown failure details remain unavailable.
 
 ### Discovery flow
 
@@ -78,7 +80,7 @@ flowchart TD
 
 #### Dependency discovery and policy
 
-`discover()` loads policy once, then inspects each family's members before selection. The diagram shows the successful inspection path. `createCliVersionSources()` supplies publisher and preset clients through `gh api` and `crane ls`; discovery reuses publisher lookups by datasource and package.
+`discover()` loads policy once, then inspects each family's members before selection. The diagram shows the successful inspection path. `createPublisherSources()` uses `gh api` and `crane ls` for GitHub and registry access and reads public Helm indexes over HTTPS. Discovery reuses publisher lookups by datasource, repository, and package; Helm charts in one repository share a cached index read.
 
 ```mermaid
 flowchart TD
@@ -86,7 +88,7 @@ flowchart TD
     rules --> members["familyMembers()"]
     members --> pins["inventoryPins()"]
     pins --> inspect["inspectDependency()"]
-    inspect --> lookup["lookup(): publisher tags"]
+    inspect --> lookup["lookup(): publisher tags/chart versions"]
     lookup --> extraction["restrictionsForPin()<br/>Resolve applicable extractVersion rules"]
     extraction --> observe["buildDependencyObservation()<br/>Normalize versions"]
     observe --> policy["applyVersionRestrictions()"]
@@ -97,7 +99,7 @@ flowchart TD
 
 #### Shared-release selection
 
-`selectFamilyRelease()` starts with current targets. It replaces them only when every member has an eligible shared release, no pin would downgrade, and at least one pin needs an upgrade.
+`selectFamilyRelease()` starts with current targets. It replaces them only when every member, including declared same-release charts, has an eligible shared release, no pin would downgrade, and at least one pin needs an upgrade.
 
 ```mermaid
 flowchart TD
@@ -113,7 +115,7 @@ flowchart TD
     upgrade -->|Yes| targets["targetsForRelease()<br/>Use publisher tags"]
 ```
 
-The family status distinguishes errors, absent shared releases, blocked downgrades, current versions, and available updates. Held selections retain their original pins; update targets preserve publisher tags and prefer the current tag format.
+The family status distinguishes errors, absent shared releases, blocked downgrades, current versions, and available updates. Held selections retain their original pins, including pre-existing version differences when alignment would require a downgrade. Update targets preserve publisher tags and prefer the current tag format. A family can be `current` while reporting publisher gaps for a newer application release.
 
 ### Add a dependency
 
@@ -136,7 +138,11 @@ For an image-only application, add an entry under `families` using this pattern,
           tagPattern: '^(?<version>\d+\.\d+\.\d+)$'
 ```
 
-List every file containing the family's pins in `sourceFiles`, including Helm values and annotated chart metadata. Values extraction supports literal inline images and `repository`/`tag` or `repository`/`version` blocks with an optional `registry`. It skips empty or templated defaults and rejects matching digest-pinned images rather than constraining only their tags.
+List every file containing the family's pins in `sourceFiles`, including Helm values, shared `common/zarf.yaml` files, and annotated chart metadata. Values extraction supports literal inline images and `repository`/`tag` or `repository`/`version` blocks with an optional `registry`. It skips empty or templated defaults and rejects matching digest-pinned images rather than constraining only their tags.
+
+For upstream charts versioned with the application's release, add dependencies under `sameReleaseCharts`. This field does not include every chart associated with the application. HTTP Helm charts use `datasource: helm`, their chart name as `packageName`, and the repository URL as `registryUrl`. OCI charts use `datasource: docker` and their full repository name as `packageName`. Discovery matches Zarf's `charts[].version` by publisher identity and requires that version to exist alongside the images before selecting an upgrade. Publisher lookups use chart versions, not `appVersion` metadata. See the Istio and Envoy Gateway entries in `app-families.yaml`.
+
+Keep independently versioned charts outside this equality-based selection, even when their current version happens to match the application. Vector's chart is an independent stream. Independently versioned local UDS configuration charts stay outside `sameReleaseCharts`; explicitly annotated metadata that tracks an application remains an application source pin. Discovery rejects same-name, same-value HTTP Helm pins from different repositories in one file because the existing Renovate constraint selectors cannot distinguish them safely.
 
 Use `github-tags` for a GitHub-tagged application source when appropriate. Patterns must match actual publisher tags and capture comparable versions in the named `version` group; prefixes and suffixes stay in the original tags. Run `npm test`, then inspect a fresh discovery report before enabling config writing. Unsupported applicable restrictions produce an error rather than a guessed selection.
 
@@ -198,9 +204,9 @@ From `scripts/renovate`, run type checking and unit tests:
 npm test
 ```
 
-Discovery calls GitHub through `gh`, so those tests supply known command responses and check the requests and output parsing. This makes pagination, release dates, prerelease flags, and failure cases repeatable without depending on GitHub availability, credentials, or changing releases.
+Discovery calls GitHub through `gh`, so those tests supply known command responses and check the requests and output parsing. This makes pagination, release dates, prerelease flags, and failure cases repeatable without depending on GitHub availability, credentials, or changing releases. Helm index tests supply controlled HTTPS responses to check chart versions, release dates, shared-index caching, and failures without live publisher access.
 
-Registry tests run the installed `crane` against an authenticated local registry. A mocked tag list would not prove that the real CLI uses Docker credentials and credential helpers, follows pagination, or fails when a later page cannot be read. The local registry checks those boundaries with known data and failures, without requiring publisher accounts.
+Registry adapter tests run the installed `crane` against a local HTTP test server implementing authentication and tag-list endpoints. The server supplies controlled responses; `crane` itself is not mocked. This checks Docker credentials, credential helpers, pagination, and failures without publisher accounts or a full OCI registry implementation.
 
 With UDS CLI and Docker available, run type checking and the test suite with container validation enabled from the same directory:
 
@@ -212,7 +218,7 @@ Unit tests can confirm that generated rules have the expected shape, but not tha
 
 The validation test invokes the real Docker CLI through a wrapper that rejects host mounts and host-gateway overrides. Validation streams the config into the container rather than requiring runtime-specific host path sharing.
 
-Scripts CI runs the same command. Without this opt-in, the suite skips container validation because it requires Docker. This checks configuration compatibility, not Renovate's extraction, proposed updates, file writes, PR creation, or live publisher access. Verify actual update proposals during execution integration before production activation.
+Scripts CI runs the same command. Without this opt-in, the suite skips container validation because it requires Docker. This checks configuration compatibility, not Renovate's extraction, proposed updates, file writes, PR creation, or live publisher access. Before production activation, execution integration must verify the actual proposed pins for each updated family and reject partial updates.
 
 ## Related documentation
 

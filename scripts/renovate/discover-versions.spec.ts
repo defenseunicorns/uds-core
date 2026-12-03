@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as semver from "semver";
 import * as yaml from "yaml";
 import { discover, main } from "./discover-versions";
-import { createCliVersionSources, type RunCommand, type VersionSources } from "./publisher-sources";
+import { createPublisherSources, type RunCommand, type VersionSources } from "./publisher-sources";
 import { appendConstraints, inventoryPins, parseFamilies, type Family } from "./shared-releases";
 
 const family: Family = {
@@ -54,7 +54,7 @@ const readPresetFixture = () =>
   readFile(resolve(__dirname, "fixtures/uds-common-selection.json5"), "utf8");
 
 describe("inventory and discovery", () => {
-  it("reads every distinct image pin without using chart versions", () => {
+  it("inventories image pins without collecting unrelated chart versions", () => {
     const content =
       "components:\n  - name: app\n    charts: [{name: app, version: 99.0.0}]\n    images: [example.com/app:v1.0.0, example.com/app:v1.1.0, example.com/app:v1.0.0]\n";
 
@@ -302,9 +302,12 @@ describe("inventory and discovery", () => {
   );
 
   it.each([
-    { scenario: "holds chart pins when Unicorn lacks the newer release", sharedUpgrade: false },
     {
-      scenario: "updates chart pins when every publisher has the newer release",
+      scenario: "holds annotated chart metadata when Unicorn lacks the newer release",
+      sharedUpgrade: false,
+    },
+    {
+      scenario: "updates annotated chart metadata when every publisher has the newer release",
       sharedUpgrade: true,
     },
   ])("Keycloak $scenario", async ({ sharedUpgrade }) => {
@@ -662,7 +665,7 @@ async function createDiscoveryWorkspace() {
 
   const manifest = join(directory, "app-families.yaml");
   const configFile = join(directory, "renovate.json");
-  const output = join(directory, "snapshot.json");
+  const output = join(directory, "discovery-report.json");
   const original = JSON.stringify({
     packageRules: [{ groupName: "preserved", matchFileNames: ["src/other/**"] }],
   });
@@ -940,7 +943,7 @@ describe("discovery command", { timeout: 20_000 }, () => {
     },
   ])("logs only safe publisher failure metadata: $details", async ({ failure, details }) => {
     const test = await createDiscoveryWorkspace();
-    const sources = createCliVersionSources(async () => {
+    const sources = createPublisherSources(async () => {
       throw Object.assign(new Error("TOP_SECRET raw-response"), failure);
     });
 
@@ -969,7 +972,7 @@ describe("discovery command", { timeout: 20_000 }, () => {
       JSON.stringify({ extends: ["github>example/presets//renovate.json5"] }),
     );
     const original = await readFile(test.configFile, "utf8");
-    const sources = createCliVersionSources(async () => {
+    const sources = createPublisherSources(async () => {
       throw Object.assign(new Error("TOP_SECRET"), {
         code: 1,
         stderr: "gh: TOP_SECRET (HTTP 403)",
@@ -1114,6 +1117,19 @@ describe("discovery command", { timeout: 20_000 }, () => {
       await writeFile(test.configFile, await readFile(join(root, "renovate.json"), "utf8"));
       const manifest = JSON.parse(await readFile(test.manifest, "utf8"));
       manifest.families[0].sourceFiles.push("src/app/values.yaml");
+      manifest.families[0].sameReleaseCharts = [
+        {
+          datasource: "helm",
+          packageName: "controller",
+          registryUrl: "https://charts.example.com",
+          tagPattern: "^v(?<version>\\d+\\.\\d+\\.\\d+)$",
+        },
+      ];
+      const source = yaml.parse(files["src/app/zarf.yaml"]);
+      source.components[0].charts = [
+        { name: "controller", url: "https://charts.example.com", version: "v1.0.0" },
+      ];
+      await writeFile(join(test.directory, "src/app/zarf.yaml"), yaml.stringify(source));
       await writeFile(test.manifest, JSON.stringify(manifest));
       await writeFile(
         join(test.directory, "src/app/values.yaml"),
@@ -1127,8 +1143,19 @@ describe("discovery command", { timeout: 20_000 }, () => {
         }),
       ).toBe(0);
       const config = JSON.parse(await readFile(test.configFile, "utf8"));
-      expect(config.packageRules.at(-1).allowedVersions).toBe("/^v1\\.1\\.0$/");
-      expect(config.packageRules.at(-1).matchManagers).toEqual(["helm-values"]);
+      expect(config.packageRules).toContainEqual(
+        expect.objectContaining({
+          matchManagers: ["helm-values"],
+          allowedVersions: "/^v1\\.1\\.0$/",
+        }),
+      );
+      expect(config.packageRules).toContainEqual(
+        expect.objectContaining({
+          matchDatasources: ["helm"],
+          matchPackageNames: ["controller"],
+          allowedVersions: "/^v1\\.1\\.0$/",
+        }),
+      );
       // The container must read a caller-owned private file without changing its permissions.
       await chmod(test.configFile, 0o600);
       const bin = join(test.directory, "bin");
@@ -1208,10 +1235,10 @@ const page = (nodes: object[], hasNextPage: boolean) => ({
   },
 });
 
-describe("container command adapter", () => {
+describe("crane command adapter", () => {
   it("builds the crane tag-list command and parses its output", async () => {
     const commands: string[][] = [];
-    const sources = createCliVersionSources(async (command, args) => {
+    const sources = createPublisherSources(async (command, args) => {
       commands.push([command, ...args]);
       return "v1.0.0\nv1.1.0\n";
     });
@@ -1237,7 +1264,7 @@ describe("GitHub command adapter", () => {
       return '[]\n[{"tag_name":"1.1.0","published_at":"2020-03-01T00:00:00Z","prerelease":true}]\n';
     };
 
-    expect(await createCliVersionSources(run).lookup(github)).toEqual([
+    expect(await createPublisherSources(run).lookup(github)).toEqual([
       { tag: "1.0.0", eligible: true, releaseTimestamp: "2020-01-01T00:00:00Z" },
       {
         tag: "1.1.0",
@@ -1260,7 +1287,7 @@ describe("GitHub command adapter", () => {
   });
 
   it("rejects a truncated tag catalog instead of selecting from partial results", async () => {
-    const sources = createCliVersionSources(async () =>
+    const sources = createPublisherSources(async () =>
       JSON.stringify([page([{ name: "1.0.0", target: {} }], true)]),
     );
 
@@ -1268,7 +1295,7 @@ describe("GitHub command adapter", () => {
   });
 
   it("does not substitute an old commit date for an invalid publication date", async () => {
-    const sources = createCliVersionSources(async (_command, args) =>
+    const sources = createPublisherSources(async (_command, args) =>
       args.includes("graphql")
         ? JSON.stringify([
             page([{ name: "1.0.0", target: { committedDate: "2020-01-01T00:00:00Z" } }], false),
@@ -1280,7 +1307,7 @@ describe("GitHub command adapter", () => {
 
   it("builds the preset-content request and decodes its base64 response", async () => {
     const commands: string[][] = [];
-    const sources = createCliVersionSources(async (command, args) => {
+    const sources = createPublisherSources(async (command, args) => {
       commands.push([command, ...args]);
       return Buffer.from("{ packageRules: [] }").toString("base64");
     });
