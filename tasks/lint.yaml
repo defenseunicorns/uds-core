@@ -31,11 +31,16 @@ tasks:
           config_dir="$(cd "$(dirname "$RENOVATE_FILE")" && pwd -P)"
           config_file="$config_dir/$(basename "$RENOVATE_FILE")"
           printf 'Validating %s with %s\n' "$config_file" "$RENOVATE_IMAGE"
-          docker run --rm \
+          docker run --rm --interactive \
             --user "$(id -u):$(id -g)" \
-            --mount "type=bind,source=$config_file,target=/config/renovate.json,readonly" \
-            --entrypoint renovate-config-validator \
-            "$RENOVATE_IMAGE" --strict --no-global /config/renovate.json
+            --entrypoint sh \
+            "$RENOVATE_IMAGE" -c '
+              set -eu
+              umask 077
+              config_dir="$(mktemp -d)"
+              cat > "$config_dir/renovate.json"
+              exec renovate-config-validator --strict --no-global "$config_dir/renovate.json"
+            ' < "$config_file"
 
   - name: check
     description: "Run linting checks"

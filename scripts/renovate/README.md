@@ -46,7 +46,7 @@ With UDS CLI and a running Docker daemon, validate the temporary config using th
 uds run -f ../../tasks/lint.yaml renovate --with file="$workdir/renovate.json"
 ```
 
-Pass the Renovate config, not the discovery report. The task uses the same digest-pinned Renovate image locally and in CI, independently of your host Node version.
+Pass the Renovate config, not the discovery report. The task uses the same digest-pinned Renovate image locally and in CI, independently of your host Node version. It streams the config into a private file inside the container, so the host path does not need to be shared with the container runtime VM.
 
 ### Read discovery progress
 
@@ -202,7 +202,7 @@ Discovery calls GitHub through `gh`, so those tests supply known command respons
 
 Registry tests run the installed `crane` against an authenticated local registry. A mocked tag list would not prove that the real CLI uses Docker credentials and credential helpers, follows pagination, or fails when a later page cannot be read. The local registry checks those boundaries with known data and failures, without requiring publisher accounts.
 
-With UDS CLI and Docker available, run type checking and the test suite with container checks enabled from the same directory:
+With UDS CLI and Docker available, run type checking and the test suite with container validation enabled from the same directory:
 
 ```bash
 npm run test:config
@@ -210,9 +210,9 @@ npm run test:config
 
 Unit tests can confirm that generated rules have the expected shape, but not that Renovate accepts them. This check generates constraints for one representative family on top of the real repository configuration, then runs Renovate's actual validator. It catches unsupported options and invalid regexes and confirms that validation errors produce a failing command. The pinned container keeps Renovate, Node, and the native RE2 regex engine consistent between local and CI runs.
 
-The container checks also run Renovate's real Helm-values extraction and update lookup against a controlled registry. This verifies that the node-exporter rule proposes an unsuffixed Helm value for the shared release even when the registry has a newer tag. Renovate's local platform proposes updates without writing files or branches; this check does not exercise PR creation or live publisher access.
+The validation test invokes the real Docker CLI through a wrapper that rejects host mounts and host-gateway overrides. Validation streams the config into the container rather than requiring runtime-specific host path sharing.
 
-Scripts CI runs the same command. Without this opt-in, the suite skips both container checks because they require Docker.
+Scripts CI runs the same command. Without this opt-in, the suite skips container validation because it requires Docker. This checks configuration compatibility, not Renovate's extraction, proposed updates, file writes, PR creation, or live publisher access. Verify actual update proposals during execution integration before production activation.
 
 ## Related documentation
 

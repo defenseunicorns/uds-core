@@ -10,6 +10,7 @@ import {
   readFile,
   rm,
   symlink,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1130,6 +1131,14 @@ describe("discovery command", { timeout: 20_000 }, () => {
       expect(config.packageRules.at(-1).matchManagers).toEqual(["helm-values"]);
       // The container must read a caller-owned private file without changing its permissions.
       await chmod(test.configFile, 0o600);
+      const bin = join(test.directory, "bin");
+      await mkdir(bin);
+      await copyFile(join(__dirname, "fixtures/docker-no-host-access.sh"), join(bin, "docker"));
+      await chmod(join(bin, "docker"), 0o700);
+      const realDocker = execFileSync("sh", ["-c", "command -v docker"], {
+        encoding: "utf8",
+        timeout: 5_000,
+      }).trim();
 
       const validate = (timeout: number) =>
         promisify(execFile)(
@@ -1143,12 +1152,24 @@ describe("discovery command", { timeout: 20_000 }, () => {
             "--with",
             `file=${test.configFile}`,
           ],
-          { cwd: root, encoding: "utf8", timeout, maxBuffer: 16 * 1024 * 1024 },
+          {
+            cwd: root,
+            encoding: "utf8",
+            timeout,
+            maxBuffer: 16 * 1024 * 1024,
+            env: {
+              ...process.env,
+              PATH: `${bin}${delimiter}${process.env.PATH}`,
+              REAL_DOCKER: realDocker,
+            },
+          },
         );
       // The first validation may pull the image; the rejection check reuses it.
       const { stdout, stderr } = await validate(300_000);
 
       expect(`${stdout}${stderr}`).toContain("Config validated successfully against 1 file(s)");
+      expect(JSON.parse(await readFile(test.configFile, "utf8"))).toEqual(config);
+      expect((await stat(test.configFile)).mode & 0o777).toBe(0o600);
 
       await writeFile(test.configFile, JSON.stringify({ families: [] }));
       await expect(validate(60_000)).rejects.toMatchObject({ code: 1 });
