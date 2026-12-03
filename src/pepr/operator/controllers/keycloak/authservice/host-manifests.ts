@@ -2,11 +2,11 @@
  * Copyright 2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { Expose, Sso, UDSPackage } from "../../../crd";
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { UDSConfig } from "../../config/config";
-import { getFqdn } from "../../domain-utils";
+import { getEffectiveRedirectUris, getFqdn } from "../../domain-utils";
 import { getOwnerRef, PROMETHEUS_PRINCIPAL } from "../../utils";
 import { getWaypointName } from "../../istio/waypoint-utils";
 import {
@@ -40,21 +40,15 @@ export function hostAuthRouteName(pkg: UDSPackage, expose: Expose, browser: Sso)
     expose.service,
     expose.port,
     expose.targetPort ?? expose.port,
-    browser.redirectUris?.[0],
-    browser.authservice?.nativeAuthExceptions ?? [],
-    browser.authservice?.forwardToken ?? false,
+    getEffectiveRedirectUris(pkg, browser)?.[0],
+    browser.authservice?.host?.excludedRoutes ?? [],
+    browser.authservice?.host?.forwardToken ?? false,
   ];
   const hash = createHash("sha256").update(JSON.stringify(revision)).digest("hex").slice(0, 16);
   return `uds-host-auth-${pkg.metadata!.uid}-${hash}`;
 }
 
-export function hostManifests(
-  pkg: UDSPackage,
-  expose: Expose,
-  browser: Sso,
-  namespaceUid: string,
-  receipt: string = randomUUID(),
-) {
+export function hostManifests(pkg: UDSPackage, expose: Expose, browser: Sso, namespaceUid: string) {
   const namespace = pkg.metadata!.namespace!;
   const routeName = hostAuthRouteName(pkg, expose, browser);
   const metadata = createMetadata(pkg, routeName, namespaceUid);
@@ -81,11 +75,11 @@ export function hostManifests(
     name: `${workloadPrefix}-${suffix}`,
   });
   const workloadKey = `uds_native_${workloadPrefix}`;
-  const rules = browser.authservice?.nativeAuthExceptions ?? [];
+  const rules = browser.authservice?.host?.excludedRoutes ?? [];
   const authenticationSpecs = buildAuthenticationPolicies(
     issuer,
     browser.clientId,
-    browser.authservice?.forwardToken,
+    browser.authservice?.host?.forwardToken,
   );
   const authorizationSpecs = buildAuthorizationPolicies(
     issuer,
@@ -123,7 +117,7 @@ export function hostManifests(
       kind: "TrafficExtension",
       metadata: {
         ...workloadMetadata("channel"),
-        annotations: { "uds/guard-receipt": receipt, "uds/protected-host": host },
+        annotations: { "uds/protected-host": host },
       },
       spec: {
         ...workloadTarget,
@@ -134,9 +128,7 @@ export function hostManifests(
           host,
           issuer,
           browser.clientId,
-          routeName,
-          receipt,
-          browser.authservice?.forwardToken,
+          browser.authservice?.host?.forwardToken,
         ),
       },
     },
@@ -158,15 +150,7 @@ export function hostManifests(
     {
       kind: "EnvoyFilter",
       metadata: metadata("forward", gatewayNamespace),
-      spec: buildIngressFilter(
-        host,
-        routeName,
-        rules,
-        metadataKey,
-        receipt,
-        issuer,
-        browser.clientId,
-      ),
+      spec: buildIngressFilter(host, routeName, rules, metadataKey, issuer, browser.clientId),
     },
   ] as const;
 }

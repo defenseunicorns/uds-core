@@ -11,6 +11,7 @@ import { Protocol, Sso, UDSPackage } from "../../crd";
 import { updateStatus } from "../../reconcilers";
 import { syncClient } from "./client-sync";
 import * as clientCredentials from "./clients/client-credentials";
+import { UDSConfig } from "../config/config";
 
 // Shared spy used inside the hoisted vi.mock factory for pepr's fetch. vi.hoisted
 // ensures it is initialized before the (also hoisted) mock factory runs.
@@ -469,12 +470,46 @@ describe("syncClient secretConfig preservation", () => {
     vi.clearAllMocks();
   });
 
+  it.each([
+    [undefined, "https://app.uds.dev/authservice/callback"],
+    [["https://app.uds.dev/custom-callback"], "https://app.uds.dev/custom-callback"],
+  ])("registers the effective host callback for %s", async (configured, expected) => {
+    const previousDomain = UDSConfig.domain;
+    UDSConfig.domain = "uds.dev";
+    try {
+      const pkg: UDSPackage = {
+        metadata: { name: "pkg", namespace: "ns" },
+        spec: { network: { expose: [{ host: "app" }] } },
+      };
+      const sso: Sso = {
+        clientId: "browser",
+        name: "Browser",
+        authservice: { host: { exposeHost: "app" } },
+        ...(configured === undefined ? {} : { redirectUris: configured }),
+      };
+      vi.mocked(clientCredentials.credentialsCreateOrUpdate).mockImplementationOnce(
+        async request => ({ ...mockClient, ...request, id: "client-uid" }),
+      );
+      const synced = await syncClient(sso, pkg);
+      expect(clientCredentials.credentialsCreateOrUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ redirectUris: [expected] }),
+      );
+      expect(synced.redirectUris).toEqual([expected]);
+    } finally {
+      UDSConfig.domain = previousDomain;
+    }
+  });
+
   it("records a synchronized client for cleanup even when its Secret write fails", async () => {
     const pkg: UDSPackage = {
       metadata: { name: "pkg", namespace: "ns" },
       status: { ssoClients: ["existing"] },
     };
-    const sso = { clientId: "browser", name: "Browser", authservice: { exposeHost: "app" } };
+    const sso = {
+      clientId: "browser",
+      name: "Browser",
+      authservice: { host: { exposeHost: "app" } },
+    };
     vi.mocked(clientCredentials.credentialsCreateOrUpdate).mockResolvedValueOnce({
       ...mockClient,
       clientId: "browser",

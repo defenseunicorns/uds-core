@@ -15,7 +15,11 @@ const expose = {
   port: 80,
   selector: { app: "web" },
 };
-const browser = { name: "browser", clientId: "browser", authservice: { exposeHost: "app" } };
+const browser = {
+  name: "browser",
+  clientId: "browser",
+  authservice: { host: { exposeHost: "app" } },
+};
 const makePackage = (mode: Mode) => ({
   metadata: { name: "app", namespace: "app", uid: "uid", generation: 1 },
   spec: { network: { expose: [expose], serviceMesh: { mode } }, sso: [browser] },
@@ -143,8 +147,7 @@ it.each([Mode.Ambient, Mode.Sidecar])(
   "keeps auth resources stable through description changes in %s",
   mode => {
     const pkg = makePackage(mode);
-    const render = (target: typeof expose) =>
-      hostManifests(pkg, target, browser, "namespace-uid", "same-receipt");
+    const render = (target: typeof expose) => hostManifests(pkg, target, browser, "namespace-uid");
     const before = render(expose);
     pkg.metadata.generation++;
     const renamed = { ...expose, description: "renamed" };
@@ -220,7 +223,10 @@ it("keeps ingress Authservice decisions consistent across retained Package gener
   const pkg = makePackage(Mode.Sidecar);
   const previous = hostManifests(pkg, expose, browser, "namespace")[2];
   pkg.metadata.generation++;
-  const updated = { ...browser, authservice: { ...browser.authservice, forwardToken: true } };
+  const updated = {
+    ...browser,
+    authservice: { host: { ...browser.authservice.host, forwardToken: true } },
+  };
   const current = hostManifests(pkg, expose, updated, "namespace")[2];
   expect(current.metadata.name).not.toBe(previous.metadata.name);
   const key = current.spec.rules![0].when![0].key;

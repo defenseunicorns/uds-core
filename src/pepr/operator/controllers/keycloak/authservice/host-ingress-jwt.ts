@@ -4,6 +4,7 @@
  */
 import { IstioEnvoyFilter } from "../../../crd";
 import { ApplyTo, Context, Operation } from "../../../crd/generated/istio/envoyfilter-v1alpha3";
+import { stripHostSessionCookie } from "./host-session-cookie";
 import { browserHeader } from "./host-authentication-policies";
 
 /** Validate Authservice's output, not the untrusted headers that arrive before ext_authz. */
@@ -62,7 +63,7 @@ export function ingressJwtPatches(
                   prefix: "/",
                   headers: [{ name: ":authority", string_match: { exact: host } }],
                 },
-                // Native requests and private probes have no platform token. The following guard requires
+                // Native requests have no platform token. The following guard requires
                 // verified claims on the browser channel, including an authorized-party check.
                 requires: {
                   requires_any: {
@@ -96,7 +97,9 @@ export function ingressJwtPatches(
       return
     end
   end
-  info:dynamicMetadata():set("uds.host_auth", route .. "-jwt", true)
+  local headers = handle:headers()
+  -- Authservice has finished reading its cookie. Never forward it to the app.
+${stripHostSessionCookie(clientId)}  info:dynamicMetadata():set("uds.host_auth", route .. "-jwt", true)
 end`,
           },
         },

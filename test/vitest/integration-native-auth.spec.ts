@@ -12,6 +12,7 @@ import {
 } from "./helpers/host-authentication";
 import { checkInternalAccess } from "./helpers/host-internal-access";
 import { checkIngressJwt } from "./helpers/host-ingress-jwt";
+import { stripHostSessionCookie } from "../../src/pepr/operator/controllers/keycloak/authservice/host-session-cookie";
 
 for (const mode of ["ambient", "sidecar"]) {
   describe.sequential(`native application authentication (${mode})`, () => {
@@ -30,15 +31,65 @@ for (const mode of ["ambient", "sidecar"]) {
       ]).then(value => JSON.parse(value).items);
     const authority = new URL(origin).hostname;
     // Retry fail-closed responses while the data plane converges after reconciliation.
-    const waitForStatus = (path: string, expected: number[], headers?: Record<string, string>) =>
+    const waitForStatus = (
+      path: string,
+      expected: number[],
+      headers?: Record<string, string>,
+      previous: number[] = [],
+    ) =>
       vi.waitUntil(async () => {
         const { status } = await wireHostRequest(origin, authority, { path, headers, http2: true });
         if (expected.includes(status)) return true;
-        expect([302, 303, 403, 503], path).toContain(status);
+        expect([...previous, 302, 303, 403, 503], path).toContain(status);
         return false;
       }, 30000);
     beforeAll(() => fixture.deploy(), 480000);
     afterAll(() => fixture.cleanup(), 245000);
+
+    test("reconciles an update with zero application pods", async () => {
+      const originalDescription = spec.network.expose[0].description;
+      try {
+        await kubectl(["scale", "deployment/httpbin", "-n", fixture.ns, "--replicas=0"]);
+        await kubectl([
+          "wait",
+          "pod",
+          "-n",
+          fixture.ns,
+          "-l",
+          "app=httpbin",
+          "--for=delete",
+          "--timeout=120s",
+        ]);
+        spec.network.expose[0].description = "reconcile without application endpoints";
+        await fixture.update();
+        const pkg = await fixture.readPackage();
+        expect(pkg.status.phase).toBe("Ready");
+        expect(pkg.status.observedGeneration).toBe(pkg.metadata.generation);
+        const pods = JSON.parse(
+          await kubectl(["get", "pods", "-n", fixture.ns, "-l", "app=httpbin", "-o", "json"]),
+        );
+        expect(pods.items).toHaveLength(0);
+      } finally {
+        spec.network.expose[0].description = originalDescription;
+        await kubectl(["scale", "deployment/httpbin", "-n", fixture.ns, "--replicas=1"]);
+        await kubectl([
+          "rollout",
+          "status",
+          "deployment/httpbin",
+          "-n",
+          fixture.ns,
+          "--timeout=180s",
+        ]);
+        await fixture.update();
+      }
+      await waitForStatus("/basic-auth/native/password", [200], { Authorization: basic });
+      await waitForStatus("/", [302, 303]);
+    }, 300000);
+
+    test.todo(
+      "never forwards the platform token to a replacement backend before its workload guard activates",
+    );
+    test.todo("keeps old protection effective while a withdrawn route is leaving gateway proxies");
 
     test("independently validates Authservice output at ingress", async () => {
       await checkIngressJwt(fixture.ns, origin, fixture.browser);
@@ -94,6 +145,75 @@ for (const mode of ["ambient", "sidecar"]) {
       const onlyPlatform = await get("/headers", { Cookie: pending });
       expect(new Headers((await onlyPlatform.json()).headers).has("cookie")).toBe(false);
     });
+    test("strips the platform cookie at ingress independently of workload stripping", async () => {
+      const pending = (await get("/")).headers.get("set-cookie")!.split(";")[0];
+      const listed = JSON.parse(
+        await kubectl([
+          "get",
+          "trafficextension",
+          "-n",
+          fixture.ns,
+          "-l",
+          "uds/for=host-auth",
+          "-o",
+          "json",
+        ]),
+      );
+      const guard = listed.items.find(
+        (item: { spec: { lua?: { inlineCode?: string } } }) => item.spec.lua?.inlineCode,
+      );
+      const original = guard.spec.lua.inlineCode;
+      const cookieFilter = stripHostSessionCookie(fixture.browser);
+      expect(original).toContain(cookieFilter);
+      const marker = randomUUID();
+      const modified = original
+        .replace(cookieFilter, "")
+        .replace(
+          "local headers = handle:headers()",
+          `local headers = handle:headers()\n  headers:replace("x-uds-test-cookie-boundary", "${marker}")`,
+        );
+      const patch = (code: string) =>
+        kubectl([
+          "patch",
+          "trafficextension",
+          guard.metadata.name,
+          "-n",
+          fixture.ns,
+          "--type=json",
+          "-p",
+          JSON.stringify([{ op: "replace", path: "/spec/lua/inlineCode", value: code }]),
+        ]);
+      try {
+        await patch(modified);
+        await vi.waitFor(
+          async () => {
+            const response = await get("/headers", {
+              Cookie: pending + "; app-session=keep",
+              Authorization: basic,
+            });
+            expect(response.status).toBe(200);
+            const headers = new Headers((await response.json()).headers);
+            // A unique echo proves this request used the filter with workload stripping disabled.
+            expect(headers.get("x-uds-test-cookie-boundary")).toBe(marker);
+            expect(headers.get("cookie")).toBe("app-session=keep");
+            expect(headers.get("authorization")).toBe(basic);
+          },
+          { timeout: 30000 },
+        );
+      } finally {
+        await patch(original);
+        await vi.waitFor(
+          async () => {
+            const response = await get("/headers");
+            expect(response.status).toBe(200);
+            expect(
+              new Headers((await response.json()).headers).has("x-uds-test-cookie-boundary"),
+            ).toBe(false);
+          },
+          { timeout: 30000 },
+        );
+      }
+    });
     test.each([false, true])(
       "preserves explicit default authority on the wire (HTTP/2=%s)",
       async http2 => {
@@ -137,9 +257,9 @@ for (const mode of ["ambient", "sidecar"]) {
         expect(matchingSni.status).toBe(200);
       },
     );
-    test("keeps Core probe paths private when a broad native exception matches", async () => {
-      const original = spec.sso[0].authservice.nativeAuthExceptions;
-      spec.sso[0].authservice.nativeAuthExceptions = [
+    test("rejects reserved Core paths when a broad native exclusion matches", async () => {
+      const original = spec.sso[0].authservice.host.excludedRoutes;
+      spec.sso[0].authservice.host.excludedRoutes = [
         ...original,
         { name: "well-known", methods: ["GET", "POST"], path: { prefix: "/.well-known/" } },
       ];
@@ -156,7 +276,7 @@ for (const mode of ["ambient", "sidecar"]) {
           await waitForStatus(path, [403], { "x-uds-probe-key": "spoofed" });
         }
       } finally {
-        spec.sso[0].authservice.nativeAuthExceptions = original;
+        spec.sso[0].authservice.host.excludedRoutes = original;
         await fixture.update();
       }
     }, 300000);
@@ -182,8 +302,12 @@ for (const mode of ["ambient", "sidecar"]) {
         headers: { Authorization: basic },
       });
       expect([302, 303]).toContain(response.status);
-      expect((await get("/basic-auth/native/%70assword", { Authorization: basic })).status).toBe(
-        200,
+      await vi.waitFor(
+        async () =>
+          expect(
+            (await get("/basic-auth/native/%70assword", { Authorization: basic })).status,
+          ).toBe(200),
+        { timeout: 30000 },
       );
       for (const path of [
         "/basic-auth/%252e%252e/anything",
@@ -206,7 +330,9 @@ for (const mode of ["ambient", "sidecar"]) {
           "/basic-auth\\native/password",
           "/basic-auth/native%2Fpassword",
         ])
-          expect((await request(path)).status, path).toBe(200);
+          await vi.waitFor(async () => expect((await request(path)).status, path).toBe(200), {
+            timeout: 30000,
+          });
         for (const path of ["/basic-auth%2Fnative/password", "/basic-auth/../anything"]) {
           const response = await request(path);
           expect([302, 303], path).toContain(response.status);
@@ -504,7 +630,7 @@ for (const mode of ["ambient", "sidecar"]) {
     });
     test("rejects unsafe exception changes at admission", async () => {
       const changed = structuredClone(spec);
-      changed.sso[0].authservice.nativeAuthExceptions = [
+      changed.sso[0].authservice.host.excludedRoutes = [
         { name: "bad", methods: ["GET"], path: { prefix: "/" } },
       ];
       await expect(
@@ -520,33 +646,33 @@ for (const mode of ["ambient", "sidecar"]) {
         ]),
       ).rejects.toThrow();
       const current = await fixture.readPackage();
-      expect(current.spec.sso[0].authservice.nativeAuthExceptions).toEqual(
-        spec.sso[0].authservice.nativeAuthExceptions,
+      expect(current.spec.sso[0].authservice.host.excludedRoutes).toEqual(
+        spec.sso[0].authservice.host.excludedRoutes,
       );
     });
-    test("requires private proof for the reserved workload readiness route", async () => {
+    test("rejects the retired workload readiness route", async () => {
       const [route] = await routes();
       expect((await get("/.well-known/uds-host-auth/" + route.spec.http[0].name)).status).toBe(403);
     });
-    test("keeps old protection while changing and revoking exceptions", async () => {
-      const original = structuredClone(spec.sso[0].authservice.nativeAuthExceptions);
+    test("converges exception updates and revocations", async () => {
+      const original = structuredClone(spec.sso[0].authservice.host.excludedRoutes);
       const [route] = await routes();
       spec.network.expose[0].description = "renamed";
       await fixture.update();
       expect((await routes())[0].metadata.generation).toBe(route.metadata.generation);
-      spec.sso[0].authservice.nativeAuthExceptions = original.filter(r => r.name !== "basic");
+      spec.sso[0].authservice.host.excludedRoutes = original.filter(r => r.name !== "basic");
       await fixture.update();
       const path = "/basic-auth/native/password";
       const headers = { Authorization: basic };
-      await waitForStatus(path, [302, 303], headers);
+      await waitForStatus(path, [302, 303], headers, [200]);
       await waitForStatus("/headers", [200], headers);
-      spec.sso[0].authservice.nativeAuthExceptions = original;
+      spec.sso[0].authservice.host.excludedRoutes = original;
       await fixture.update();
       await waitForStatus(path, [200], headers);
     }, 300000);
     test("converges a Service and port change while revoking an exception", async () => {
       const originalExpose = structuredClone(spec.network.expose[0]);
-      const originalRules = structuredClone(spec.sso[0].authservice.nativeAuthExceptions);
+      const originalRules = structuredClone(spec.sso[0].authservice.host.excludedRoutes);
       const service = JSON.parse(
         await kubectl(["get", "service", originalExpose.service, "-n", fixture.ns, "-o", "json"]),
       );
@@ -567,13 +693,16 @@ for (const mode of ["ambient", "sidecar"]) {
           port: 9000,
           description: "replacement route",
         };
-        spec.sso[0].authservice.nativeAuthExceptions = originalRules.filter(
+        spec.sso[0].authservice.host.excludedRoutes = originalRules.filter(
           rule => rule.name !== "basic",
         );
         await fixture.update();
-        expect((await get("/headers", { Authorization: basic })).status).toBe(200);
-        expect([302, 303]).toContain(
-          (await get("/basic-auth/native/password", { Authorization: basic })).status,
+        await waitForStatus("/headers", [200], { Authorization: basic });
+        await waitForStatus(
+          "/basic-auth/native/password",
+          [302, 303],
+          { Authorization: basic },
+          [200],
         );
         const current = await routes();
         expect(current).toHaveLength(1);
@@ -581,8 +710,9 @@ for (const mode of ["ambient", "sidecar"]) {
         expect(current[0].spec.http[0].route[0].destination.port.number).toBe(9000);
       } finally {
         spec.network.expose[0] = originalExpose;
-        spec.sso[0].authservice.nativeAuthExceptions = originalRules;
+        spec.sso[0].authservice.host.excludedRoutes = originalRules;
         await fixture.update();
+        await waitForStatus("/basic-auth/native/password", [200], { Authorization: basic });
         await kubectl(["delete", "service", "replacement", "-n", fixture.ns, "--ignore-not-found"]);
       }
     }, 480000);
@@ -611,14 +741,18 @@ for (const mode of ["ambient", "sidecar"]) {
       );
     }, 300000);
     test.skipIf(process.env.NATIVE_AUTH_KEEP_FIXTURES === "true")(
-      "withdraws the host before retiring guards and unlocking Service deletion",
+      "withdraws the host and cleans up guards before unlocking Service deletion",
       async () => {
         spec.network.expose = spec.network.expose.filter(expose => expose.host !== fixture.ns);
         spec.sso = [];
         await fixture.update();
-        expect(
-          (await get("/basic-auth/native/password", { Authorization: basic })).status,
-        ).not.toBe(200);
+        await vi.waitFor(
+          async () =>
+            expect(
+              (await get("/basic-auth/native/password", { Authorization: basic })).status,
+            ).toBe(404),
+          { timeout: 30000 },
+        );
         const policies = JSON.parse(
           await kubectl([
             "get",

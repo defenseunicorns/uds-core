@@ -67,7 +67,7 @@ it("keeps direct scrapes and selects every compatible host waypoint for a broade
       sso: ["blue", "green", "other"].map(name => ({
         name,
         clientId: name,
-        authservice: { exposeHost: name },
+        authservice: { host: { exposeHost: name } },
       })),
       network: {
         expose: ["blue", "green", "other"].map(host => ({

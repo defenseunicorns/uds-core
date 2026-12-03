@@ -363,63 +363,69 @@ const sso = {
       authservice: {
         type: "object",
         description: "Protect a tenant HTTP exposure with Authservice.",
-        required: ["exposeHost"],
+        required: ["host"],
         properties: {
-          exposeHost: {
-            type: "string",
-            minLength: 1,
-            description: "Host from spec.network.expose in this Package.",
-          },
-          forwardToken: {
-            type: "boolean",
-            description:
-              "Forward the validated Authservice token to the application. Disabled by default. The application must protect the token from logging and disclosure.",
-          },
-          nativeAuthExceptions: {
-            type: "array",
-            description:
-              "Explicit routes delegated to application authentication. Matching requests are publicly reachable before application authentication; an exception does not authenticate the caller.",
-            items: {
-              type: "object",
-              required: ["name", "methods", "path"],
-              "x-kubernetes-preserve-unknown-fields": true,
-              properties: {
-                name: {
-                  type: "string",
-                  minLength: 1,
-                  maxLength: 63,
-                  pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
-                },
-                methods: {
-                  type: "array",
-                  minItems: 1,
-                  maxItems: 7,
-                  "x-kubernetes-list-type": "set",
-                  items: {
-                    type: "string",
-                    enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-                  },
-                },
-                path: {
+          host: {
+            type: "object",
+            required: ["exposeHost"],
+            properties: {
+              exposeHost: {
+                type: "string",
+                minLength: 1,
+                description: "Host from spec.network.expose in this Package.",
+              },
+              forwardToken: {
+                type: "boolean",
+                description:
+                  "Forward the validated Authservice token to the application. Disabled by default. The application must protect the token from logging and disclosure.",
+              },
+              excludedRoutes: {
+                type: "array",
+                description:
+                  "Explicit routes delegated to application authentication. Matching requests are publicly reachable before application authentication; an exclusion does not authenticate the caller.",
+                items: {
                   type: "object",
+                  required: ["name", "methods", "path"],
                   "x-kubernetes-preserve-unknown-fields": true,
-                  oneOf: [
-                    { required: ["exact"] },
-                    { required: ["prefix"] },
-                    { required: ["suffix"] },
-                    { required: ["contains"] },
-                  ],
-                  description:
-                    "Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not participate in matching. Prefix and contains values end with /. Contains matches a literal protocol fragment across variable path segments.",
-                  properties: Object.fromEntries(
-                    ["exact", "prefix", "suffix", "contains"].map(key => [
-                      key,
-                      {
+                  properties: {
+                    name: {
+                      type: "string",
+                      minLength: 1,
+                      maxLength: 63,
+                      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                    },
+                    methods: {
+                      type: "array",
+                      minItems: 1,
+                      maxItems: 7,
+                      "x-kubernetes-list-type": "set",
+                      items: {
                         type: "string",
-                        minLength: 2,
+                        enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
                       },
-                    ]),
-                  ),
+                    },
+                    path: {
+                      type: "object",
+                      "x-kubernetes-preserve-unknown-fields": true,
+                      oneOf: [
+                        { required: ["exact"] },
+                        { required: ["prefix"] },
+                        { required: ["suffix"] },
+                        { required: ["contains"] },
+                      ],
+                      description:
+                        "Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not participate in matching. Prefix and contains values end with /. Contains matches a literal protocol fragment across variable path segments.",
+                      properties: Object.fromEntries(
+                        ["exact", "prefix", "suffix", "contains"].map(key => [
+                          key,
+                          {
+                            type: "string",
+                            minLength: 2,
+                          },
+                        ]),
+                      ),
+                    },
+                  },
                 },
               },
             },
@@ -428,7 +434,7 @@ const sso = {
       },
       enableAuthserviceSelector: {
         description:
-          "Pod labels for selector-based Authservice protection. Omit when using authservice.exposeHost.",
+          "Pod labels for selector-based Authservice protection. Omit when using authservice.host.exposeHost.",
         type: "object",
         additionalProperties: {
           type: "string",
@@ -575,7 +581,7 @@ const sso = {
       },
       redirectUris: {
         description:
-          "Valid URI pattern a browser can redirect to after a successful login. Simple wildcards are allowed. For example, a wildcard may follow the path prefix 'https://unicorns.uds.dev/'",
+          "Valid URI pattern a browser can redirect to after a successful login. For host Authservice clients, Core registers https://<exposed-host>/authservice/callback when this field is omitted. The first explicit URI overrides that default. Simple wildcards are allowed for other clients. For example, a wildcard may follow the path prefix 'https://unicorns.uds.dev/'",
         type: "array",
         items: {
           type: "string",

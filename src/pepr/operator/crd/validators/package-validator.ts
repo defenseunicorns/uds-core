@@ -19,6 +19,7 @@ import { ExposeProtocol, Kind, Mode } from "../../crd/generated/package-v1alpha1
 import { migrate } from "../migrate";
 
 import { validateHostAuthentication } from "./host-authentication";
+import { getEffectiveRedirectUris } from "../../controllers/domain-utils";
 import { protectedServiceError } from "./host-service";
 
 const invalidNamespaces = ["kube-system", "kube-public", "_unknown_", "pepr-system"];
@@ -426,8 +427,8 @@ export async function validator(req: PeprValidateRequest<UDSPackage>) {
         `The client ID "${client.clientId}" uses an invalid secret name ${client.secretConfig.name}`,
       );
     }
-    // If standardFlowEnabled is undefined (defaults to `true`) or explicitly true and there are no redirectUris set, deny the req
-    if (client.standardFlowEnabled !== false && !client.redirectUris?.length) {
+    // Host Authservice clients can use the generated callback for standard flow.
+    if (client.standardFlowEnabled !== false && !getEffectiveRedirectUris(pkg, client)?.length) {
       return req.Deny(
         `The client ID "${client.clientId}" must specify redirectUris if standardFlowEnabled is turned on (it is enabled by default)`,
       );

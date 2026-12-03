@@ -78,7 +78,11 @@ test.each([true, false])(
           ],
           expose: apps.map(app => ({ host: app, selector: { app, version: "v1" }, port: 80 })),
         },
-        sso: apps.map(app => ({ name: app, clientId: app, authservice: { exposeHost: app } })),
+        sso: apps.map(app => ({
+          name: app,
+          clientId: app,
+          authservice: { host: { exposeHost: app } },
+        })),
       },
     };
     const policies = await generateAuthorizationPolicies(pkg, "test-ns", mode);
@@ -125,7 +129,7 @@ test("scopes the Sidecar host-auth monitor grant to the configured path", async 
         serviceMesh: { mode: Mode.Sidecar },
         expose: [{ host: "web", port: 80, selector: { ...selector, version: "v1" } }],
       },
-      sso: [{ name: "web", clientId: "web", authservice: { exposeHost: "web" } }],
+      sso: [{ name: "web", clientId: "web", authservice: { host: { exposeHost: "web" } } }],
       monitor: [{ selector, targetPort: 8083, path: "/scrape", portName: "metrics" }],
     },
   };

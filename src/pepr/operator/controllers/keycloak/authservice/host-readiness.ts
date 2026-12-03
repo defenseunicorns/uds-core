@@ -2,259 +2,32 @@
  * Copyright 2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
-import { isDeepStrictEqual } from "node:util";
-import { randomBytes } from "node:crypto";
-import { rootCertificates } from "node:tls";
-import { buildCABundleContent } from "../../ca-bundles/ca-bundle";
-import { get } from "node:https";
-import { K8s, kind } from "pepr";
-import { Expose, IstioGateway, IstioVirtualService, Sso, UDSPackage } from "../../../crd";
-import { Mode } from "../../../crd/generated/package-v1alpha1";
-import { TrafficExtension } from "../../../crd/generated/istio/trafficextension-v1alpha1";
-import { getFqdn } from "../../domain-utils";
-import { getWaypointName } from "../../istio/waypoint-utils";
-import { gatewayNamespace, hostWorkloadPolicyPrefix } from "./host-manifests";
-import { probePath } from "./host-workload-filter";
+import { K8s } from "pepr";
+import { IstioVirtualService } from "../../../crd";
 
-const ready = (pod: kind.Pod) =>
-  !pod.metadata?.deletionTimestamp &&
-  pod.status?.podIP &&
-  pod.status.conditions?.some(c => c.type === "Ready" && c.status === "True");
-
-async function selectedPods(namespace: string, selector: Record<string, string>) {
-  let query = K8s(kind.Pod).InNamespace(namespace);
-  for (const [key, value] of Object.entries(selector)) query = query.WithLabel(key, value);
-  return (await query.Get()).items.filter(ready);
-}
-
-export function gatewayProbePort(service: kind.Service, pod: kind.Pod): number {
-  const https = service.spec?.ports?.find(
-    port => port.port === 443 && (port.protocol ?? "TCP") === "TCP",
-  );
-  const target = https?.targetPort ?? https?.port;
-  const port =
-    typeof target === "string"
-      ? [...(pod.spec?.containers ?? []), ...(pod.spec?.initContainers ?? [])]
-          .flatMap(container => container.ports ?? [])
-          .find(port => port.name === target && (port.protocol ?? "TCP") === "TCP")?.containerPort
-      : target;
-  if (!port || !Number.isInteger(port) || port < 1 || port > 65535)
-    throw new Error("Cannot resolve the tenant gateway HTTPS target port");
-  return port;
-}
-
-async function probeGateway(
-  gateway: kind.Pod,
-  service: kind.Service,
-  host: string,
-  path: string,
-  ca: string,
-  key?: string,
-) {
-  return new Promise<Record<string, string | string[] | undefined>>((resolve, reject) => {
-    get(
-      {
-        hostname: gateway.status!.podIP!,
-        port: gatewayProbePort(service, gateway),
-        servername: host,
-        path,
-        agent: false,
-        signal: AbortSignal.timeout(2000),
-        ca,
-        headers: { Host: host, ...(key && { "x-uds-probe-key": key }) },
-      },
-      response => {
-        if (response.statusCode === 204) resolve(response.headers);
-        else reject(new Error(`Host enforcement probe returned ${response.statusCode}`));
-        response.destroy();
-      },
-    ).on("error", reject);
-  });
-}
-
-async function observedRoute(
-  gateway: kind.Pod,
-  service: kind.Service,
-  host: string,
-  ca: string,
-  receipt: string,
-) {
-  const nonce = randomBytes(16).toString("hex");
-  const state = await probeGateway(
-    gateway,
-    service,
-    host,
-    `/.well-known/uds-host-route/${nonce}`,
-    ca,
-    receipt,
-  );
-  if (state["x-uds-route-probe"] !== nonce) throw new Error("Missing current route probe response");
-  return state["x-uds-active-route"];
-}
-
-async function gatewayCA() {
-  const gateways = (await K8s(IstioGateway).InNamespace(gatewayNamespace).Get()).items;
-  const credentials = new Set(
-    gateways.flatMap(
-      g =>
-        g.spec?.servers
-          ?.filter(s => s.port.number === 443)
-          .map(s => s.tls?.credentialName)
-          .filter((s): s is string => !!s) ?? [],
-    ),
-  );
-  if (!credentials.size) throw new Error("No tenant HTTPS gateway certificate configured");
-  const secrets = await Promise.all(
-    [...credentials].map(name => K8s(kind.Secret).InNamespace(gatewayNamespace).Get(name)),
-  );
-  return [
-    ...rootCertificates,
-    buildCABundleContent(),
-    ...secrets.map(s => Buffer.from(s.data?.["tls.crt"] ?? "", "base64").toString()),
-  ].join("\n");
-}
-
-/** Never publish application traffic until every ready gateway and workload proxy has acknowledged it in band. */
-export async function publishHostRoute(
-  pkg: UDSPackage,
-  expose: Expose,
-  browser: Sso,
-  route: IstioVirtualService,
-): Promise<void> {
-  const namespace = pkg.metadata!.namespace!;
-  const routeName = route.spec!.http![0].name!;
-  const guard = await K8s(TrafficExtension)
-    .InNamespace(namespace)
-    .Get(`${hostWorkloadPolicyPrefix(pkg, expose, browser)}-channel`);
-  const receipt = guard.metadata?.annotations?.["uds/guard-receipt"];
-  if (!receipt || guard.metadata?.labels?.["uds/generation"] !== String(pkg.metadata!.generation))
-    throw new Error("Missing workload guard receipt for current generation");
-  const ca = await gatewayCA();
-  const service = await K8s(kind.Service)
-    .InNamespace(gatewayNamespace)
-    .Get("tenant-ingressgateway");
-  const gateways = await selectedPods(gatewayNamespace, { app: "tenant-ingressgateway" });
-  const selector =
-    pkg.spec?.network?.serviceMesh?.mode === Mode.Sidecar
-      ? expose.selector!
-      : { "gateway.networking.k8s.io/gateway-name": getWaypointName(browser.clientId) };
-  const workloads = await selectedPods(namespace, selector);
-  if (!gateways.length || !workloads.length)
-    throw new Error("Waiting for ready host enforcement proxies");
-  const host = getFqdn(expose);
-  const existingRoute = await K8s(IstioVirtualService)
-    .InNamespace(namespace)
-    .Get(route.metadata!.name!)
-    .catch(error => {
-      if (error.status !== 404) throw error;
-      return undefined;
-    });
-  const pending = new Set(workloads.map(pod => pod.metadata!.name!));
-  const waitForGuard = async (expectedRoute: string, timeout: number) => {
-    const deadline = Date.now() + timeout;
-    while (Date.now() < deadline) {
-      try {
-        for (const gateway of gateways) {
-          if ((await observedRoute(gateway, service, host, ca, receipt)) !== expectedRoute)
-            throw new Error("Route has not converged");
-          const proof = await probeGateway(
-            gateway,
-            service,
-            host,
-            probePath(routeName),
-            ca,
-            receipt,
-          );
-          if (
-            proof["x-uds-guard-receipt"] !== receipt ||
-            proof["x-uds-host-generation"] !== routeName
-          )
-            throw new Error("Guard has not converged");
-          pending.delete(String(proof["x-uds-proxy-id"]));
-        }
-        if (!pending.size) return true;
-      } catch {
-        /* Wait for the selected route and guard to converge. */
-      }
-      await new Promise(resolve => setTimeout(resolve, 200));
-    }
-    return false;
-  };
-  if (isDeepStrictEqual(existingRoute?.spec, route.spec) && (await waitForGuard(routeName, 3000))) {
-    await K8s(IstioVirtualService).Apply(route, { force: true });
-    return;
-  }
-  const blocked = routeName + "-blocked";
-  const quarantine = structuredClone(route);
-  const original = quarantine.spec!.http![0];
-  quarantine.spec!.http = [
-    { ...original, match: [{ uri: { exact: probePath(routeName) } }] },
-    {
-      ...original,
-      name: blocked,
-      fault: { abort: { httpStatus: 503, percentage: { value: 100 } } },
-    },
-  ];
-  await K8s(IstioVirtualService).Apply(quarantine, { force: true });
-  if (!(await waitForGuard(blocked, 30_000)))
-    throw new Error("Waiting for active host guards; application route remains quarantined");
+/** Package readiness reflects reconciliation, independently of proxy propagation. */
+export async function publishHostRoute(route: IstioVirtualService): Promise<void> {
   await K8s(IstioVirtualService).Apply(route, { force: true });
-  // Every workload was proved before publication. Recheck the activated route through each gateway.
-  if (!(await waitForGuard(routeName, 6000 * gateways.length)))
-    throw new Error("Waiting for protected route activation");
 }
 
-/** Keep workload guards until gateways stop serving every withdrawn protected route. */
+/** Confirm API withdrawal. Proxy propagation is independent of reconciliation. */
 export async function waitForHostRouteRetirement(
   routes: IstioVirtualService[],
   packageUid: string,
 ): Promise<void> {
-  if (!routes.length) return;
-  const gateways = await selectedPods(gatewayNamespace, { app: "tenant-ingressgateway" });
-  if (!gateways.length) return;
-  const ca = await gatewayCA();
-  const service = await K8s(kind.Service)
-    .InNamespace(gatewayNamespace)
-    .Get("tenant-ingressgateway");
-  for (const host of new Set(routes.flatMap(route => route.spec?.hosts ?? []))) {
-    const namespaces = new Set(
-      routes
-        .filter(route => route.spec?.hosts?.includes(host))
-        .map(route => route.metadata?.namespace)
-        .filter((ns): ns is string => !!ns),
-    );
-    const receipts: string[] = [];
-    for (const namespace of namespaces) {
-      const guards = await K8s(TrafficExtension)
-        .InNamespace(namespace)
-        .WithLabel("uds/for", "host-auth")
-        .Get();
-      for (const guard of guards.items) {
-        if (
-          guard.metadata?.name?.startsWith(`host-auth-${packageUid}-`) &&
-          guard.metadata.annotations?.["uds/protected-host"] === host &&
-          guard.metadata.annotations?.["uds/guard-receipt"]
+  for (const namespace of new Set(routes.map(r => r.metadata?.namespace).filter(Boolean))) {
+    const current = (await K8s(IstioVirtualService).InNamespace(namespace!).Get()).items;
+    for (const route of routes.filter(r => r.metadata?.namespace === namespace)) {
+      const hosts = route.spec?.hosts ?? [];
+      if (
+        current.some(
+          r =>
+            r.spec?.hosts?.some(host => hosts.includes(host)) &&
+            r.spec.http?.some(http => http.name?.startsWith(`uds-host-auth-${packageUid}-`)),
         )
-          receipts.push(guard.metadata.annotations["uds/guard-receipt"]);
+      ) {
+        throw new Error("Waiting for protected routes to be withdrawn from the API");
       }
-    }
-    if (!receipts.length) throw new Error(`Missing retirement probe receipt for ${host}`);
-    for (const gateway of gateways) {
-      let retired = false;
-      for (let attempt = 0; attempt < 30; attempt++) {
-        for (const receipt of receipts) {
-          try {
-            const route = await observedRoute(gateway, service, host, ca, receipt);
-            retired = !String(route ?? "").startsWith(`uds-host-auth-${packageUid}-`);
-            if (retired) break;
-          } catch {
-            /* Try another retained generation without dropping its guards. */
-          }
-        }
-        if (retired) break;
-        await new Promise(resolve => setTimeout(resolve, 200));
-      }
-      if (!retired) throw new Error(`Waiting for protected route retirement on ${host}`);
     }
   }
 }

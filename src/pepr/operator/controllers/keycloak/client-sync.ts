@@ -10,6 +10,7 @@ import { Sso, UDSPackage } from "../../crd";
 import { updateStatus } from "../../reconcilers";
 import { getOwnerRef, purgeOrphans, sanitizeResourceName } from "../utils";
 import { credentialsCreateOrUpdate, credentialsDelete } from "./clients/client-credentials";
+import { getEffectiveRedirectUris } from "../domain-utils";
 import { throwErrorIfNeeded } from "./clients/common";
 import { Client, clientKeys } from "./types";
 
@@ -159,7 +160,10 @@ export async function syncClient({ secretConfig, ...clientReq }: Sso, pkg: UDSPa
 
   // Not including the CR data in the ref because Keycloak client IDs must be unique already
   const name = `sso-client-${clientReq.clientId}`;
-  const client = convertSsoToClient(clientReq);
+  const redirectUris = getEffectiveRedirectUris(pkg, clientReq);
+  const client = convertSsoToClient(
+    redirectUris === undefined ? clientReq : { ...clientReq, redirectUris },
+  );
   const keycloakClient: Partial<Client> = { ...client };
   if (clientReq.fullScopeAllowed === undefined) {
     delete keycloakClient.fullScopeAllowed;

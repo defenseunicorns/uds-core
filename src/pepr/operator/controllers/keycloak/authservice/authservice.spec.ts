@@ -234,7 +234,7 @@ describe("purgeAuthserviceClients", () => {
   });
   it("retires legacy policies and stale Service labels after applying host protection for a retained client", async () => {
     const pkg = createMockPackage("test-pkg", {}, [
-      { name: "browser", clientId: "browser", authservice: { exposeHost: "app" } },
+      { name: "browser", clientId: "browser", authservice: { host: { exposeHost: "app" } } },
     ]);
     const client = { clientId: "browser", selector: { app: "web" } };
     pkg.metadata!.generation = 2;

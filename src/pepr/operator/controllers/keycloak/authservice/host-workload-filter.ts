@@ -7,10 +7,10 @@ import {
   Mode,
   Phase,
 } from "../../../crd/generated/istio/trafficextension-v1alpha1";
+import { stripHostSessionCookie } from "./host-session-cookie";
 import { browserHeader, machineHeader } from "./host-authentication-policies";
 import { NativeAuthException, nativeClassifier } from "./native-auth";
-import { probePath, probePrefix, routeProbePrefix } from "./host-probe-paths";
-export { probePath, probePrefix } from "./host-probe-paths";
+import { probePrefix, routeProbePrefix } from "./host-probe-paths";
 
 export function buildWorkloadFilter(
   port: number,
@@ -19,8 +19,6 @@ export function buildWorkloadFilter(
   host: string,
   issuer: string,
   clientId: string,
-  routeName: string,
-  receipt: string,
   forwardToken = false,
 ): NonNullable<TrafficExtension["spec"]> {
   return {
@@ -34,30 +32,7 @@ export function buildWorkloadFilter(
   local headers = handle:headers()
   headers:remove("${machineHeader}")
   headers:remove("x-uds-probe-key")
-  -- Authservice v1.1.11 uses this exact cookie name when no Domain attribute is configured.
-  -- Read every Cookie field before mutating the header map. Keep app pairs and field order.
-  local cookies = {}
-  local changed = false
-  for index = 0, headers:getNumValues("cookie") - 1 do
-    local field = headers:getAtIndex("cookie", index)
-    local kept = {}
-    local removed = false
-    for pair in field:gmatch("[^;]+") do
-      if pair:match("^%s*([^=;%s]+)%s*=") == ${JSON.stringify(`__Host-${clientId}-authservice-session-id-cookie`)} then
-        removed = true
-      else
-        table.insert(kept, pair)
-      end
-    end
-    changed = changed or removed
-    if not removed then table.insert(cookies, field)
-    elseif #kept > 0 then table.insert(cookies, table.concat(kept, ";")) end
-  end
-  if changed then
-    headers:remove("cookie")
-    if #cookies > 0 then headers:add("cookie", table.concat(cookies, "; ")) end
-  end
-  local metadata = handle:streamInfo():dynamicMetadata()
+${stripHostSessionCookie(clientId)}  local metadata = handle:streamInfo():dynamicMetadata()
   metadata:set("uds.host_auth", "host", ${JSON.stringify(host)})
   local info = handle:streamInfo()
   local principal = info:filterState():get("io.istio.peer_principal")
@@ -85,7 +60,7 @@ export function buildWorkloadFilter(
     local path = (headers:get(":path") or "/"):match("^[^?]*")
     local decoded = path:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
     if path:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} or decoded:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} or path:sub(1, ${routeProbePrefix.length}) == ${JSON.stringify(routeProbePrefix)} or decoded:sub(1, ${routeProbePrefix.length}) == ${JSON.stringify(routeProbePrefix)} then
-      handle:respond({[":status"] = "403"}, "Private enforcement probe")
+      handle:respond({[":status"] = "403"}, "Reserved Core path")
       return
     end
     local method = headers:get(":method")
@@ -107,14 +82,7 @@ ${nativeClassifier(rules, metadataKey)}
   local authority = (headers:get(":authority") or ""):lower():match("^([^:]+)")
   local approvedGateway = gatewayPeer and authority == ${JSON.stringify(host)} and destinationPort == "${port}"
   if path:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} or decoded:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} or path:sub(1, ${routeProbePrefix.length}) == ${JSON.stringify(routeProbePrefix)} or decoded:sub(1, ${routeProbePrefix.length}) == ${JSON.stringify(routeProbePrefix)} then
-    if approvedGateway and method == "GET" and path == ${JSON.stringify(probePath(routeName))} then
-      handle:respond({[":status"] = "204", ["x-uds-host-generation"] = ${JSON.stringify(routeName)}, ["x-uds-guard-receipt"] = ${JSON.stringify(receipt)}, ["x-uds-proxy-id"] = os.getenv("POD_NAME") or os.getenv("INSTANCE_IP") or "unknown"}, "")
-    elseif gatewayPeer and method == "GET" and path:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} and path ~= ${JSON.stringify(probePath(routeName))} then
-      -- Ingress has checked the current receipt. Let another retained generation answer its probe.
-      return
-    else
-      handle:respond({[":status"] = "403"}, "Private enforcement probe")
-    end
+    handle:respond({[":status"] = "403"}, "Reserved Core path")
     return
   end
   if not approvedGateway then

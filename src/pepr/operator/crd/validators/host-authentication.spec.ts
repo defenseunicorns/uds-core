@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { Expose, Protocol, UDSPackage } from "..";
-import { getFqdn } from "../../controllers/domain-utils";
+import { getEffectiveRedirectUris, getFqdn } from "../../controllers/domain-utils";
 import { selectorsOverlap, validateHostAuthentication } from "./host-authentication";
 import { MethodElement } from "../generated/package-v1alpha1";
 
@@ -22,7 +22,7 @@ function fixture() {
         {
           name: "browser",
           clientId: "browser",
-          authservice: { exposeHost: "gitlab" },
+          authservice: { host: { exposeHost: "gitlab" } },
           redirectUris: [`https://${getFqdn(expose)}/callback`],
         },
       ],
@@ -39,6 +39,43 @@ describe("host authentication admission", () => {
   it("accepts separate clients with an exact callback and audience", () => {
     const { pkg } = fixture();
     expect(validateHostAuthentication(pkg)).toBeUndefined();
+  });
+  it("generates the callback from the protected host when redirectUris is omitted", () => {
+    const { pkg, expose } = fixture();
+    delete pkg.spec!.sso![0].redirectUris;
+    expect(getEffectiveRedirectUris(pkg, pkg.spec!.sso![0])).toEqual([
+      `https://${getFqdn(expose)}/authservice/callback`,
+    ]);
+    expect(validateHostAuthentication(pkg)).toBeUndefined();
+  });
+  it("keeps an explicit callback as the override", () => {
+    const { pkg, expose } = fixture();
+    expect(getEffectiveRedirectUris(pkg, pkg.spec!.sso![0])).toEqual([
+      `https://${getFqdn(expose)}/callback`,
+    ]);
+  });
+  it("rejects an explicitly empty redirectUris list", () => {
+    const { pkg } = fixture();
+    pkg.spec!.sso![0].redirectUris = [];
+    expect(validateHostAuthentication(pkg)).toMatch(/callback/);
+  });
+  it("rejects an app SSO route that collides with the generated callback", () => {
+    const { pkg, expose } = fixture();
+    delete pkg.spec!.sso![0].redirectUris;
+    pkg.spec!.sso!.push({
+      name: "app",
+      clientId: "app-sso",
+      redirectUris: [`https://${getFqdn(expose)}/authservice/callback`],
+    });
+    expect(validateHostAuthentication(pkg)).toMatch(/overlaps/);
+  });
+  it("rejects an exclusion that covers the generated callback", () => {
+    const { pkg } = fixture();
+    delete pkg.spec!.sso![0].redirectUris;
+    pkg.spec!.sso![0].authservice!.host!.excludedRoutes = [
+      { name: "callback", methods: [MethodElement.Get], path: { exact: "/authservice/callback" } },
+    ];
+    expect(validateHostAuthentication(pkg)).toMatch(/callback/);
   });
   it.each(["/metrics*", "/metrics/{**}"])("rejects protected monitor pattern %s", path => {
     const { pkg, expose } = fixture();
@@ -72,7 +109,7 @@ describe("host authentication admission", () => {
   );
   it("keeps other well-known callbacks and broad native matchers available", () => {
     const { pkg } = fixture();
-    pkg.spec!.sso![0].authservice!.nativeAuthExceptions = [
+    pkg.spec!.sso![0].authservice!.host!.excludedRoutes = [
       { name: "git", methods: [MethodElement.Get], path: { suffix: "/info/refs" } },
       { name: "lfs", methods: [MethodElement.Post], path: { contains: ".git/info/lfs/" } },
     ];

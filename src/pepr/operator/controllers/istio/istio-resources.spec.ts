@@ -20,9 +20,7 @@ import { hostAuthRouteName } from "../keycloak/authservice/host-manifests";
 import { UDSConfig } from "../config/config";
 
 vi.mock("../keycloak/authservice/host-readiness", () => ({
-  publishHostRoute: vi.fn(async (_pkg, _expose, _browser, route) =>
-    K8s(IstioVirtualService).Apply(route, { force: true }),
-  ),
+  publishHostRoute: vi.fn(async route => K8s(IstioVirtualService).Apply(route, { force: true })),
   waitForHostRouteRetirement: vi.fn(),
 }));
 vi.mock("pepr", () => {
@@ -221,7 +219,7 @@ describe("istio-resources (ingress)", () => {
       ...pkgBase,
       spec: {
         ...pkgBase.spec,
-        sso: [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }],
+        sso: [{ name: "Browser", clientId: "browser", authservice: { host: { exposeHost: "a" } } }],
       },
     };
     const metadata = { name: "vs-a", labels: { "uds/generation": "7" } };
@@ -248,7 +246,7 @@ describe("istio-resources (ingress)", () => {
         {
           name: "Browser",
           clientId: "browser",
-          authservice: { exposeHost: "a", nativeAuthExceptions: [] },
+          authservice: { host: { exposeHost: "a", excludedRoutes: [] } },
         },
       ];
       const old: IstioVirtualService = {
@@ -278,7 +276,9 @@ describe("istio-resources (ingress)", () => {
   it("reuses the route across opt-in and renamed opt-out", async () => {
     const pkg = structuredClone(pkgBase);
     pkg.spec!.network!.expose = [{ ...protectedExpose }];
-    pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
+    pkg.spec!.sso = [
+      { name: "Browser", clientId: "browser", authservice: { host: { exposeHost: "a" } } },
+    ];
     const route: IstioVirtualService = {
       metadata: {
         name: "original-public-route",
@@ -306,7 +306,9 @@ describe("istio-resources (ingress)", () => {
   it("retires duplicate owned catch-alls before publishing one route", async () => {
     const pkg = structuredClone(pkgBase);
     pkg.spec!.network!.expose = [{ ...protectedExpose }];
-    pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
+    pkg.spec!.sso = [
+      { name: "Browser", clientId: "browser", authservice: { host: { exposeHost: "a" } } },
+    ];
     let routes: IstioVirtualService[] = ["old-a", "old-b"].map(name => ({
       metadata: {
         name,
@@ -339,13 +341,15 @@ describe("istio-resources (ingress)", () => {
   it("resumes a quarantined route after an interrupted publication", async () => {
     const pkg = structuredClone(pkgBase);
     pkg.spec!.network!.expose = [{ ...protectedExpose }];
-    pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
+    pkg.spec!.sso = [
+      { name: "Browser", clientId: "browser", authservice: { host: { exposeHost: "a" } } },
+    ];
     const routes = new Map<string, IstioVirtualService>();
     listProtectedRoutes.mockImplementation(async () => ({ items: [...routes.values()] }));
     applyVS.mockImplementation(async route => {
       routes.set(route.metadata.name, structuredClone(route));
     });
-    vi.mocked(publishHostRoute).mockImplementationOnce(async (_pkg, _expose, _browser, route) => {
+    vi.mocked(publishHostRoute).mockImplementationOnce(async route => {
       const quarantine = structuredClone(route);
       quarantine.spec!.http![0].name += "-blocked";
       await K8s(IstioVirtualService).Apply(quarantine, { force: true });
@@ -362,7 +366,9 @@ describe("istio-resources (ingress)", () => {
   it("does not publish a replacement while duplicate deletion is incomplete", async () => {
     const pkg = structuredClone(pkgBase);
     pkg.spec!.network!.expose = [{ host: "a", service: "web", port: 80 }];
-    pkg.spec!.sso = [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "a" } }];
+    pkg.spec!.sso = [
+      { name: "Browser", clientId: "browser", authservice: { host: { exposeHost: "a" } } },
+    ];
     const routes: IstioVirtualService[] = ["old-a", "old-b"].map(name => ({
       metadata: { name, namespace: "ns", ownerReferences: utils.getOwnerRef(pkg) },
       spec: { hosts: ["a.uds.dev"], gateways: ["istio-tenant-gateway/tenant-gateway"], http: [{}] },

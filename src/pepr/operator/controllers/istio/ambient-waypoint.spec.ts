@@ -679,7 +679,7 @@ describe("reconcileExistingResources", () => {
       const client = {
         ...ssoClient,
         enableAuthserviceSelector: resolved,
-        authservice: { exposeHost: "app" },
+        authservice: { host: { exposeHost: "app" } },
       };
       const pkg = createMockPackage("test-pkg", resolved, "ambient", [client]);
       pkg.spec!.network!.expose = [
@@ -702,7 +702,7 @@ describe("reconcileExistingResources", () => {
   );
 
   it("propagates host Pod enrollment failures for reconciliation retry", async () => {
-    const client = { ...ssoClient, authservice: { exposeHost: "app" } };
+    const client = { ...ssoClient, authservice: { host: { exposeHost: "app" } } };
     const pkg = createMockPackage("test-pkg", selector, "ambient", [client]);
     pkg.spec!.network!.expose = [{ host: "app", service: "test-svc", port: 80, selector }];
     pkg.spec!.monitor = [{ selector, portName: "http", targetPort: 80 }];

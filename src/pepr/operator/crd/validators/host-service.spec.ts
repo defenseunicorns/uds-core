@@ -21,7 +21,7 @@ vi.mock("pepr", async importOriginal => ({
 }));
 
 const exposure = { host: "docs", service: "web", port: 80, selector: { app: "web" } };
-const client = { name: "Docs", clientId: "docs", authservice: { exposeHost: "docs" } };
+const client = { name: "Docs", clientId: "docs", authservice: { host: { exposeHost: "docs" } } };
 const blue = { app: "web", release: "blue" };
 const green = { app: "web", release: "green" };
 const svc = (name: string, selector: Record<string, string>): kind.Service => ({

@@ -235,7 +235,13 @@ describe("packageReconciler", () => {
         expose: [{ host: "protected", port: 80, selector: { app: "protected" } }],
         allow: [allow],
       },
-      sso: [{ name: "Browser", clientId: "browser", authservice: { exposeHost: "protected" } }],
+      sso: [
+        {
+          name: "Browser",
+          clientId: "browser",
+          authservice: { host: { exposeHost: "protected" } },
+        },
+      ],
     };
     vi.mocked(networkPolicies).mockImplementationOnce(async () => {
       allow.selector = { "gateway.networking.k8s.io/gateway-name": "shared" };

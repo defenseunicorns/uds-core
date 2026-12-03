@@ -15,10 +15,10 @@ export async function checkInternalAccess(
   const peer = ns + "-peer";
   const path = "/anything/internal-only";
   const original = spec.network.allow;
-  const authservice = spec.sso[0].authservice as (typeof spec.sso)[0]["authservice"] & {
+  const host = spec.sso[0].authservice.host as (typeof spec.sso)[0]["authservice"]["host"] & {
     forwardToken?: boolean;
   };
-  const originalForward = authservice.forwardToken;
+  const originalForward = host.forwardToken;
   const clients = [
     { namespace: ns, name: "internal-good", access: "allowed" },
     { namespace: ns, name: "internal-other", access: "denied" },
@@ -121,7 +121,7 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
       });
     }
     // Pod selectors retain their normal meaning. No extra service-account field is required.
-    authservice.forwardToken = true;
+    host.forwardToken = true;
     spec.network.allow = [
       ...original,
       ...[ns, peer].flatMap(remoteNamespace =>
@@ -252,7 +252,7 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
     }
     await vi.waitFor(() => assertDenied(clients[1]), { timeout: 30000 });
     for (const client of [clients[0], clients[2]]) await assertAllowed(client);
-    // The internal API was not added to nativeAuthExceptions and still requires browser login externally.
+    // The internal API was not added to excludedRoutes and still requires browser login externally.
     expect([302, 303]).toContain((await fixture.get(path)).status);
     const pending = (await fixture.get("/")).headers.get("set-cookie")!.split(";")[0];
     const received = await query(clients[0], undefined, pending + "; app-session=keep");
@@ -360,8 +360,8 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
         ]);
       }
       spec.network.allow = original;
-      if (originalForward === undefined) delete authservice.forwardToken;
-      else authservice.forwardToken = originalForward;
+      if (originalForward === undefined) delete host.forwardToken;
+      else host.forwardToken = originalForward;
       await fixture.update();
       if (validated) {
         // A healthy public native route distinguishes revoked access from a backend outage.

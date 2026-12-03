@@ -5,7 +5,7 @@
 import { Sso } from "../../../crd";
 
 export type NativeAuthException = NonNullable<
-  NonNullable<Sso["authservice"]>["nativeAuthExceptions"]
+  NonNullable<NonNullable<Sso["authservice"]>["host"]>["excludedRoutes"]
 >[number];
 
 /** Keep admission matching identical to the generated Lua predicates. */
@@ -23,14 +23,14 @@ export function validateNativeAuthExceptions(
   const names = new Set<string>();
   for (const rule of rules) {
     if (Object.keys(rule).some(key => !["name", "methods", "path"].includes(key)))
-      return "nativeAuthExceptions only support name, methods, and path; header conditions are not authentication";
+      return "excludedRoutes only support name, methods, and path; header conditions are not authentication";
     if (
       !rule.name ||
       names.has(rule.name) ||
       !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(rule.name) ||
       rule.name.length > 63
     )
-      return "nativeAuthExceptions require unique DNS-label names";
+      return "excludedRoutes require unique DNS-label names";
     names.add(rule.name);
     if (
       !rule.methods?.length ||
@@ -39,10 +39,10 @@ export function validateNativeAuthExceptions(
         m => !["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].includes(m),
       )
     )
-      return "nativeAuthExceptions require explicit, unique HTTP methods";
+      return "excludedRoutes require explicit, unique HTTP methods";
     const entries = Object.entries(rule.path ?? {});
     if (entries.length !== 1 || !["exact", "prefix", "suffix", "contains"].includes(entries[0][0]))
-      return "nativeAuthExceptions.path requires exactly one of exact, prefix, suffix, or contains";
+      return "excludedRoutes.path requires exactly one of exact, prefix, suffix, or contains";
     const [kind, path] = entries[0];
     if (
       typeof path !== "string" ||
@@ -53,9 +53,9 @@ export function validateNativeAuthExceptions(
       /[%*?\\#;\s]|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(path) ||
       (kind === "prefix" && !path.endsWith("/"))
     )
-      return "nativeAuthExceptions require literal paths without encodings, wildcards, ambiguous segments, or query parameters; exact/prefix/suffix paths must be absolute, and prefix/contains paths must end with /";
+      return "excludedRoutes require literal paths without encodings, wildcards, ambiguous segments, or query parameters; exact/prefix/suffix paths must be absolute, and prefix/contains paths must end with /";
     if ([callback, "/logout"].some(value => matchesNativePath(rule.path, value)))
-      return "nativeAuthExceptions must not cover the Authservice callback or /logout";
+      return "excludedRoutes must not cover the Authservice callback or /logout";
   }
 }
 

@@ -393,7 +393,7 @@ export function getAuthserviceClients(pkg: UDSPackage) {
 }
 
 export function getHostExposure(pkg: UDSPackage, sso: Sso) {
-  const host = sso.authservice?.exposeHost;
+  const host = sso.authservice?.host?.exposeHost;
   return host === undefined ? undefined : pkg.spec?.network?.expose?.find(e => e.host === host);
 }
 

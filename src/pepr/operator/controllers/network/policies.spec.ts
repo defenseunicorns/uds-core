@@ -505,7 +505,9 @@ describe("networkPolicies", () => {
       ...mockPkg,
       spec: {
         ...mockPkg.spec,
-        sso: [{ name: "browser", clientId: "browser", authservice: { exposeHost: host } }],
+        sso: [
+          { name: "browser", clientId: "browser", authservice: { host: { exposeHost: host } } },
+        ],
       },
     };
     const policies = await networkPolicies(pkg, "test-ns", "sidecar");
@@ -775,7 +777,7 @@ describe("networkPolicies", () => {
           sso: ["v1", "v2"].map(version => ({
             name: version,
             clientId: version,
-            authservice: { exposeHost: version },
+            authservice: { host: { exposeHost: version } },
           })),
         },
       };

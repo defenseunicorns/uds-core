@@ -2,17 +2,9 @@
  * Copyright 2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
-import { K8s, kind } from "pepr";
+import { K8s } from "pepr";
 import { expect, it, vi } from "vitest";
-import {
-  IstioAuthorizationPolicy,
-  IstioEnvoyFilter,
-  IstioRequestAuthentication,
-  IstioVirtualService,
-  IstioTelemetry,
-  UDSPackage,
-} from "../../../crd";
-import { TrafficExtension } from "../../../crd/generated/istio/trafficextension-v1alpha1";
+import { IstioVirtualService } from "../../../crd";
 import { deleteResourceIfUnchanged } from "../../utils";
 import { applyHostPolicies, cleanupHostAuthentication, purgeHostPolicies } from "./host-resources";
 
@@ -42,7 +34,9 @@ it.each([false, true])(
       metadata: { name: "app", namespace: "app", uid: "pkg", generation: 1 },
       spec: {
         network: { expose: [{ host: "app", service: "web", port: 80, selector: { app: "web" } }] },
-        sso: [{ name: "browser", clientId: "browser", authservice: { exposeHost: "app" } }],
+        sso: [
+          { name: "browser", clientId: "browser", authservice: { host: { exposeHost: "app" } } },
+        ],
       },
     };
     if (fail) await expect(applyHostPolicies(pkg)).rejects.toThrow("apply failed");
@@ -139,68 +133,3 @@ it.each([false, true])(
     expect(deleteResourceIfUnchanged).not.toHaveBeenCalled();
   },
 );
-
-// An operator restart must not rotate an active guard's private receipt and interrupt its route.
-it("reuses receipts for unchanged enforcement and rotates them when generated policy changes", async () => {
-  const resources = new Map<
-    string,
-    ReturnType<typeof import("./host-manifests").hostManifests>[number]
-  >();
-  vi.mocked(K8s).mockImplementation(
-    model =>
-      ({
-        InNamespace: vi.fn().mockReturnThis(),
-        Get: vi.fn(async (name: string) => {
-          if (model === kind.Namespace) return { metadata: { uid: "namespace-uid" } };
-          const type =
-            model === TrafficExtension
-              ? "TrafficExtension"
-              : model === IstioAuthorizationPolicy
-                ? "AuthorizationPolicy"
-                : model === IstioRequestAuthentication
-                  ? "RequestAuthentication"
-                  : model === IstioEnvoyFilter
-                    ? "EnvoyFilter"
-                    : model === IstioTelemetry
-                      ? "Telemetry"
-                      : "unknown";
-          const resource = resources.get(type + "/" + name);
-          if (!resource) throw { status: 404 };
-          return JSON.parse(JSON.stringify(resource));
-        }),
-        Apply: vi.fn(async resource => {
-          resources.set(
-            resource.kind + "/" + resource.metadata.name,
-            JSON.parse(JSON.stringify(resource)),
-          );
-        }),
-      }) as unknown as ReturnType<typeof K8s>,
-  );
-  const pkg: UDSPackage = {
-    metadata: { name: "app", namespace: "app", uid: "pkg", generation: 1 },
-    spec: {
-      network: { expose: [{ host: "app", service: "web", port: 80, selector: { app: "web" } }] },
-      sso: [{ name: "browser", clientId: "browser", authservice: { exposeHost: "app" } }],
-    },
-  };
-  await applyHostPolicies(pkg);
-  const receipt = () =>
-    [...resources.values()].find(resource => resource.kind === "TrafficExtension")?.metadata
-      .annotations?.["uds/guard-receipt"];
-  const first = receipt();
-  expect(first).toBeTruthy();
-  pkg.metadata!.generation = 2;
-  pkg.spec!.network!.expose![0].description = "renamed";
-  await applyHostPolicies(pkg);
-  expect(receipt()).toBe(first);
-  // A generated-policy change can occur without a Package edit, e.g. a Core upgrade.
-  (
-    [...resources.values()].find(
-      resource =>
-        resource.kind === "AuthorizationPolicy" &&
-        resource.metadata.namespace === "istio-tenant-gateway",
-    ) as IstioAuthorizationPolicy
-  ).spec!.rules = [];
-  await applyHostPolicies(pkg);
-  expect(receipt()).not.toBe(first);
-});

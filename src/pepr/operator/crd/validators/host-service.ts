@@ -63,7 +63,7 @@ export async function validateHostService(req: PeprValidateRequest<kind.Service>
     const exposures = pkg.spec?.network?.expose ?? [];
     const clients = (pkg.spec?.sso ?? []).filter(client => client.authservice);
     const protectedExposures = exposures.filter(expose =>
-      clients.some(client => client.authservice!.exposeHost === expose.host),
+      clients.some(client => client.authservice!.host!.exposeHost === expose.host),
     );
     const target = protectedExposures.find(expose => expose.service === name);
 
@@ -79,7 +79,7 @@ export async function validateHostService(req: PeprValidateRequest<kind.Service>
     if (target) {
       const error = protectedServiceError(target, service);
       if (error) return req.Deny(error);
-      const client = clients.find(client => client.authservice!.exposeHost === target.host)!;
+      const client = clients.find(client => client.authservice!.host!.exposeHost === target.host)!;
       const previousSelector = old
         ? old.spec?.selector
         : pkg.status?.authserviceClients?.find(sso => sso.clientId === client.clientId)?.selector;

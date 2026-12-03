@@ -1470,7 +1470,7 @@ describe("Test validation of Package CRs", () => {
       {},
       [{ host: "app", service: "web", port: 80, selector: { app: "web" } }],
       [],
-      [{ authservice: { exposeHost: "app" } }],
+      [{ authservice: { host: { exposeHost: "app" } } }],
       [],
     );
     Object.defineProperty(req, "OldResource", { value: structuredClone(req.Raw) });
@@ -1505,7 +1505,7 @@ describe("Test validation of Package CRs", () => {
         {},
         [{ host: "app", service: "web", port: 8181, selector: { app: "web" } }],
         [],
-        [{ authservice: { exposeHost: "app" } }],
+        [{ authservice: { host: { exposeHost: "app" } } }],
         [],
       );
       if (servicePort === undefined) getService.mockRejectedValueOnce({ status: 404 });
@@ -1526,6 +1526,20 @@ describe("Test validation of Package CRs", () => {
       }
     },
   );
+
+  it("admits a host Authservice client without an explicit redirect URI", async () => {
+    const req = makeMockReq(
+      {},
+      [{ host: "app", service: "web", port: 8181, selector: { app: "web" } }],
+      [],
+      [{ authservice: { host: { exposeHost: "app" } }, redirectUris: undefined }],
+      [],
+    );
+    getService.mockRejectedValueOnce({ status: 404 });
+    await validator(req);
+    expect(req.Approve).toHaveBeenCalledOnce();
+    expect(req.Deny).not.toHaveBeenCalled();
+  });
 
   it("denies a Package that declares both an SSO client and its reserved probe ID", async () => {
     const req = makeMockReq(

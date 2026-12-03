@@ -42,15 +42,14 @@ spec:
     - name: Browser login test
       clientId: host-auth-browser-{{ $profile }}
       authservice:
-        exposeHost: browser-protected-{{ $profile }}
-        forwardToken: {{ hasSuffix "-forward" $profile }}
-        nativeAuthExceptions:
-          - name: native-echo
-            methods: [GET]
-            path:
-              exact: /anything/native
-      redirectUris:
-        - https://browser-protected-{{ $profile }}.uds.dev/authservice/callback
+        host:
+          exposeHost: browser-protected-{{ $profile }}
+          forwardToken: {{ hasSuffix "-forward" $profile }}
+          excludedRoutes:
+            - name: native-echo
+              methods: [GET]
+              path:
+                exact: /anything/native
 ---
 apiVersion: apps/v1
 kind: Deployment

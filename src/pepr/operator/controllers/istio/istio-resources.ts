@@ -71,7 +71,9 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
       ownerRefs,
     );
 
-    const protectingClient = pkg.spec?.sso?.find(s => s.authservice?.exposeHost === expose.host);
+    const protectingClient = pkg.spec?.sso?.find(
+      s => s.authservice?.host?.exposeHost === expose.host,
+    );
     const catchalls = existingRoutes
       .filter(
         route =>
@@ -92,8 +94,8 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
       vsPayload.metadata!.name =
         catchalls[0]?.metadata?.name ?? `host-auth-${pkg.metadata!.uid}-${hostId}`;
       if (catchalls.length > 1) {
-        // Withdraw all duplicates so retirement can be proved even when their HTTP names coincide.
-        // Guards remain installed; a retry after interruption can safely publish one quarantined route.
+        // Withdraw duplicate routes from the API while keeping their guards installed.
+        // A retry after interruption can publish one protected catch-all.
         for (const route of catchalls) await deleteResourceIfUnchanged(route);
         const remaining = (await K8s(IstioVirtualService).InNamespace(namespace).Get()).items;
         if (
@@ -120,7 +122,7 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
     }
 
     // Apply the VirtualService and force overwrite any existing policy
-    if (protectingClient) await publishHostRoute(pkg, expose, protectingClient, vsPayload);
+    if (protectingClient) await publishHostRoute(vsPayload);
     else {
       await K8s(IstioVirtualService).Apply(vsPayload, { force: true });
       await waitForHostRouteRetirement(

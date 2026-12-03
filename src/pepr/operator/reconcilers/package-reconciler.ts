@@ -185,7 +185,8 @@ async function reconcilePackageFlow(pkg: UDSPackage): Promise<void> {
   // Publish ingress routes after host policies, mesh authorization, and Authservice chains.
   const endpoints = await istioResources(pkg, namespace!);
 
-  // Retire obsolete chains and host policies only after replacement routes are active.
+  // Retire obsolete chains and policies after reconciling routes in the API.
+  // Package readiness does not wait for proxy propagation or make HTTP probes.
   if (UDSConfig.isIdentityDeployed) {
     await cleanupAuthservice(pkg, authserviceClients);
     await purgeSSOSecrets(pkg);

@@ -213,15 +213,17 @@ export function hostAuthenticationFixture(mode: string) {
         name: "Browser",
         clientId: browser,
         authservice: {
-          exposeHost: ns,
-          nativeAuthExceptions: [
-            { name: "basic", methods: ["GET"], path: { prefix: "/basic-auth/" } },
-            { name: "bearer", methods: ["GET"], path: { exact: "/bearer" } },
-            // Body echo is only a logging/privacy test fixture.
-            { name: "body-echo", methods: ["POST"], path: { prefix: "/anything/" } },
-            // Header echo is deliberately public in this test fixture, not an application recipe.
-            { name: "echo", methods: ["GET"], path: { exact: "/headers" } },
-          ],
+          host: {
+            exposeHost: ns,
+            excludedRoutes: [
+              { name: "basic", methods: ["GET"], path: { prefix: "/basic-auth/" } },
+              { name: "bearer", methods: ["GET"], path: { exact: "/bearer" } },
+              // Body echo is only a logging/privacy test fixture.
+              { name: "body-echo", methods: ["POST"], path: { prefix: "/anything/" } },
+              // Header echo is deliberately public in this test fixture, not an application recipe.
+              { name: "echo", methods: ["GET"], path: { exact: "/headers" } },
+            ],
+          },
         },
         redirectUris: [origin + "/authservice/callback"],
       },

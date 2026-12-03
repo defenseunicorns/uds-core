@@ -2,8 +2,6 @@
  * Copyright 2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
-import { isDeepStrictEqual } from "node:util";
-import { randomUUID } from "node:crypto";
 import { K8s, kind } from "pepr";
 import {
   IstioAuthorizationPolicy,
@@ -23,7 +21,7 @@ import { getFqdn } from "../../domain-utils";
 import { Component, setupLogger } from "../../../../logger";
 import { deleteResourceIfUnchanged, getHostExposure, retryWithDelay } from "../../utils";
 import { waitForHostRouteRetirement } from "./host-readiness";
-import { gatewayNamespace, hostManifests, hostWorkloadPolicyPrefix } from "./host-manifests";
+import { gatewayNamespace, hostManifests } from "./host-manifests";
 
 const log = setupLogger(Component.OPERATOR_AUTHSERVICE);
 const resourceTypes = {
@@ -81,35 +79,7 @@ export async function applyHostPolicies(pkg: UDSPackage): Promise<void> {
   const ns = await K8s(kind.Namespace).Get(namespace);
   for (const browser of browsers) {
     const expose = getHostExposure(pkg, browser)!;
-    const guardName = `${hostWorkloadPolicyPrefix(pkg, expose, browser)}-channel`;
-    const existingGuard = await K8s(TrafficExtension)
-      .InNamespace(namespace)
-      .Get(guardName)
-      .catch(error => {
-        if (error.status !== 404) throw error;
-        return undefined;
-      });
-    const previousReceipt = existingGuard?.metadata?.annotations?.["uds/guard-receipt"];
-    let manifests = hostManifests(pkg, expose, browser, ns.metadata!.uid!, previousReceipt);
-    if (previousReceipt) {
-      const current = await Promise.all(
-        manifests.map(resource =>
-          resource.kind === "TrafficExtension"
-            ? Promise.resolve(existingGuard)
-            : K8s(resourceTypes[resource.kind])
-                .InNamespace(resource.metadata.namespace)
-                .Get(resource.metadata.name)
-                .catch(error => {
-                  if (error.status !== 404) throw error;
-                  return undefined;
-                }),
-        ),
-      );
-      if (
-        manifests.some((resource, index) => !isDeepStrictEqual(resource.spec, current[index]?.spec))
-      )
-        manifests = hostManifests(pkg, expose, browser, ns.metadata!.uid!, randomUUID());
-    }
+    const manifests = hostManifests(pkg, expose, browser, ns.metadata!.uid!);
     for (const resource of manifests) {
       await K8s(resourceTypes[resource.kind]).Apply(resource, { force: true });
     }

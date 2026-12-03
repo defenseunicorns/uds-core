@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 import { Gateway, Sso, UDSPackage } from "..";
-import { getFqdn } from "../../controllers/domain-utils";
+import { getEffectiveRedirectUris, getFqdn } from "../../controllers/domain-utils";
 import { getWaypointName } from "../../controllers/istio/waypoint-utils";
 import { validateNativeAuthExceptions } from "../../controllers/keycloak/authservice/native-auth";
 import { Mode } from "../generated/package-v1alpha1";
@@ -43,11 +43,11 @@ export function validateHostAuthentication(pkg: UDSPackage): string | undefined 
   const clients = pkg.spec?.sso ?? [];
   const protectedHosts = new Set<string>();
   for (const browser of clients.filter(client => client.authservice)) {
-    const host = browser.authservice!.exposeHost;
+    const host = browser.authservice!.host!.exposeHost;
     const matches = hosts.filter(e => e.host === host);
     const [expose] = matches;
     if (!host || matches.length !== 1 || protectedHosts.has(host)) {
-      return "Each authservice.exposeHost must identify exactly one exposure and one protecting client in this Package";
+      return "Each authservice.host.exposeHost must identify exactly one exposure and one protecting client in this Package";
     }
     const { selector } = expose;
     protectedHosts.add(host);
@@ -105,7 +105,7 @@ export function validateHostAuthentication(pkg: UDSPackage): string | undefined 
         return "Each Ambient Authservice client must have a distinct waypoint name";
       }
     }
-    const raw = browser.redirectUris?.[0];
+    const raw = getEffectiveRedirectUris(pkg, browser)?.[0];
     const uri = raw && URL.canParse(raw) ? new URL(raw) : undefined;
     if (
       !uri ||
@@ -119,7 +119,7 @@ export function validateHostAuthentication(pkg: UDSPackage): string | undefined 
       return "First browser redirect URI must be an exact HTTPS callback on the exposed host, distinct from /, /logout, and Core probe paths";
     }
     const exceptionError = validateNativeAuthExceptions(
-      browser.authservice!.nativeAuthExceptions ?? [],
+      browser.authservice!.host!.excludedRoutes ?? [],
       uri.pathname,
     );
     if (exceptionError) return exceptionError;
