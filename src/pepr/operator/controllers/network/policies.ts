@@ -18,6 +18,7 @@ import {
 } from "../istio/waypoint-utils";
 import { monitorWaypoints } from "../monitoring/monitor-exemptions";
 import { getAuthserviceClients, getOwnerRef, purgeOrphans, sanitizeResourceName } from "../utils";
+import { ingressAllowTargets } from "./allow-waypoints";
 import { allowEgressDNS } from "./defaults/allow-egress-dns";
 import { allowEgressIstiod } from "./defaults/allow-egress-istiod";
 import { allowIngressSidecarMonitoring } from "./defaults/allow-ingress-sidecar-monitoring";
@@ -81,20 +82,11 @@ export async function networkPolicies(pkg: UDSPackage, namespace: string, istioM
 
   // Process custom policies
   for (const policy of customPolicies) {
-    // Only process ingress policies that have a selector
-    if (policy.direction === Direction.Ingress && policy.selector) {
-      // Find if this policy's selector matches an authservice-protected workload
-      const matchingClient = findMatchingClient(pkg, policy.selector);
-      const waypointName = matchingClient ? getWaypointName(matchingClient.clientId) : undefined;
-
-      // If we found a matching client with a waypoint, update the selector
-      if (waypointName) {
-        policy.selector = getPodSelector(pkg, policy.selector, waypointName);
-      }
+    for (const [index, { selector, grantName }] of ingressAllowTargets(pkg, policy).entries()) {
+      const generatedPolicy = generate(namespace, { ...policy, selector }, istioMode as Mode);
+      if (index && grantName) generatedPolicy.metadata!.name = grantName;
+      policies.push(generatedPolicy);
     }
-
-    const generatedPolicy = generate(namespace, policy, istioMode as Mode);
-    policies.push(generatedPolicy);
   }
 
   // Generate NetworkPolicies for any VirtualServices that are generated

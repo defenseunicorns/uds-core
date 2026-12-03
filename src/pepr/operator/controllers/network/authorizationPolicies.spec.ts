@@ -69,6 +69,12 @@ test.each([true, false])(
               remoteNamespace: "dependency",
               port: 80,
             },
+            {
+              direction: Direction.Ingress,
+              selector: { app: "httpbin", tier: "admin" },
+              remoteNamespace: "admin-dependency",
+              port: 80,
+            },
           ],
           expose: apps.map(app => ({ host: app, selector: { app, version: "v1" }, port: 80 })),
         },
@@ -77,6 +83,25 @@ test.each([true, false])(
     };
     const policies = await generateAuthorizationPolicies(pkg, "test-ns", mode);
     expect.soft(new Set(policies.map(policy => policy.metadata?.name)).size).toBe(policies.length);
+    const grantsFrom = (namespace: string) =>
+      policies.flatMap(({ spec }) =>
+        spec?.rules?.[0]?.from?.[0]?.source?.namespaces?.includes(namespace) ? [spec] : [],
+      );
+    expect(grantsFrom("dependency")).toEqual(
+      [{ app: "httpbin" }, { "istio.io/gateway-name": "httpbin-waypoint" }].map(matchLabels => ({
+        action: Action.Allow,
+        selector: { matchLabels },
+        rules: [
+          {
+            from: [{ source: { namespaces: ["dependency"] } }],
+            to: [{ operation: { ports: ["80"] } }],
+          },
+        ],
+      })),
+    );
+    expect(grantsFrom("admin-dependency").map(spec => spec?.selector?.matchLabels)).toEqual([
+      { app: "httpbin", tier: "admin" },
+    ]);
     if (mode === Mode.Ambient) {
       for (const app of apps) {
         expect(policies.map(policy => policy.spec)).toContainEqual({

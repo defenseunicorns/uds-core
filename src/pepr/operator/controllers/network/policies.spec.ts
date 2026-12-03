@@ -740,6 +740,84 @@ describe("networkPolicies", () => {
     );
   });
 
+  it.each([false, true])(
+    "keeps pod grants and grants every covered host waypoint (long descriptions: %s)",
+    async longDescriptions => {
+      const description = (suffix: string) =>
+        longDescriptions ? `${"runner".repeat(36)}-${suffix}` : undefined;
+      const ingress = { direction: Direction.Ingress, remoteNamespace: "runners" };
+      const pkg: UDSPackage = {
+        ...mockPkg,
+        spec: {
+          network: {
+            allow: [
+              {
+                ...ingress,
+                description: description("first"),
+                selector: { app: "web" },
+                remoteSelector: { app: "runner" },
+                port: 80,
+              },
+              {
+                ...ingress,
+                description: description("second"),
+                selector: { version: "v1" },
+                remoteSelector: { role: "runner" },
+                port: 81,
+              },
+            ],
+            expose: ["v1", "v2"].map(version => ({
+              host: version,
+              port: 80,
+              selector: { app: "web", version },
+            })),
+          },
+          sso: ["v1", "v2"].map(version => ({
+            name: version,
+            clientId: version,
+            authservice: { exposeHost: version },
+          })),
+        },
+      };
+
+      const policies = await networkPolicies(pkg, "test-ns", Mode.Ambient);
+      const runnerGrants = policies.filter(
+        policy =>
+          policy.spec?.ingress?.[0]?.from?.[0]?.namespaceSelector?.matchLabels?.[
+            "kubernetes.io/metadata.name"
+          ] === "runners",
+      );
+      expect(runnerGrants.map(policy => policy.spec?.podSelector?.matchLabels)).toEqual([
+        { app: "web" },
+        { "istio.io/gateway-name": "v1-waypoint" },
+        { "istio.io/gateway-name": "v2-waypoint" },
+        { version: "v1" },
+        { "istio.io/gateway-name": "v1-waypoint" },
+      ]);
+      const { sanitizeResourceName } = await vi.importActual<typeof import("../utils")>("../utils");
+      expect(
+        new Set(runnerGrants.map(policy => sanitizeResourceName(policy.metadata!.name!))).size,
+      ).toBe(5);
+      const expectedIngress = (label: string, port: number) => [
+        {
+          from: [
+            {
+              namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "runners" } },
+              podSelector: { matchLabels: { [label]: "runner" } },
+            },
+          ],
+          ports: [
+            { port, protocol: "TCP" },
+            { port: 15008, protocol: "TCP" },
+          ],
+        },
+      ];
+      const app = expectedIngress("app", 80);
+      const role = expectedIngress("role", 81);
+      expect(runnerGrants.map(grant => grant.spec?.ingress)).toEqual([app, app, app, role, role]);
+    },
+  );
+
   it("should use waypoint selector in ambient mode", async () => {
     const waypointPkg: UDSPackage = {
       ...mockPkg,

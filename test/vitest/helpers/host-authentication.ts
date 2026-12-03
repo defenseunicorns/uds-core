@@ -275,6 +275,11 @@ export function hostAuthenticationFixture(mode: string) {
         "utf8",
       ).replaceAll("authservice-ambient-test-app", ns),
     ).filter(doc => ["httpbin", "httpbin2"].includes(doc.metadata?.name));
+    // Match GitLab's narrower Service selector while retaining broader Package grants.
+    const protectedService = docs.find(
+      doc => doc.kind === "Service" && doc.metadata.name === "httpbin",
+    );
+    protectedService.spec.selector.version = "v1";
     await apply({
       apiVersion: "v1",
       kind: "List",

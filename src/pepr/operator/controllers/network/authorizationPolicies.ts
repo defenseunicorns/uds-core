@@ -24,6 +24,7 @@ import {
   purgeOrphans,
   sanitizeResourceName,
 } from "../utils";
+import { ingressAllowTargets } from "./allow-waypoints";
 import { META_IP } from "./generators/cloudMetadata";
 import { kubeAPI } from "./generators/kubeAPI";
 import { kubeNodes } from "./generators/kubeNodes";
@@ -272,48 +273,18 @@ export async function generateAuthorizationPolicies(
       // Skip UDP - authorization policies do not handle UDP traffic
       if (rule.remoteProtocol === RemoteProtocol.UDP) continue;
 
-      const sso = findMatchingSsoClient(pkg, rule.selector);
       const { source, ports } = processAllowRule(rule, pkgNamespace);
-
-      if (sso) {
-        // Waypoint service handling for allow rules
-        const waypointName = getWaypointName(sso.clientId);
-        const waypointSelector = { "istio.io/gateway-name": waypointName };
-
-        const policyName = sanitizeResourceName(
-          `protect-${pkgName}-allow-${generateAllowName(rule)}-${waypointName}`,
+      for (const { selector, waypoint, grantName } of ingressAllowTargets(pkg, rule)) {
+        const name = sanitizeResourceName(
+          `protect-${pkgName}-${grantName ?? generateAllowName(rule)}`,
         );
-
-        const additionalLabels: Record<string, string> | undefined = rule.remoteGenerated
-          ? { "uds/generated": rule.remoteGenerated, "uds/waypoint": waypointName }
-          : { "uds/waypoint": waypointName };
-
-        const authPolicy = buildAuthPolicy(
-          policyName,
-          pkg,
-          waypointSelector,
-          source,
-          ports,
-          additionalLabels,
+        policies.push(
+          buildAuthPolicy(name, pkg, selector, source, ports, {
+            ...(rule.remoteGenerated && { "uds/generated": rule.remoteGenerated }),
+            ...(waypoint && { "uds/waypoint": waypoint }),
+          }),
         );
-        policies.push(authPolicy);
-        log.trace(`Generated waypoint allow authpol: ${authPolicy.metadata?.name}`);
-      } else {
-        // Regular allow rule processing
-        const policyName = sanitizeResourceName(`protect-${pkgName}-${generateAllowName(rule)}`);
-        const additionalLabels: Record<string, string> | undefined = rule.remoteGenerated
-          ? { "uds/generated": rule.remoteGenerated }
-          : undefined;
-        const authPolicy = buildAuthPolicy(
-          policyName,
-          pkg,
-          rule.selector,
-          source,
-          ports,
-          additionalLabels,
-        );
-        policies.push(authPolicy);
-        log.trace(`Generated allow authpol: ${authPolicy.metadata?.name}`);
+        log.trace(`Generated allow authpol: ${name}`);
       }
     }
   }
