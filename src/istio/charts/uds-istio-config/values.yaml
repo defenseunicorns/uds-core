@@ -7,7 +7,13 @@ name: change-me
 # Domain name for the gateway
 domain: ""
 
-# tls:
+tls:
+  # Prefer hybrid post-quantum key exchange and retain classical client compatibility.
+  # Set to [P-256] to disable hybrid key exchange; [] uses the proxy defaults.
+  ecdhCurves:
+    - X25519MLKEM768
+    - P-256
+
 #   # The TLS certificate for the gateway, if not in 'PASSTHROUGH' mode (base64 encoded)
 #   cert: ""
 

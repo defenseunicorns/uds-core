@@ -1,4 +1,4 @@
-# Copyright 2024 Defense Unicorns
+# Copyright 2024-2026 Defense Unicorns
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
 name: passthrough
@@ -6,6 +6,11 @@ name: passthrough
 domain: '{{default .Variables.DOMAIN .Values.global.domain}}'
 
 tls:
+  # {{ if eq .Pkg.Build.Flavor "unicorn" }}
+  # The Unicorn proxy uses BoringSSL-FIPS-20240407, which rejects X25519MLKEM768.
+  # Keep classical exchange until the image ships a compatible FIPS module.
+  ecdhCurves: [P-256]
+  # {{ end }}
   servers:
     passthrough:
       mode: PASSTHROUGH

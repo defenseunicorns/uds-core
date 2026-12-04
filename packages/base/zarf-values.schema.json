@@ -604,6 +604,12 @@
                 "cert": {
                   "type": "string"
                 },
+                "ecdhCurves": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "key": {
                   "type": "string"
                 },
@@ -1084,6 +1090,12 @@
             },
             "tls": {
               "properties": {
+                "ecdhCurves": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "servers": {
                   "properties": {
                     "passthrough": {
@@ -1161,6 +1173,12 @@
                 },
                 "cert": {
                   "type": "string"
+                },
+                "ecdhCurves": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "key": {
                   "type": "string"
