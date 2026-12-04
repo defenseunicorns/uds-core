@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 > [!IMPORTANT]
 > This changelog only tracks changes across minor versions and is automatically generated, ensuring all commits are captured. The [GitHub Releases](https://github.com/defenseunicorns/uds-core/releases) provide a summary of changes for each release and list all patch releases as well.
 
+## [1.19.0](https://github.com/defenseunicorns/uds-core/compare/v1.18.0...v1.19.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ci:** remove unsupported Zarf progress flag ([#3274](https://github.com/defenseunicorns/uds-core/issues/3274)) ([0aa2360](https://github.com/defenseunicorns/uds-core/commit/0aa23605888f707619d3d7b1081955a8b5189445))
+
+
+### Miscellaneous
+
+* **certs:** update CA certificate bundle ([#3282](https://github.com/defenseunicorns/uds-core/issues/3282)) ([ce14105](https://github.com/defenseunicorns/uds-core/commit/ce14105d7ce2a38660dfae0e43d794ae18dc620f))
+
 ## [1.18.0](https://github.com/defenseunicorns/uds-core/compare/v1.17.0...v1.18.0) (2026-12-01)
 
 
