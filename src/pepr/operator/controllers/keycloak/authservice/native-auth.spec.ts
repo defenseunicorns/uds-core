@@ -2,13 +2,12 @@
  * Copyright 2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
-import { MethodElement } from "../../../crd/generated/package-v1alpha1";
 import { describe, expect, it } from "vitest";
 import { NativeAuthException, validateNativeAuthExceptions } from "./native-auth";
 
 const rule: NativeAuthException = {
   name: "git",
-  methods: [MethodElement.Get],
+  methods: ["GET"],
   path: { suffix: "/info/refs" },
 };
 const check = (rules: NativeAuthException[]) =>
@@ -19,6 +18,9 @@ describe("native authentication exception admission", () => {
     expect(check([rule])).toBeUndefined();
     expect(check([{ ...rule, path: { contains: ".git/info/lfs/" } }])).toBeUndefined();
     expect(check([{ ...rule, path: { prefix: "/api/v4/" } }])).toBeUndefined();
+    expect(
+      check([{ name: "WebDAV discovery", methods: ["PROPFIND"], path: { exact: "/" } }]),
+    ).toBeUndefined();
   });
   it.each([
     {},
@@ -47,9 +49,8 @@ describe("native authentication exception admission", () => {
   it("requires complete, distinct rules and explicit methods", () => {
     expect(check([rule, rule])).toMatch(/unique/);
     expect(check([{ ...rule, methods: [] }])).toMatch(/methods/);
-    expect(check([{ ...rule, methods: [MethodElement.Get, MethodElement.Get] }])).toMatch(
-      /methods/,
-    );
+    expect(check([{ ...rule, methods: ["GET", "GET"] }])).toMatch(/methods/);
+    expect(check([{ ...rule, methods: ["GET POST"] }])).toMatch(/methods/);
   });
   it("accepts more than 32 exceptions and literal paths longer than 512 characters", () => {
     expect(

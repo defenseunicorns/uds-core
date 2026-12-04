@@ -1508,15 +1508,20 @@ describe("Test validation of Package CRs", () => {
     async ({ servicePort, rejection }) => {
       const req = hostRequest(8181);
       delete req.Raw.spec!.sso![0].redirectUris;
-      if (servicePort === undefined) getService.mockRejectedValueOnce({ status: 404 });
-      else
-        getService.mockResolvedValueOnce({
-          spec: { selector: { app: "web" }, ports: [{ port: servicePort }] },
-        });
+      getService.mockResolvedValueOnce({
+        items:
+          servicePort === undefined
+            ? []
+            : [
+                {
+                  metadata: { name: "web" },
+                  spec: { selector: { app: "web" }, ports: [{ port: servicePort }] },
+                },
+              ],
+      });
 
       await validator(req);
 
-      expect(getService).toHaveBeenCalledWith("web");
       if (rejection) {
         expect(req.Deny).toHaveBeenCalledWith(rejection);
         expect(req.Approve).not.toHaveBeenCalled();
@@ -1527,6 +1532,25 @@ describe("Test validation of Package CRs", () => {
     },
   );
 
+  it("denies a second exposure whose live Service selects protected pods", async () => {
+    const req = hostRequest();
+    req.Raw.spec!.network!.expose!.push({
+      host: "alias",
+      service: "alias",
+      port: 80,
+      selector: { app: "alias" },
+    });
+    getService.mockResolvedValueOnce({
+      items: ["web", "alias"].map(name => ({
+        metadata: { name },
+        spec: { selector: { app: "web" }, ports: [{ port: 80 }] },
+      })),
+    });
+    await validator(req);
+    expect(req.Deny).toHaveBeenCalledWith("Cannot isolate web from alias");
+    expect(req.Approve).not.toHaveBeenCalled();
+  });
+
   const internalRequest = (
     selector: Allow["selector"],
     serviceSelector: Record<string, string> = { app: "web" },
@@ -1536,7 +1560,9 @@ describe("Test validation of Package CRs", () => {
       { direction: Direction.Ingress, selector, remoteNamespace: "backend" },
     ];
     getService.mockResolvedValueOnce({
-      spec: { selector: serviceSelector, ports: [{ port: 80 }] },
+      items: [
+        { metadata: { name: "web" }, spec: { selector: serviceSelector, ports: [{ port: 80 }] } },
+      ],
     });
     return req;
   };

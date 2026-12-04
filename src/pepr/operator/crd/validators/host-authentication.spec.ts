@@ -4,7 +4,6 @@
  */
 import { beforeEach, expect, it } from "vitest";
 import { Expose, Protocol, Sso, UDSPackage } from "..";
-import { MethodElement } from "../generated/package-v1alpha1";
 import { hostPackage } from "../../fixtures/host-authentication";
 import { getEffectiveRedirectUris, getFqdn } from "../../controllers/domain-utils";
 import { validateHostAuthentication } from "./host-authentication";
@@ -19,8 +18,8 @@ beforeEach(() => {
 it("defaults the callback and keeps native and application callbacks separate", () => {
   expect(getEffectiveRedirectUris(pkg, browser)).toEqual([origin + "/authservice/callback"]);
   browser.authservice!.host!.excludedRoutes = [
-    { name: "git", methods: [MethodElement.Get], path: { suffix: "/info/refs" } },
-    { name: "lfs", methods: [MethodElement.Post], path: { contains: ".git/info/lfs/" } },
+    { name: "git", methods: ["GET"], path: { suffix: "/info/refs" } },
+    { name: "lfs", methods: ["POST"], path: { contains: ".git/info/lfs/" } },
   ];
   pkg.spec!.sso!.push({
     name: "native",
@@ -30,7 +29,7 @@ it("defaults the callback and keeps native and application callbacks separate", 
   expect(validateHostAuthentication(pkg)).toBeUndefined();
   browser.authservice!.host!.excludedRoutes!.push({
     name: "callback",
-    methods: [MethodElement.Get],
+    methods: ["GET"],
     path: { exact: "/authservice/callback" },
   });
   expect(validateHostAuthentication(pkg)).toMatch(/callback/);

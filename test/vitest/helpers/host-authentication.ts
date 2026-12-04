@@ -223,6 +223,7 @@ export function hostAuthenticationFixture(mode: string) {
       doc => doc.kind === "Service" && doc.metadata.name === "httpbin",
     );
     protectedService.spec.selector.version = "v1";
+    protectedService.spec.ports[0].targetPort = "http";
     await apply({
       apiVersion: "v1",
       kind: "List",

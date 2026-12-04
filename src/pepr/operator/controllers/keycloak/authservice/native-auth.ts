@@ -2,10 +2,14 @@
  * Copyright 2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
-import { Sso } from "../../../crd";
+import type { Sso } from "../../../crd";
 
 export const machineHeader = "x-uds-machine-token";
 export const browserHeader = "x-uds-authservice-token";
+export const httpMethod = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+// eslint-disable-next-line no-control-regex
+export const unsafeExclusionName = /[\x00-\x1f\x7f-\x9f]/;
+export const unsafeExclusionPath = /[^\x21-\x7e]|[%*?\\#;]|\/\/|(^|\/)\.{1,2}(\/|$)/;
 
 export type NativeAuthException = NonNullable<
   NonNullable<NonNullable<Sso["authservice"]>["host"]>["excludedRoutes"]
@@ -27,20 +31,13 @@ export function validateNativeAuthExceptions(
   for (const rule of rules) {
     if (Object.keys(rule).some(key => !["name", "methods", "path"].includes(key)))
       return "excludedRoutes only support name, methods, and path; header conditions are not authentication";
-    if (
-      !rule.name ||
-      names.has(rule.name) ||
-      !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(rule.name) ||
-      rule.name.length > 63
-    )
-      return "excludedRoutes require unique DNS-label names";
+    if (!rule.name || names.has(rule.name) || unsafeExclusionName.test(rule.name))
+      return "excludedRoutes require unique, nonempty names without control characters";
     names.add(rule.name);
     if (
       !rule.methods?.length ||
       new Set(rule.methods).size !== rule.methods.length ||
-      rule.methods.some(
-        m => !["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].includes(m),
-      )
+      rule.methods.some(m => !httpMethod.test(m))
     )
       return "excludedRoutes require explicit, unique HTTP methods";
     const entries = Object.entries(rule.path ?? {});
@@ -49,12 +46,9 @@ export function validateNativeAuthExceptions(
     const [kind, path] = entries[0];
     if (
       typeof path !== "string" ||
-      path.length < 2 ||
-      /[^\x21-\x7e]/.test(path) ||
+      unsafeExclusionPath.test(path) ||
       (kind !== "contains" && !path.startsWith("/")) ||
-      (kind === "contains" && (!path.includes("/") || !path.endsWith("/"))) ||
-      /[%*?\\#;\s]|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(path) ||
-      (kind === "prefix" && !path.endsWith("/"))
+      ((kind === "prefix" || kind === "contains") && !path.endsWith("/"))
     )
       return "excludedRoutes require literal paths without encodings, wildcards, ambiguous segments, or query parameters; exact/prefix/suffix paths must be absolute, and prefix/contains paths must end with /";
     if ([callback, "/logout"].some(value => matchesNativePath(rule.path, value)))

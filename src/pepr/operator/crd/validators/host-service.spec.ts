@@ -151,9 +151,12 @@ describe("host-protected Services", () => {
     ).toMatch(/selector labels/);
   });
 
-  it("rejects a named target port for a protected Service", async () => {
+  it("allows named target ports and denies rebinding a protected port to a different name", async () => {
     const service = svc("web", blue);
     service.spec!.ports = [{ port: 80, targetPort: "http" }];
-    expect(await validateHostService(request(service))).toMatch(/target port must be numeric/);
+    expect(await validateHostService(request(service))).toBe("allow");
+    const changed = structuredClone(service);
+    changed.spec!.ports![0].targetPort = "admin";
+    expect(await validateHostService(request(changed, service))).toMatch(/Withdraw.*target port/);
   });
 });

@@ -945,30 +945,20 @@ export interface Host {
 }
 
 export interface ExcludedRoute {
-  methods: MethodElement[];
+  methods: string[];
   name: string;
   /**
    * Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not
-   * participate in matching. Prefix and contains values end with /. Contains matches a
-   * literal protocol fragment across variable path segments.
+   * participate in matching. Exact, prefix, and suffix start with /. Prefix and contains end
+   * with /.
    */
   path: Path;
 }
 
-export enum MethodElement {
-  Delete = "DELETE",
-  Get = "GET",
-  Head = "HEAD",
-  Options = "OPTIONS",
-  Patch = "PATCH",
-  Post = "POST",
-  Put = "PUT",
-}
-
 /**
  * Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not
- * participate in matching. Prefix and contains values end with /. Contains matches a
- * literal protocol fragment across variable path segments.
+ * participate in matching. Exact, prefix, and suffix start with /. Prefix and contains end
+ * with /.
  */
 export interface Path {
   contains?: string;

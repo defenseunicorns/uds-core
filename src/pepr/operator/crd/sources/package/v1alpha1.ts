@@ -5,6 +5,11 @@
 
 import { V1CustomResourceDefinitionVersion, V1JSONSchemaProps } from "@kubernetes/client-node";
 
+import {
+  httpMethod,
+  unsafeExclusionName,
+  unsafeExclusionPath,
+} from "../../../controllers/keycloak/authservice/native-auth";
 import { advancedHTTP } from "../istio/virtualservice-v1";
 
 const AuthorizationSchema: V1JSONSchemaProps = {
@@ -392,37 +397,33 @@ const sso = {
                     name: {
                       type: "string",
                       minLength: 1,
-                      maxLength: 63,
-                      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                      not: { pattern: unsafeExclusionName.source },
                     },
                     methods: {
                       type: "array",
                       minItems: 1,
-                      maxItems: 7,
                       "x-kubernetes-list-type": "set",
                       items: {
                         type: "string",
-                        enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+                        pattern: httpMethod.source,
                       },
                     },
                     path: {
                       type: "object",
                       "x-kubernetes-preserve-unknown-fields": true,
-                      oneOf: [
-                        { required: ["exact"] },
-                        { required: ["prefix"] },
-                        { required: ["suffix"] },
-                        { required: ["contains"] },
-                      ],
+                      minProperties: 1,
+                      maxProperties: 1,
                       description:
-                        "Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not participate in matching. Prefix and contains values end with /. Contains matches a literal protocol fragment across variable path segments.",
+                        "Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not participate in matching. Exact, prefix, and suffix start with /. Prefix and contains end with /.",
                       properties: Object.fromEntries(
-                        ["exact", "prefix", "suffix", "contains"].map(key => [
-                          key,
-                          {
-                            type: "string",
-                            minLength: 2,
-                          },
+                        Object.entries({
+                          exact: "^/",
+                          prefix: "^/(.*/)?$",
+                          suffix: "^/",
+                          contains: "/$",
+                        }).map(([kind, pattern]) => [
+                          kind,
+                          { type: "string", pattern, not: { pattern: unsafeExclusionPath.source } },
                         ]),
                       ),
                     },

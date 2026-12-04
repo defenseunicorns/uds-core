@@ -6,21 +6,33 @@ import { isDeepStrictEqual } from "node:util";
 import { K8s, kind, PeprValidateRequest } from "pepr";
 import { Expose, IstioVirtualService, Phase, UDSPackage } from "..";
 import { matchesLabels, selectorsOverlap } from "../../controllers/istio/waypoint-utils";
+import { getHostExposure } from "../../controllers/utils";
 import { Direction, Mode, RemoteProtocol } from "../generated/package-v1alpha1";
+import { validateHostAuthentication } from "./host-authentication";
 
-export function protectedServiceError(pkg: UDSPackage, expose: Expose, service?: kind.Service) {
+const tcpPort = (service: kind.Service | undefined, port?: number) =>
+  service?.spec?.ports?.find(p => p.port === port && (p.protocol ?? "TCP") === "TCP");
+
+export function protectedServiceError(
+  pkg: UDSPackage,
+  expose: Expose,
+  service?: kind.Service,
+  previousService?: kind.Service,
+) {
   const selector = service?.spec?.selector;
   if (service?.spec?.type === "ExternalName" || !selector || !Object.keys(selector).length)
     return `Host authentication requires a selector-backed Service for ${expose.service}`;
   if (!Object.entries(expose.selector ?? {}).every(([key, value]) => selector[key] === value))
     return `Service ${expose.service} must include the Package exposure's selector labels`;
-  const port = service.spec?.ports?.find(
-    p => p.port === expose.port && (p.protocol ?? "TCP") === "TCP",
-  );
+  const port = tcpPort(service, expose.port);
   if (!port) return `Service ${expose.service} must expose TCP port ${expose.port}`;
   const targetPort = port.targetPort ?? port.port;
-  if (typeof targetPort !== "number" || targetPort !== (expose.targetPort ?? expose.port))
-    return `Service ${expose.service} target port must be numeric and match the Package exposure`;
+  // Named ports resolve per pod. Sidecar checks the configured numeric port at the workload.
+  if (typeof targetPort === "number" && targetPort !== (expose.targetPort ?? expose.port))
+    return `Service ${expose.service} target port must match the Package exposure`;
+  const previousPort = tcpPort(previousService, expose.port);
+  if (typeof targetPort === "string" && previousPort && previousPort.targetPort !== targetPort)
+    return `Withdraw the protected Package exposure before changing Service ${expose.service} to a different named target port`;
 
   if (pkg.spec?.network?.serviceMesh?.mode !== Mode.Sidecar) {
     const incompatible = (pkg.spec?.network?.allow ?? []).findIndex(
@@ -32,6 +44,46 @@ export function protectedServiceError(pkg: UDSPackage, expose: Expose, service?:
     );
     if (incompatible >= 0)
       return `Ambient host authentication requires network.allow[${incompatible}].selector to cover the full selector of Service ${expose.service}`;
+  }
+}
+
+export async function validateHostServices(pkg: UDSPackage, mode: "admission" | "reconcile") {
+  const error = validateHostAuthentication(pkg);
+  if (error) return error;
+  const targets = (pkg.spec?.sso ?? [])
+    .map(client => getHostExposure(pkg, client))
+    .filter(expose => expose !== undefined);
+  if (!targets.length) return;
+
+  const { items } = await K8s(kind.Service).InNamespace(pkg.metadata!.namespace!).Get();
+  for (const expose of targets) {
+    const service = items.find(s => s.metadata?.name === expose.service);
+    if (!service && mode === "admission") continue;
+    const serviceError = protectedServiceError(pkg, expose, service);
+    if (serviceError) return serviceError;
+    const selector = service!.spec!.selector!;
+
+    for (const other of pkg.spec?.network?.expose ?? []) {
+      if (other === expose || !other.service) continue;
+      const peer = items.find(s => s.metadata?.name === other.service);
+      if (!peer && mode === "admission") continue;
+      if (
+        peer?.spec?.type === "ExternalName" ||
+        !peer?.spec?.selector ||
+        selectorsOverlap(selector, peer.spec.selector)
+      )
+        return `Cannot isolate ${expose.service} from ${other.service}`;
+    }
+    if (
+      pkg.spec?.sso?.some(
+        client =>
+          client.enableAuthserviceSelector &&
+          selectorsOverlap(client.enableAuthserviceSelector, selector),
+      )
+    )
+      return `Legacy Authservice selector overlaps ${expose.service}`;
+
+    if (mode === "reconcile") expose.selector = selector;
   }
 }
 
@@ -90,7 +142,7 @@ export async function validateHostService(req: PeprValidateRequest<kind.Service>
       return req.Deny(`Wait for the Package to withdraw the protected route to Service ${name}`);
     if (deleting) continue;
     if (target) {
-      const error = protectedServiceError(pkg, target, service);
+      const error = protectedServiceError(pkg, target, service, old);
       if (error) return req.Deny(error);
       const client = clients.find(client => client.authservice!.host!.exposeHost === target.host)!;
       const previousSelector = old

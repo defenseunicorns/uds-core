@@ -1123,56 +1123,52 @@ spec:
                                     name:
                                       type: string
                                       minLength: 1
-                                      maxLength: 63
-                                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                                      not:
+                                        pattern: '[\x00-\x1f\x7f-\x9f]'
                                     methods:
                                       type: array
                                       minItems: 1
-                                      maxItems: 7
                                       x-kubernetes-list-type: set
                                       items:
                                         type: string
-                                        enum:
-                                          - GET
-                                          - HEAD
-                                          - POST
-                                          - PUT
-                                          - PATCH
-                                          - DELETE
-                                          - OPTIONS
+                                        pattern: ^[!#$%&'*+.^_`|~0-9A-Za-z-]+$
                                     path:
                                       type: object
                                       x-kubernetes-preserve-unknown-fields: true
-                                      oneOf:
-                                        - required:
-                                            - exact
-                                        - required:
-                                            - prefix
-                                        - required:
-                                            - suffix
-                                        - required:
-                                            - contains
+                                      minProperties: 1
+                                      maxProperties: 1
                                       description: >-
                                         Exactly one literal exact, prefix,
                                         suffix, or contains matcher. Query
                                         parameters do not participate in
-                                        matching. Prefix and contains values end
-                                        with /. Contains matches a literal
-                                        protocol fragment across variable path
-                                        segments.
+                                        matching. Exact, prefix, and suffix
+                                        start with /. Prefix and contains end
+                                        with /.
                                       properties:
                                         exact:
                                           type: string
-                                          minLength: 2
+                                          pattern: ^/
+                                          not:
+                                            pattern: >-
+                                              [^\x21-\x7e]|[%*?\\#;]|\/\/|(^|\/)\.{1,2}(\/|$)
                                         prefix:
                                           type: string
-                                          minLength: 2
+                                          pattern: ^/(.*/)?$
+                                          not:
+                                            pattern: >-
+                                              [^\x21-\x7e]|[%*?\\#;]|\/\/|(^|\/)\.{1,2}(\/|$)
                                         suffix:
                                           type: string
-                                          minLength: 2
+                                          pattern: ^/
+                                          not:
+                                            pattern: >-
+                                              [^\x21-\x7e]|[%*?\\#;]|\/\/|(^|\/)\.{1,2}(\/|$)
                                         contains:
                                           type: string
-                                          minLength: 2
+                                          pattern: /$
+                                          not:
+                                            pattern: >-
+                                              [^\x21-\x7e]|[%*?\\#;]|\/\/|(^|\/)\.{1,2}(\/|$)
                       enableAuthserviceSelector:
                         description: >-
                           Pod labels for selector-based Authservice protection.

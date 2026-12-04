@@ -1119,50 +1119,67 @@
     },
     "ExcludedRoute": {
       "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "methods": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/MethodElement"
-          }
-        },
-        "name": {
-          "type": "string",
-          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-        },
-        "path": {
-          "$ref": "#/definitions/Path",
-          "description": "Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not\nparticipate in matching. Prefix and contains values end with /. Contains matches a\nliteral protocol fragment across variable path segments."
-        }
-      },
       "required": [
-        "methods",
         "name",
+        "methods",
         "path"
       ],
-      "title": "ExcludedRoute"
-    },
-    "Path": {
-      "type": "object",
-      "additionalProperties": false,
       "properties": {
-        "contains": {
-          "type": "string"
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+          }
         },
-        "exact": {
-          "type": "string"
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+          },
+          "uniqueItems": true
         },
-        "prefix": {
-          "type": "string"
-        },
-        "suffix": {
-          "type": "string"
+        "path": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "description": "Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not participate in matching. Exact, prefix, and suffix start with /. Prefix and contains end with /.",
+          "properties": {
+            "exact": {
+              "type": "string",
+              "pattern": "^/",
+              "not": {
+                "pattern": "[^\\x21-\\x7e]|[%*?\\\\#;]|\\/\\/|(^|\\/)\\.{1,2}(\\/|$)"
+              }
+            },
+            "prefix": {
+              "type": "string",
+              "pattern": "^/(.*/)?$",
+              "not": {
+                "pattern": "[^\\x21-\\x7e]|[%*?\\\\#;]|\\/\\/|(^|\\/)\\.{1,2}(\\/|$)"
+              }
+            },
+            "suffix": {
+              "type": "string",
+              "pattern": "^/",
+              "not": {
+                "pattern": "[^\\x21-\\x7e]|[%*?\\\\#;]|\\/\\/|(^|\\/)\\.{1,2}(\\/|$)"
+              }
+            },
+            "contains": {
+              "type": "string",
+              "pattern": "/$",
+              "not": {
+                "pattern": "[^\\x21-\\x7e]|[%*?\\\\#;]|\\/\\/|(^|\\/)\\.{1,2}(\\/|$)"
+              }
+            }
+          },
+          "additionalProperties": false
         }
       },
-      "required": [],
-      "title": "Path",
-      "description": "Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not participate in matching. Prefix and contains values end with /. Contains matches a literal protocol fragment across variable path segments."
+      "additionalProperties": false
     },
     "Groups": {
       "type": "object",
@@ -1461,19 +1478,6 @@
       ],
       "title": "Mode",
       "description": "Set the service mesh mode for this package (namespace), defaults to ambient\nThe current service mesh mode for this package"
-    },
-    "MethodElement": {
-      "type": "string",
-      "enum": [
-        "GET",
-        "HEAD",
-        "POST",
-        "PUT",
-        "PATCH",
-        "DELETE",
-        "OPTIONS"
-      ],
-      "title": "MethodElement"
     },
     "ClientAuthenticatorType": {
       "type": "string",

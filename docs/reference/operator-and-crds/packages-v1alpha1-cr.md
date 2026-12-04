@@ -598,7 +598,7 @@ Valid Options: FROM_PROTOCOL_DEFAULT, FROM_REQUEST_PORT</td></tr><tr><td style="
     </tr>
   </thead>
   <tbody>
-    <tr><td style="white-space: nowrap;">name</td><td style="white-space: nowrap;">string</td><td></td></tr><tr><td style="white-space: nowrap;">methods</td><td style="white-space: nowrap;">Methods[] (enum):<ul><li><code>GET</code></li><li><code>HEAD</code></li><li><code>POST</code></li><li><code>PUT</code></li><li><code>PATCH</code></li><li><code>DELETE</code></li><li><code>OPTIONS</code></li></ul></td><td></td></tr><tr><td style="white-space: nowrap;">path</td><td style="white-space: nowrap;"><a href="#Path">Path</a></td><td>Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not participate in matching. Prefix and contains values end with /. Contains matches a literal protocol fragment across variable path segments.</td></tr>
+    <tr><td style="white-space: nowrap;">name</td><td style="white-space: nowrap;">string</td><td></td></tr><tr><td style="white-space: nowrap;">methods</td><td style="white-space: nowrap;">string[]</td><td></td></tr><tr><td style="white-space: nowrap;">path</td><td style="white-space: nowrap;"><a href="#Path">Path</a></td><td>Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not participate in matching. Exact, prefix, and suffix start with /. Prefix and contains end with /.</td></tr>
   </tbody>
 </table>
 </div>

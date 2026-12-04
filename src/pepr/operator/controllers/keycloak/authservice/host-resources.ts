@@ -12,9 +12,7 @@ import {
   UDSPackage,
 } from "../../../crd";
 import { TrafficExtension } from "../../../crd/generated/istio/trafficextension-v1alpha1";
-import { protectedServiceError } from "../../../crd/validators/host-service";
-import { validateHostAuthentication } from "../../../crd/validators/host-authentication";
-import { selectorsOverlap } from "../../istio/waypoint-utils";
+import { validateHostServices } from "../../../crd/validators/host-service";
 import { getFqdn } from "../../domain-utils";
 import { Component, setupLogger } from "../../../../logger";
 import { deleteResourceIfUnchanged, getHostExposure, retryWithDelay } from "../../utils";
@@ -31,41 +29,8 @@ const resourceTypes = {
 };
 
 export async function resolveHostSelectors(pkg: UDSPackage): Promise<void> {
-  const exposures = pkg.spec?.network?.expose ?? [];
-  const error = validateHostAuthentication(pkg);
+  const error = await validateHostServices(pkg, "reconcile");
   if (error) throw new Error(error);
-  const protectedExposures = (pkg.spec?.sso ?? [])
-    .map(sso => getHostExposure(pkg, sso))
-    .filter(expose => expose !== undefined);
-  if (!protectedExposures.length) return;
-
-  const services = await K8s(kind.Service).InNamespace(pkg.metadata!.namespace!).Get();
-  for (const expose of protectedExposures) {
-    const service = services.items.find(s => s.metadata?.name === expose.service);
-    const serviceError = protectedServiceError(pkg, expose, service);
-    if (serviceError) throw new Error(serviceError);
-    const selector = service!.spec!.selector!;
-
-    for (const other of exposures.filter(e => e !== expose && e.service)) {
-      const otherService = services.items.find(s => s.metadata?.name === other.service);
-      const otherSelector = otherService?.spec?.selector;
-      if (
-        otherService?.spec?.type === "ExternalName" ||
-        !otherSelector ||
-        selectorsOverlap(selector, otherSelector)
-      ) {
-        throw new Error(`Cannot isolate ${expose.service} from ${other.service}`);
-      }
-    }
-    if (
-      pkg.spec?.sso?.some(
-        s => s.enableAuthserviceSelector && selectorsOverlap(s.enableAuthserviceSelector, selector),
-      )
-    ) {
-      throw new Error(`Legacy Authservice selector overlaps ${expose.service}`);
-    }
-    expose.selector = selector;
-  }
 }
 
 export async function applyHostPolicies(pkg: UDSPackage): Promise<void> {
