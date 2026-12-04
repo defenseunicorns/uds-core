@@ -1,0 +1,189 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-host-auth-test-default
+  namespace: host-auth-test
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-host-auth-test-egress-dns-lookup-via-coredns
+  namespace: host-auth-test
+spec:
+  policyTypes:
+    - Egress
+  podSelector: {}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-host-auth-test-ingress-ambient-healthprobes
+  namespace: host-auth-test
+spec:
+  policyTypes:
+    - Ingress
+  podSelector: {}
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: >-
+    allow-host-auth-test-ingress-80-httpbin-v1-istio-tenant-gateway
+  namespace: host-auth-test
+spec:
+  policyTypes:
+    - Ingress
+  podSelector:
+    matchLabels:
+      istio.io/gateway-name: host-auth-test-browser-waypoint
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-tenant-gateway
+          podSelector:
+            matchLabels:
+              app: tenant-ingressgateway
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 15008
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: >-
+    allow-host-auth-test-egress-istiod-communication-for-host-auth-test-browser
+  namespace: host-auth-test
+spec:
+  policyTypes:
+    - Egress
+  podSelector:
+    matchLabels:
+      istio.io/gateway-name: host-auth-test-browser-waypoint
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+          podSelector:
+            matchLabels:
+              istio: pilot
+      ports:
+        - port: 15012
+          protocol: TCP
+        - port: 15008
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: >-
+    allow-host-auth-test-egress-allow-traffic-from-host-auth-test-browser-waypoint-to-app
+  namespace: host-auth-test
+spec:
+  policyTypes:
+    - Egress
+  podSelector:
+    matchLabels:
+      istio.io/gateway-name: host-auth-test-browser-waypoint
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: httpbin
+              version: v1
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: >-
+    allow-host-auth-test-ingress-allow-traffic-from-host-auth-test-browser-waypoint-to-app-pods
+  namespace: host-auth-test
+spec:
+  policyTypes:
+    - Ingress
+  podSelector:
+    matchLabels:
+      app: httpbin
+      version: v1
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              istio.io/gateway-name: host-auth-test-browser-waypoint
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: >-
+    allow-host-auth-test-ingress-allow-health-checks-from-monitoring-to-host-auth-test-browser-waypoint
+  namespace: host-auth-test
+spec:
+  policyTypes:
+    - Ingress
+  podSelector:
+    matchLabels:
+      istio.io/gateway-name: host-auth-test-browser-waypoint
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - port: 15020
+          protocol: TCP
+        - port: 15008
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-host-auth-test-ingress-80-httpbin-v1-metrics
+  namespace: host-auth-test
+spec:
+  policyTypes:
+    - Ingress
+  podSelector:
+    matchLabels:
+      istio.io/gateway-name: host-auth-test-browser-waypoint
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 15008
+          protocol: TCP

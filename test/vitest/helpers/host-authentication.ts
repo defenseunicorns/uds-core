@@ -210,14 +210,15 @@ export function hostAuthenticationFixture(mode: string) {
       });
     }
   };
-  async function deploy() {
+  async function deploy(packageSpec = spec) {
     await createNamespace(ns);
+    const services = packageSpec.network.expose.map(({ service }) => service);
     const docs = loadAllYaml(
       readFileSync(
         resolve(__dirname, "../../../src/test/app-ambient-authservice-tenant.yaml"),
         "utf8",
       ).replaceAll("authservice-ambient-test-app", ns),
-    ).filter(doc => ["httpbin", "httpbin2"].includes(doc.metadata?.name));
+    ).filter(doc => services.includes(doc.metadata?.name));
     // Match GitLab's narrower Service selector while retaining broader Package grants.
     const protectedService = docs.find(
       doc => doc.kind === "Service" && doc.metadata.name === "httpbin",
@@ -233,7 +234,7 @@ export function hostAuthenticationFixture(mode: string) {
       apiVersion: "uds.dev/v1alpha1",
       kind: "Package",
       metadata: { name: ns, namespace: ns },
-      spec,
+      spec: packageSpec,
     });
     // Wait for mesh enrollment so new app pods use the configured mesh mode.
     await vi.waitFor(
@@ -264,7 +265,7 @@ export function hostAuthenticationFixture(mode: string) {
       }
       await apply(doc);
     }
-    for (const name of ["httpbin", "httpbin2"])
+    for (const name of services)
       await kube(["rollout", "status", "deploy/" + name, "--timeout=180s"]);
     await waitForReconciliation();
   }
