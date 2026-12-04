@@ -15,13 +15,40 @@ tasks:
           codespell || true
           codespell -w
 
+  - name: renovate
+    description: Validate Renovate configuration in its pinned container runtime
+    inputs:
+      file:
+        description: Path to the Renovate configuration file
+        default: renovate.json
+    actions:
+      - description: Validate Renovate configuration
+        env:
+          - RENOVATE_FILE=${{ .inputs.file }}
+          - RENOVATE_IMAGE=ghcr.io/renovatebot/renovate:44.222.0@sha256:a8cb8222b49d15da701436954b7463427d535eae2203b294655c9a29675c47d1
+        cmd: |
+          set -eu
+          config_dir="$(cd "$(dirname "$RENOVATE_FILE")" && pwd -P)"
+          config_file="$config_dir/$(basename "$RENOVATE_FILE")"
+          printf 'Validating %s with %s\n' "$config_file" "$RENOVATE_IMAGE"
+          docker run --rm --interactive \
+            --user "$(id -u):$(id -g)" \
+            --entrypoint sh \
+            "$RENOVATE_IMAGE" -c '
+              set -eu
+              umask 077
+              config_dir="$(mktemp -d)"
+              cat > "$config_dir/renovate.json"
+              exec renovate-config-validator --strict --no-global "$config_dir/renovate.json"
+            ' < "$config_file"
+
   - name: check
     description: "Run linting checks"
     actions:
       - task: velero-crd-version-check
       - description: install pepr deps
         cmd: npm ci
-      - task: remote:renovate
+      - task: renovate
       - description: "Format check"
         cmd: npm run format:check
       - description: Build the Pepr module for values lint

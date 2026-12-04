@@ -60,6 +60,16 @@
   ],
   "packageRules": [
     {
+      "description": "Node-exporter chart appends -distroless; keep its Helm tag unsuffixed",
+      "matchDatasources": ["docker"],
+      "matchManagers": ["helm-values"],
+      "matchFileNames": [
+        "src/prometheus-stack/values/upstream/kube-prometheus-stack.yaml"
+      ],
+      "matchPackageNames": ["quay.io/prometheus/node-exporter"],
+      "extractVersion": "^(?<version>v\\d+\\.\\d+\\.\\d+)-distroless$"
+    },
+    {
       "description": "Skip Zarf registry placeholders; image override comments track the real registries",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["/^###ZARF_REGISTRY###\\//"],
