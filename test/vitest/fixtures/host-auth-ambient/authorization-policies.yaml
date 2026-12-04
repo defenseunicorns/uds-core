@@ -1,0 +1,182 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: host-auth-route-browser
+  namespace: istio-tenant-gateway
+spec:
+  selector:
+    matchLabels:
+      app: tenant-ingressgateway
+  action: CUSTOM
+  provider:
+    name: authservice
+  rules:
+    - to:
+        - operation:
+            hosts:
+              - host-auth-test.uds.dev
+              - host-auth-test.uds.dev:*
+      when:
+        - key: >-
+            experimental.envoy.filters.http.lua[uds_native_host-auth-test.uds.dev]
+          notValues:
+            - native
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: >-
+    protect-host-auth-test-ingress-8000-app-httpbin-version-v1-host-auth-test-browser-waypoint
+  namespace: host-auth-test
+spec:
+  action: ALLOW
+  selector:
+    matchLabels:
+      istio.io/gateway-name: host-auth-test-browser-waypoint
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway
+      to:
+        - operation:
+            ports:
+              - '8000'
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: >-
+    protect-host-auth-test-monitor-monitor-80-httpbin-host-auth-test-browser-waypoint
+  namespace: host-auth-test
+spec:
+  action: ALLOW
+  selector:
+    matchLabels:
+      istio.io/gateway-name: host-auth-test-browser-waypoint
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/kube-prometheus-stack-prometheus
+      to:
+        - operation:
+            ports:
+              - '80'
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-all-except-waypoint-host-auth-test-browser-waypoint
+  namespace: host-auth-test
+spec:
+  action: DENY
+  rules:
+    - from:
+        - source:
+            notPrincipals:
+              - >-
+                cluster.local/ns/host-auth-test/sa/host-auth-test-browser-waypoint
+  selector:
+    matchLabels:
+      app: httpbin
+      version: v1
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-from-host-auth-test-browser-waypoint
+  namespace: host-auth-test
+spec:
+  action: ALLOW
+  selector:
+    matchLabels:
+      app: httpbin
+      version: v1
+  rules:
+    - from:
+        - source:
+            principals:
+              - >-
+                cluster.local/ns/host-auth-test/sa/host-auth-test-browser-waypoint
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: host-auth-binding-workload
+  namespace: host-auth-test
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: host-auth-test-browser-waypoint
+  action: DENY
+  rules:
+    - to:
+        - operation:
+            notHosts:
+              - host-auth-test.uds.dev
+              - host-auth-test.uds.dev:*
+      from:
+        - source:
+            principals:
+              - cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway
+    - when:
+        - key: >-
+            experimental.envoy.filters.http.lua[uds_native_host-auth-binding]
+          values:
+            - browser
+        - key: request.auth.audiences
+          notValues:
+            - host-auth-test-browser
+      from:
+        - source:
+            principals:
+              - cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway
+    - when:
+        - key: >-
+            experimental.envoy.filters.http.lua[uds_native_host-auth-binding]
+          values:
+            - browser
+        - key: request.auth.claims[iss]
+          notValues:
+            - https://sso.uds.dev/realms/uds
+      from:
+        - source:
+            principals:
+              - cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway
+    - when:
+        - key: >-
+            experimental.envoy.filters.http.lua[uds_native_host-auth-binding]
+          notValues:
+            - browser
+            - native
+      from:
+        - source:
+            principals:
+              - cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway
+    - when:
+        - key: >-
+            experimental.envoy.filters.http.lua[uds_native_host-auth-binding]
+          values:
+            - browser
+        - key: request.auth.presenter
+          notValues:
+            - host-auth-test-browser
+      from:
+        - source:
+            principals:
+              - cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/kube-prometheus-stack-prometheus
+      to:
+        - operation:
+            ports:
+              - '80'
+            notPaths:
+              - /metrics

@@ -8,14 +8,17 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, MockedFunction, vi } from "vitest";
 import { Protocol, Sso, UDSPackage } from "../../crd";
+import { updateStatus } from "../../reconcilers";
 import { syncClient } from "./client-sync";
 import * as clientCredentials from "./clients/client-credentials";
+import { UDSConfig } from "../config/config";
 
 // Shared spy used inside the hoisted vi.mock factory for pepr's fetch. vi.hoisted
 // ensures it is initialized before the (also hoisted) mock factory runs.
 const { mockFetch } = vi.hoisted(() => ({
   mockFetch: vi.fn(),
 }));
+vi.mock("../../reconcilers", () => ({ updateStatus: vi.fn() }));
 
 // Mock the logger before importing the modules that use it
 vi.mock("../../../logger", () => ({
@@ -465,6 +468,60 @@ describe("syncClient secretConfig preservation", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each([
+    [undefined, "https://app.uds.dev/authservice/callback"],
+    [["https://app.uds.dev/custom-callback"], "https://app.uds.dev/custom-callback"],
+  ])("registers the effective host callback for %s", async (configured, expected) => {
+    const previousDomain = UDSConfig.domain;
+    UDSConfig.domain = "uds.dev";
+    try {
+      const pkg: UDSPackage = {
+        metadata: { name: "pkg", namespace: "ns" },
+        spec: { network: { expose: [{ host: "app" }] } },
+      };
+      const sso: Sso = {
+        clientId: "browser",
+        name: "Browser",
+        authservice: { host: { exposeHost: "app" } },
+        ...(configured === undefined ? {} : { redirectUris: configured }),
+      };
+      vi.mocked(clientCredentials.credentialsCreateOrUpdate).mockImplementationOnce(
+        async request => ({ ...mockClient, ...request, id: "client-uid" }),
+      );
+      const synced = await syncClient(sso, pkg);
+      expect(clientCredentials.credentialsCreateOrUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ redirectUris: [expected] }),
+      );
+      expect(synced.redirectUris).toEqual([expected]);
+    } finally {
+      UDSConfig.domain = previousDomain;
+    }
+  });
+
+  it("records a synchronized client for cleanup even when its Secret write fails", async () => {
+    const pkg: UDSPackage = {
+      metadata: { name: "pkg", namespace: "ns" },
+      status: { ssoClients: ["existing"] },
+    };
+    const sso = {
+      clientId: "browser",
+      name: "Browser",
+      authservice: { host: { exposeHost: "app" } },
+    };
+    vi.mocked(clientCredentials.credentialsCreateOrUpdate).mockResolvedValueOnce({
+      ...mockClient,
+      clientId: "browser",
+      id: "client-uid",
+      publicClient: false,
+    });
+    mockApply.mockRejectedValueOnce(new Error("Secret unavailable"));
+    await expect(syncClient(sso, pkg)).rejects.toThrow("Secret unavailable");
+    expect(updateStatus).toHaveBeenCalledWith(pkg, {
+      ssoClients: ["existing", "browser"],
+      authserviceClients: [{ clientId: "browser", selector: {} }],
+    });
   });
 
   it("should preserve secretConfig.name when creating K8s secret", async () => {

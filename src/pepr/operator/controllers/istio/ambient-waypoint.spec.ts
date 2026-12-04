@@ -462,11 +462,27 @@ describe("cleanupWaypointLabels", () => {
     // The finished message might not be in the implementation anymore
   });
 
-  it("should handle errors gracefully", async () => {
+  it("retains matching host Pods and Service aliases until the binding is withdrawn", async () => {
+    const pods = [createMockPod({ app: "web" }), createMockPod({ app: "old" })];
+    const services = [
+      createMockService({ app: "web" }),
+      createMockService({ app: "web", version: "v1" }),
+      createMockService({ app: "old" }),
+    ];
+    mockGet.mockResolvedValueOnce({ items: pods }).mockResolvedValueOnce({ items: services });
+    await cleanupWaypointLabels(namespace, waypointName, { app: "web" });
+    expect(mockPatch).toHaveBeenCalledTimes(2);
+    mockPatch.mockClear();
+    mockGet.mockResolvedValueOnce({ items: pods }).mockResolvedValueOnce({ items: services });
+    await cleanupWaypointLabels(namespace, waypointName);
+    expect(mockPatch).toHaveBeenCalledTimes(5);
+  });
+
+  it("propagates list failures so cleanup can retry", async () => {
     const testError = new Error("Test error");
     mockGet.mockRejectedValueOnce(testError);
 
-    await cleanupWaypointLabels(namespace, waypointName);
+    await expect(cleanupWaypointLabels(namespace, waypointName)).rejects.toThrow("Test error");
 
     expect(mockLog.error).toHaveBeenCalledWith(
       {
@@ -661,12 +677,57 @@ describe("reconcileExistingResources", () => {
     mockLog.error.mockClear();
   });
 
+  it("propagates host Pod enrollment failures for reconciliation retry", async () => {
+    const client = { ...ssoClient, authservice: { host: { exposeHost: "app" } } };
+    const pkg = createMockPackage("test-pkg", selector, "ambient", [client]);
+    pkg.spec!.network!.expose = [{ host: "app", service: "test-svc", port: 80, selector }];
+    mockGet
+      .mockResolvedValueOnce({ items: [] })
+      .mockResolvedValueOnce({ items: [createMockPod(selector)] });
+    mockPatch.mockRejectedValueOnce(new Error("enrollment failed"));
+    await expect(reconcileExistingResources(pkg, client, waypointName)).rejects.toThrow(
+      "enrollment failed",
+    );
+  });
+
   it("should warn and return if no namespace in package", async () => {
     const pkg = { ...createMockPackage("test-pkg"), metadata: {} };
     await reconcileExistingResources(pkg, ssoClient, waypointName);
     expect(mockLog.warn).toHaveBeenCalledWith({ pkg }, "No namespace found in package metadata");
     expect(mockGet).not.toHaveBeenCalled();
     expect(mockPatch).not.toHaveBeenCalled();
+  });
+
+  it("enrolls matching host Services and Pods without monitoring", async () => {
+    const client = {
+      ...ssoClient,
+      authservice: { host: { exposeHost: "app" } },
+    };
+    const pkg = createMockPackage("test-pkg", selector, "ambient", [client]);
+    pkg.spec!.network!.expose = [{ host: "app", service: "test-svc", port: 80, selector }];
+    // Mock K8s.Get for services and pods
+    const mockService = createMockService(selector);
+    const mockPod = createMockPod(selector);
+    mockGet
+      .mockResolvedValueOnce({
+        items: [
+          mockService,
+          createMockService({ ...selector, version: "v1" }),
+          createMockService({ app: "other" }),
+        ],
+      })
+      .mockResolvedValueOnce({ items: [mockPod, createMockPod({ app: "other" })] });
+    mockPatch.mockResolvedValue(undefined);
+
+    await reconcileExistingResources(pkg, client, waypointName);
+    expect(mockPatch).toHaveBeenCalledTimes(3);
+    vi.mocked(PackageStore.getPackageByNamespace).mockReturnValue(pkg);
+    const alias = createMockService({ ...selector, version: "v1" });
+    alias.metadata!.name = "internal-alias";
+    await reconcileService(alias);
+    await reconcilePod(mockPod);
+    for (const resource of [alias, mockPod])
+      expect(resource.metadata?.labels?.["istio.io/use-waypoint"]).toBe(waypointName);
   });
 
   it("should patch matching services and pods", async () => {

@@ -1,0 +1,129 @@
+/**
+ * Copyright 2026 Defense Unicorns
+ * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+ */
+import type { Sso } from "../../../crd";
+
+export const machineHeader = "x-uds-machine-token";
+export const browserHeader = "x-uds-authservice-token";
+export const httpMethod = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+// eslint-disable-next-line no-control-regex
+export const unsafeExclusionName = /[\x00-\x1f\x7f-\x9f]/;
+export const unsafeExclusionPath = /[^\x21-\x7e]|[%*?\\#;]|\/\/|(^|\/)\.{1,2}(\/|$)/;
+
+export type NativeAuthException = NonNullable<
+  NonNullable<NonNullable<Sso["authservice"]>["host"]>["excludedRoutes"]
+>[number];
+
+/** Keep admission matching identical to the generated Lua predicates. */
+function matchesNativePath(path: NativeAuthException["path"], value: string): boolean {
+  if (path.exact !== undefined) return value === path.exact;
+  if (path.prefix !== undefined) return value.startsWith(path.prefix);
+  if (path.suffix !== undefined) return value.endsWith(path.suffix);
+  return path.contains !== undefined && value.includes(path.contains);
+}
+
+export function validateNativeAuthExceptions(
+  rules: NativeAuthException[],
+  callback: string,
+): string | undefined {
+  const names = new Set<string>();
+  for (const rule of rules) {
+    if (Object.keys(rule).some(key => !["name", "methods", "path"].includes(key)))
+      return "excludedRoutes only support name, methods, and path; header conditions are not authentication";
+    if (!rule.name || names.has(rule.name) || unsafeExclusionName.test(rule.name))
+      return "excludedRoutes require unique, nonempty names without control characters";
+    names.add(rule.name);
+    if (
+      !rule.methods?.length ||
+      new Set(rule.methods).size !== rule.methods.length ||
+      rule.methods.some(m => !httpMethod.test(m))
+    )
+      return "excludedRoutes require explicit, unique HTTP methods";
+    const entries = Object.entries(rule.path ?? {});
+    if (entries.length !== 1 || !["exact", "prefix", "suffix", "contains"].includes(entries[0][0]))
+      return "excludedRoutes.path requires exactly one of exact, prefix, suffix, or contains";
+    const [kind, path] = entries[0];
+    if (
+      typeof path !== "string" ||
+      unsafeExclusionPath.test(path) ||
+      (kind !== "contains" && !path.startsWith("/")) ||
+      ((kind === "prefix" || kind === "contains") && !path.endsWith("/"))
+    )
+      return "excludedRoutes require literal paths without encodings, wildcards, ambiguous segments, or query parameters; exact/prefix/suffix paths must be absolute, and prefix/contains paths must end with /";
+    if ([callback, "/logout"].some(value => matchesNativePath(rule.path, value)))
+      return "excludedRoutes must not cover the Authservice callback or /logout";
+  }
+}
+
+/** Values are restricted to printable literals by admission. JSON quotes are valid Lua strings here. */
+export function nativeClassifier(
+  rules: NativeAuthException[],
+  metadataKey: string,
+  publishDecision = true,
+): string {
+  const tests = rules
+    .map(rule => {
+      const path = rule.path;
+      const predicate = (value: string) =>
+        path.exact !== undefined
+          ? `${value} == ${JSON.stringify(path.exact)}`
+          : path.prefix !== undefined
+            ? `${value}:sub(1, ${path.prefix.length}) == ${JSON.stringify(path.prefix)}`
+            : path.suffix !== undefined
+              ? `${value}:sub(-${path.suffix.length}) == ${JSON.stringify(path.suffix)}`
+              : `${value}:find(${JSON.stringify(path.contains)}, 1, true) ~= nil`;
+      const methods = rule.methods.map(m => `method == ${JSON.stringify(m)}`).join(" or ");
+      return `  if channel ~= "native" and (${methods}) and (${predicate("path")}) and (${predicate("decoded")}) then channel = "native"; rule = ${JSON.stringify(rule.name)} end`;
+    })
+    .join("\n");
+  return `  local headers = handle:headers()
+  local path = (headers:get(":path") or ""):match("^[^?]*")
+  local method = headers:get(":method")
+  local safeMethod = "OTHER"
+  for _, known in ipairs({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"}) do
+    if method == known then safeMethod = known end
+  end
+  handle:streamInfo():dynamicMetadata():set("uds.host_auth", "method", safeMethod)
+  -- Envoy has already normalized this path. Encoded separators remain literal.
+  -- Decoding is an additional safety check, not a way to create a matching path boundary.
+  local ambiguous = false
+  local decoded = path:gsub("%%(%x%x)", function(hex)
+    local byte = tonumber(hex, 16)
+    if byte == 46 or byte == 63 then ambiguous = true end
+    return string.char(byte)
+  end)
+  local index = 1
+  while index <= #decoded do
+    local lead = decoded:byte(index)
+    local remaining = 0
+    local minimum, maximum = 128, 191
+    if lead >= 128 then
+      if lead >= 194 and lead <= 223 then remaining = 1
+      elseif lead >= 224 and lead <= 239 then
+        remaining = 2
+        if lead == 224 then minimum = 160 elseif lead == 237 then maximum = 159 end
+      elseif lead >= 240 and lead <= 244 then
+        remaining = 3
+        if lead == 240 then minimum = 144 elseif lead == 244 then maximum = 143 end
+      else ambiguous = true; break end
+      if index + remaining > #decoded then ambiguous = true; break end
+      local second = decoded:byte(index + 1)
+      if second < minimum or second > maximum then ambiguous = true; break end
+      for offset = 2, remaining do
+        local continuation = decoded:byte(index + offset)
+        if continuation < 128 or continuation > 191 then ambiguous = true end
+      end
+    end
+    index = index + remaining + 1
+  end
+  if path:sub(1, 1) ~= "/" or decoded:find("%%") or decoded:find("\\\\") or decoded:find("//", 1, true) or decoded:find(";", 1, true) or decoded:find("%c") or decoded:match("/%.%.?/") or decoded:match("/%.%.?$") or ambiguous then
+    handle:respond({[":status"] = "400"}, "Ambiguous request path")
+    return
+  end
+  local channel = "browser"
+  local rule = "browser"
+${tests}
+${publishDecision ? `  handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify(metadataKey)}, channel)` : ""}
+`;
+}

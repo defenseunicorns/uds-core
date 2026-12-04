@@ -305,15 +305,16 @@ export async function reconcilePod(pod: a.Pod): Promise<void> {
 export async function cleanupWaypointLabels(
   namespace: string,
   waypointName: string,
+  retainSelector?: Record<string, string>,
 ): Promise<void> {
   log.info(`Starting cleanup of waypoint labels: namespace=${namespace}, waypoint=${waypointName}`);
 
   try {
     // Clean up pods with the waypoint label
-    await cleanupPodsWithWaypointLabel(namespace, waypointName);
+    await cleanupPodsWithWaypointLabel(namespace, waypointName, retainSelector);
 
     // Clean up services with the waypoint label
-    await cleanupServicesWithWaypointLabel(namespace, waypointName);
+    await cleanupServicesWithWaypointLabel(namespace, waypointName, retainSelector);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     log.error(
@@ -324,7 +325,7 @@ export async function cleanupWaypointLabels(
       },
       "Failed to clean up waypoint labels",
     );
-    // Don't throw here to allow other cleanup to continue
+    throw error;
   }
 }
 
@@ -334,6 +335,7 @@ export async function cleanupWaypointLabels(
 async function cleanupPodsWithWaypointLabel(
   namespace: string,
   waypointName: string,
+  retainPodSelector?: Record<string, string>,
 ): Promise<void> {
   const pods = await K8s(a.Pod)
     .InNamespace(namespace)
@@ -344,6 +346,7 @@ async function cleanupPodsWithWaypointLabel(
     pods.items.map(async pod => {
       const podName = pod.metadata?.name;
       if (!podName) return;
+      if (retainPodSelector && matchesLabels(pod.metadata?.labels ?? {}, retainPodSelector)) return;
 
       // Skip if pod is being deleted or doesn't have the label anymore
       if (pod.metadata?.deletionTimestamp) {
@@ -356,6 +359,7 @@ async function cleanupPodsWithWaypointLabel(
           name: podName,
           namespace,
         }).Patch([
+          { op: "test", path: "/metadata/labels/istio.io~1use-waypoint", value: waypointName },
           {
             op: "remove",
             path: "/metadata/labels/istio.io~1use-waypoint",
@@ -363,15 +367,7 @@ async function cleanupPodsWithWaypointLabel(
         ]);
         log.info({ namespace, podName, waypointName }, "Removed waypoint label from pod");
       } catch (error) {
-        log.error(
-          {
-            namespace,
-            podName,
-            waypointName,
-            error: error instanceof Error ? error.message : String(error),
-          },
-          "Failed to remove waypoint label from pod",
-        );
+        if (error?.status !== 404) throw error;
       }
     }),
   );
@@ -383,6 +379,7 @@ async function cleanupPodsWithWaypointLabel(
 async function cleanupServicesWithWaypointLabel(
   namespace: string,
   waypointName: string,
+  retainSelector?: Record<string, string>,
 ): Promise<void> {
   const services = await K8s(a.Service)
     .InNamespace(namespace)
@@ -392,7 +389,7 @@ async function cleanupServicesWithWaypointLabel(
   await Promise.all(
     services.items.map(async svc => {
       const svcName = svc.metadata?.name;
-      if (!svcName) return;
+      if (!svcName || (retainSelector && serviceMatchesSelector(svc, retainSelector))) return;
 
       // Skip if service is being deleted or doesn't have the label anymore
       if (svc.metadata?.deletionTimestamp) {
@@ -405,10 +402,10 @@ async function cleanupServicesWithWaypointLabel(
           name: svcName,
           namespace,
         }).Patch([
-          {
-            op: "remove",
-            path: "/metadata/labels/istio.io~1ingress-use-waypoint",
-          },
+          { op: "test", path: "/metadata/labels/istio.io~1use-waypoint", value: waypointName },
+          ...(svc.metadata?.labels?.["istio.io/ingress-use-waypoint"] !== undefined
+            ? [{ op: "remove" as const, path: "/metadata/labels/istio.io~1ingress-use-waypoint" }]
+            : []),
           {
             op: "remove",
             path: "/metadata/labels/istio.io~1use-waypoint",
@@ -416,15 +413,7 @@ async function cleanupServicesWithWaypointLabel(
         ]);
         log.info({ namespace, svcName, waypointName }, "Removed waypoint labels from service");
       } catch (error) {
-        log.error(
-          {
-            namespace,
-            svcName,
-            waypointName,
-            error: error instanceof Error ? error.message : String(error),
-          },
-          "Failed to remove waypoint labels from service",
-        );
+        if (error?.status !== 404) throw error;
       }
     }),
   );
@@ -449,17 +438,11 @@ export async function reconcileExistingResources(
       K8s(kind.Pod).InNamespace(namespace).Get(),
     ]);
 
-    const matchingServices = services.items.filter(svc =>
-      serviceMatchesSelector(svc, ssoClient.enableAuthserviceSelector!),
+    const selector = ssoClient.enableAuthserviceSelector!;
+    const matchingServices = services.items.filter(svc => serviceMatchesSelector(svc, selector));
+    const matchingPods = pods.items.filter(pod =>
+      matchesLabels(pod.metadata?.labels || {}, selector),
     );
-
-    const matchingPods = pods.items.filter(pod => {
-      const matches = matchesLabels(
-        pod.metadata?.labels || {},
-        ssoClient.enableAuthserviceSelector!,
-      );
-      return matches;
-    });
 
     log.debug(`Found resource to update with waypoint labels in ${namespace}`);
 
@@ -470,6 +453,9 @@ export async function reconcileExistingResources(
           name: svc.metadata!.name!,
           namespace: namespace,
         }).Patch([
+          ...(!svc.metadata?.labels
+            ? [{ op: "add" as const, path: "/metadata/labels", value: {} }]
+            : []),
           {
             op: "add",
             path: "/metadata/labels/istio.io~1ingress-use-waypoint",
@@ -482,6 +468,7 @@ export async function reconcileExistingResources(
           },
         ]);
       } catch (error) {
+        if (ssoClient.authservice) throw error;
         const errorMessage = error instanceof Error ? error.message : String(error);
         log.error({ errorMessage }, `Service reconciliation failed for ${namespace}`);
       }
@@ -503,6 +490,7 @@ export async function reconcileExistingResources(
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         log.info({ errorMessage }, `Pod reconciliation failed for ${namespace}`);
+        if (ssoClient.authservice) throw error;
       }
     }
   } catch (error) {
