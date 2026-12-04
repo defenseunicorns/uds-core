@@ -5,6 +5,7 @@
 import { kind, PeprValidateRequest } from "pepr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Direction, IstioVirtualService, Phase, UDSPackage } from "..";
+import { hostPackage } from "../../fixtures/host-authentication";
 import { protectedServiceError, validateHostService } from "./host-service";
 
 const { read } = vi.hoisted(() => ({ read: vi.fn() }));
@@ -20,12 +21,10 @@ vi.mock("pepr", async importOriginal => ({
   },
 }));
 
-const exposure = { host: "docs", service: "web", port: 80, selector: { app: "web" } };
-const client = { name: "Docs", clientId: "docs", authservice: { host: { exposeHost: "docs" } } };
 const blue = { app: "web", release: "blue" };
 const green = { app: "web", release: "green" };
 const svc = (name: string, selector: Record<string, string>): kind.Service => ({
-  metadata: { name, namespace: "docs" },
+  metadata: { name, namespace: "app" },
   spec: { selector, ports: [{ port: 80 }] },
 });
 
@@ -44,13 +43,11 @@ describe("host-protected Services", () => {
   let terminating: boolean;
   beforeEach(() => {
     terminating = false;
-    pkg = {
-      metadata: { name: "docs", namespace: "docs", uid: "uid", generation: 1 },
-      spec: {
-        network: { expose: [exposure, { service: "api", host: "api", selector: { app: "api" } }] },
-        sso: [client],
-      },
-      status: { observedGeneration: 1, authserviceClients: [{ clientId: "docs", selector: blue }] },
+    pkg = hostPackage();
+    pkg.spec!.network!.expose!.push({ service: "api", host: "api", selector: { app: "api" } });
+    pkg.status = {
+      observedGeneration: 1,
+      authserviceClients: [{ clientId: "browser", selector: blue }],
     };
     read.mockReset().mockImplementation(type => {
       if (type === UDSPackage) return { items: [pkg] };
@@ -62,7 +59,7 @@ describe("host-protected Services", () => {
           items: [
             {
               spec: {
-                http: [{ route: [{ destination: { host: "web.docs.svc.cluster.local" } }] }],
+                http: [{ route: [{ destination: { host: "web.app.svc.cluster.local" } }] }],
               },
             },
           ],
@@ -139,6 +136,7 @@ describe("host-protected Services", () => {
   });
 
   it("requires a selector-backed Service with the declared TCP port", () => {
+    const exposure = pkg.spec!.network!.expose![0];
     const service = svc("web", blue);
     service.spec!.type = "ExternalName";
     expect(protectedServiceError(pkg, exposure, service)).toMatch(/selector-backed/);

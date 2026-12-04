@@ -573,25 +573,19 @@ describe("purgeOrphans", () => {
   it.each(["conflict", "terminating", "promoted", "deleted"])(
     "verifies removal after a %s outcome and preserves newer generations",
     async outcome => {
-      const stale = {
+      const resource = (generation: string, name = "old") => ({
         apiVersion: "v1",
         kind: "Pod",
         metadata: {
-          name: "old",
-          uid: "old-uid",
+          name,
+          uid: "uid",
           resourceVersion: "1",
-          labels: { "uds/package": "pkg", "uds/generation": "1" },
+          labels: { "uds/package": "pkg", "uds/generation": generation },
         },
-      };
-      const newer = {
-        ...stale,
-        metadata: {
-          ...stale.metadata,
-          name: "new",
-          labels: { "uds/package": "pkg", "uds/generation": "3" },
-        },
-      };
-      const promoted = { ...newer, metadata: { ...newer.metadata, name: "old" } };
+      });
+      const stale = resource("1");
+      const newer = resource("3", "new");
+      const promoted = resource("3");
       const remaining: kind.Pod[] = [newer];
       if (outcome === "conflict") {
         kubernetesObjectApiMocks.delete.mockRejectedValueOnce({ code: 409 });

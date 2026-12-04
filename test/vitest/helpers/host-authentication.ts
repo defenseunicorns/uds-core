@@ -163,20 +163,13 @@ export function hostAuthenticationFixture(mode: string) {
       },
     ],
   };
+  const kube = (args: string[], namespace = ns) => kubectl(["-n", namespace, ...args]);
   const apply = (value: unknown) => kubectl(["apply", "-f", "-"], JSON.stringify(value));
   const patch = (kind: string, name: string, operations: unknown[]) =>
-    kubectl(["patch", kind, name, "-n", ns, "--type=json", "-p", JSON.stringify(operations)]);
-  const read = async (resource: string, selector?: string) =>
+    kube(["patch", kind, name, "--type=json", "-p", JSON.stringify(operations)]);
+  const read = async (resource: string, selector?: string, namespace = ns) =>
     JSON.parse(
-      await kubectl([
-        "get",
-        resource,
-        "-n",
-        ns,
-        ...(selector ? ["-l", selector] : []),
-        "-o",
-        "json",
-      ]),
+      await kube(["get", resource, ...(selector ? ["-l", selector] : []), "-o", "json"], namespace),
     );
   const readPackage = () => read(`package/${ns}`);
   const waitForReconciliation = async () =>
@@ -191,21 +184,19 @@ export function hostAuthenticationFixture(mode: string) {
       },
       { timeout: 240000, interval: 500 },
     );
-  const update = async () => {
-    await kubectl([
+  const update = async (nextSpec = spec, dryRun = false) => {
+    await kube([
       "patch",
-      "package",
-      ns,
-      "-n",
-      ns,
+      `package/${ns}`,
       "--type=merge",
+      ...(dryRun ? ["--dry-run=server"] : []),
       "-p",
-      JSON.stringify({ spec }),
+      JSON.stringify({ spec: nextSpec }),
     ]);
-    await waitForReconciliation();
+    if (!dryRun) await waitForReconciliation();
   };
-  async function deploy() {
-    await kubectl(["create", "namespace", ns]);
+  const createNamespace = async (name: string, labels: Record<string, string> = {}) => {
+    await apply({ apiVersion: "v1", kind: "Namespace", metadata: { name, labels } });
     if (!process.env.NATIVE_AUTH_TEST_IMAGE) {
       const secret = JSON.parse(
         await kubectl(["get", "secret", "private-registry", "-n", "zarf", "-o", "json"]),
@@ -213,11 +204,14 @@ export function hostAuthenticationFixture(mode: string) {
       await apply({
         apiVersion: "v1",
         kind: "Secret",
-        metadata: { name: "private-registry", namespace: ns },
+        metadata: { name: "private-registry", namespace: name },
         data: secret.data,
         type: secret.type,
       });
     }
+  };
+  async function deploy() {
+    await createNamespace(ns);
     const docs = loadAllYaml(
       readFileSync(
         resolve(__dirname, "../../../src/test/app-ambient-authservice-tenant.yaml"),
@@ -270,16 +264,16 @@ export function hostAuthenticationFixture(mode: string) {
       await apply(doc);
     }
     for (const name of ["httpbin", "httpbin2"])
-      await kubectl(["rollout", "status", "deploy/" + name, "-n", ns, "--timeout=180s"]);
+      await kube(["rollout", "status", "deploy/" + name, "--timeout=180s"]);
     await waitForReconciliation();
   }
   const cleanup = () =>
-    process.env.NATIVE_AUTH_KEEP_FIXTURES === "true"
-      ? Promise.resolve("")
-      : kubectl(["delete", "namespace", ns, "--ignore-not-found", "--wait=true", "--timeout=240s"]);
+    kubectl(["delete", "namespace", ns, "--ignore-not-found", "--wait=true", "--timeout=240s"]);
   const get = (path: string, headers: HeadersInit = {}) => hostRequest(origin + path, { headers });
   return {
     ns,
+    kube,
+    createNamespace,
     origin,
     browser,
     basic,

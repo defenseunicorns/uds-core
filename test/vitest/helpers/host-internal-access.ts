@@ -20,7 +20,9 @@ export async function checkInternalAccess(
   };
   const originalForward = host.forwardToken;
   let podIP: string;
-  const targets = ["service", "alias", "pod"] as const;
+  // Raw pod-IP HTTP already fails Sidecar mTLS routing without host protection.
+  const targets =
+    mode === "sidecar" ? (["service", "alias"] as const) : (["service", "alias", "pod"] as const);
   const clients = [
     { namespace: ns, name: "internal-good", access: "allowed" },
     { namespace: ns, name: "internal-other", access: "denied" },
@@ -49,18 +51,10 @@ try:
 except urllib.error.HTTPError as e: print(json.dumps({'status':e.code,'detail':e.read(160).decode(errors='replace')}))
 except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'status':0}))`;
     return JSON.parse(
-      await kubectl([
-        "exec",
-        client.name,
-        "-n",
+      await fixture.kube(
+        ["exec", client.name, "-c", "httpbin", "--", "python3", "-c", code],
         client.namespace,
-        "-c",
-        "httpbin",
-        "--",
-        "python3",
-        "-c",
-        code,
-      ]),
+      ),
     );
   };
   const assertAllowed = async (client: (typeof clients)[number]) => {
@@ -108,31 +102,12 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
         },
       });
     }
-    await fixture.apply({
-      apiVersion: "v1",
-      kind: "Namespace",
-      metadata: {
-        name: peer,
-        labels: {
-          "zarf.dev/agent": "ignore",
-          ...(mode === "sidecar"
-            ? { "istio-injection": "enabled" }
-            : { "istio.io/dataplane-mode": "ambient" }),
-        },
-      },
+    await fixture.createNamespace(peer, {
+      "zarf.dev/agent": "ignore",
+      ...(mode === "sidecar"
+        ? { "istio-injection": "enabled" }
+        : { "istio.io/dataplane-mode": "ambient" }),
     });
-    if (!process.env.NATIVE_AUTH_TEST_IMAGE) {
-      const secret = JSON.parse(
-        await kubectl(["get", "secret", "private-registry", "-n", "zarf", "-o", "json"]),
-      );
-      await fixture.apply({
-        apiVersion: "v1",
-        kind: "Secret",
-        metadata: { name: "private-registry", namespace: peer },
-        data: secret.data,
-        type: secret.type,
-      });
-    }
     // Pod selectors retain their normal meaning. No extra service-account field is required.
     host.forwardToken = true;
     spec.network.allow = [
@@ -177,8 +152,8 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
       },
     });
     const deployment = await fixture.read("deployment/httpbin");
-    const pods = await fixture.read("pods", "app=httpbin");
-    podIP = pods.items[0].status.podIP;
+    if (mode === "ambient")
+      podIP = (await fixture.read("pods", "app=httpbin")).items[0].status.podIP;
     for (const namespace of [ns, peer]) {
       // Only caller egress is supplied here. Ingress must come from the Package's real rules.
       await fixture.apply({
@@ -223,14 +198,10 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
     }
     await Promise.all(
       clients.map(client =>
-        kubectl([
-          "wait",
-          "pod/" + client.name,
-          "-n",
+        fixture.kube(
+          ["wait", "pod/" + client.name, "--for=condition=Ready", "--timeout=120s"],
           client.namespace,
-          "--for=condition=Ready",
-          "--timeout=120s",
-        ]),
+        ),
       ),
     );
     for (const client of [clients[0], clients[2]]) {
@@ -238,28 +209,14 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
     }
     await vi.waitFor(() => assertDenied(clients[1]), { timeout: 30000 });
     // Prove this caller can reach the app when its selector matches, then deny it again.
-    await kubectl([
-      "label",
-      "pod/internal-other",
-      "-n",
-      ns,
-      "client-access=allowed",
-      "--overwrite",
-    ]);
+    await fixture.kube(["label", "pod/internal-other", "client-access=allowed", "--overwrite"]);
     await vi.waitFor(() => assertAllowed(clients[1]), { timeout: 30000 });
-    await kubectl(["label", "pod/internal-other", "-n", ns, "client-access=denied", "--overwrite"]);
+    await fixture.kube(["label", "pod/internal-other", "client-access=denied", "--overwrite"]);
     if (mode === "ambient") {
       // A new caller pod avoids reusing the previously authorized Ambient connection.
-      await kubectl(["delete", "pod/internal-other", "-n", ns, "--wait=true", "--timeout=120s"]);
+      await fixture.kube(["delete", "pod/internal-other", "--wait=true", "--timeout=120s"]);
       await createClient(clients[1]);
-      await kubectl([
-        "wait",
-        "pod/internal-other",
-        "-n",
-        ns,
-        "--for=condition=Ready",
-        "--timeout=120s",
-      ]);
+      await fixture.kube(["wait", "pod/internal-other", "--for=condition=Ready", "--timeout=120s"]);
     }
     await vi.waitFor(() => assertDenied(clients[1]), { timeout: 30000 });
     for (const client of [clients[0], clients[2]]) await assertAllowed(client);
@@ -344,34 +301,7 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
         }
       }
     } finally {
-      if (mode === "sidecar") {
-        await kubectl([
-          "delete",
-          "destinationrule",
-          "internal-fresh-connections",
-          "-n",
-          ns,
-          "--ignore-not-found",
-        ]);
-      }
-      await kubectl([
-        "delete",
-        "networkpolicy",
-        "internal-client-egress",
-        "-n",
-        ns,
-        "--ignore-not-found",
-      ]);
-      for (const client of clients.filter(c => c.namespace === ns))
-        await kubectl([
-          "delete",
-          "pod",
-          client.name,
-          "-n",
-          ns,
-          "--ignore-not-found",
-          "--wait=false",
-        ]);
+      // The fixture owns cleanup of the local namespace and its temporary resources.
       await kubectl(["delete", "namespace", peer, "--ignore-not-found", "--wait=false"]);
     }
   }

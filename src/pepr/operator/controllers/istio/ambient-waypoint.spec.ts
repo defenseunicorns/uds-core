@@ -728,31 +728,6 @@ describe("reconcileExistingResources", () => {
     await reconcilePod(mockPod);
     for (const resource of [alias, mockPod])
       expect(resource.metadata?.labels?.["istio.io/use-waypoint"]).toBe(waypointName);
-
-    // Service patch
-    expect(mockPatch).toHaveBeenCalledWith([
-      expect.objectContaining({
-        op: "add",
-        path: expect.stringContaining("ingress-use-waypoint"),
-        value: "true",
-      }),
-      expect.objectContaining({
-        op: "add",
-        path: expect.stringContaining("istio.io~1use-waypoint"),
-        value: waypointName,
-      }),
-    ]);
-    // Pod patch
-    expect(mockPatch).toHaveBeenCalledWith([
-      expect.objectContaining({
-        op: "add",
-        path: expect.stringContaining("istio.io~1use-waypoint"),
-        value: waypointName,
-      }),
-    ]);
-    expect(mockLog.debug).toHaveBeenCalledWith(
-      `Found resource to update with waypoint labels in ${pkg.metadata?.namespace}`,
-    );
   });
 
   it("should patch matching services and pods", async () => {

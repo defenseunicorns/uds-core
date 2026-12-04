@@ -296,25 +296,32 @@ describe("istio-resources (ingress)", () => {
     expect(route.spec!.http![0].name).toContain("uds-host-retired-");
   });
 
-  it("retires duplicate owned catch-alls before publishing one route", async () => {
-    const pkg = protectedPackage();
-    let routes = ["old-a", "old-b"].map(name => catchall(name, "uds-host-auth-pkg-uid-6-0"));
-    listProtectedRoutes.mockImplementation(async () => ({ items: [...routes] }));
-    vi.spyOn(utils, "deleteResourceIfUnchanged").mockImplementation(async resource => {
-      routes = routes.filter(route => route.metadata!.name !== resource.metadata!.name);
-      return true;
-    });
-    vi.mocked(waitForHostRouteRetirement).mockImplementationOnce(async () => {
-      expect(routes).toHaveLength(0);
-    });
-    applyVS.mockImplementation(async payload => {
-      routes.push(structuredClone(payload));
-    });
-    await istioResources(pkg, "ns");
-    expect(routes).toHaveLength(1);
-    expect(routes[0].metadata!.name).toBe("old-a");
-    expect(applyVS).toHaveBeenCalledTimes(1);
-  });
+  it.each(["6", "7"])(
+    "retires duplicate owned catch-alls from generation %s before publishing",
+    async generation => {
+      const pkg = protectedPackage();
+      let routes = ["old-a", "old-b"].map(name => {
+        const route = catchall(name, `uds-host-auth-pkg-uid-${generation}-0`);
+        route.metadata!.labels!["uds/generation"] = generation;
+        return route;
+      });
+      listProtectedRoutes.mockImplementation(async () => ({ items: [...routes] }));
+      vi.spyOn(utils, "deleteResourceIfUnchanged").mockImplementation(async resource => {
+        routes = routes.filter(route => route.metadata!.name !== resource.metadata!.name);
+        return true;
+      });
+      vi.mocked(waitForHostRouteRetirement).mockImplementationOnce(async () => {
+        expect(routes).toHaveLength(0);
+      });
+      applyVS.mockImplementation(async payload => {
+        routes.push(structuredClone(payload));
+      });
+      await istioResources(pkg, "ns");
+      expect(routes).toHaveLength(1);
+      expect(routes[0].metadata!.name).toBe("old-a");
+      expect(applyVS).toHaveBeenCalledTimes(1);
+    },
+  );
   it("retries a failed route publication with the same name", async () => {
     const pkg = protectedPackage();
     const routes = new Map<string, IstioVirtualService>();

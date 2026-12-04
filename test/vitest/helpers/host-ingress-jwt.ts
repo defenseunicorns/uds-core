@@ -4,25 +4,17 @@
  */
 import { expect, vi } from "vitest";
 import { testIdentity } from "./host-jwt";
-import { kubectl, wireHostRequest } from "./host-authentication";
+import { hostAuthenticationFixture, wireHostRequest } from "./host-authentication";
 
 /** Exercise the deployed post-Authservice verifier with disposable signing keys.
  * The temporary filter stubs Authservice only for this fixture's private test path.
  * It returns after the ingress verifier, so a downstream denial cannot hide an ingress bypass.
  */
-export async function checkIngressJwt(ns: string, origin: string, clientId: string) {
+export async function checkIngressJwt(fixture: ReturnType<typeof hostAuthenticationFixture>) {
+  const { ns, origin, browser: clientId } = fixture;
   const namespace = "istio-tenant-gateway";
-  const filters = JSON.parse(
-    await kubectl([
-      "get",
-      "envoyfilters",
-      "-n",
-      namespace,
-      "-l",
-      `uds/package=${ns},uds/for=host-auth`,
-      "-o",
-      "json",
-    ]),
+  const filters = (
+    await fixture.read("envoyfilters", `uds/package=${ns},uds/for=host-auth`, namespace)
   ).items;
   const managed = filters.find(
     (f: { spec: { configPatches: { patch: { value: { name: string } } }[] } }) =>
@@ -115,7 +107,7 @@ end`,
       })
     ).status;
   try {
-    await kubectl(["apply", "-f", "-"], JSON.stringify(resource));
+    await fixture.apply(resource);
     await vi.waitFor(async () => expect(await request(jwt())).toBe(204), {
       timeout: 30000,
       interval: 500,
@@ -135,6 +127,6 @@ end`,
         expect([401, 403]).toContain(await request(token, http2));
     }
   } finally {
-    await kubectl(["delete", "envoyfilter", name, "-n", namespace, "--ignore-not-found"]);
+    await fixture.kube(["delete", "envoyfilter", name, "--ignore-not-found"], namespace);
   }
 }

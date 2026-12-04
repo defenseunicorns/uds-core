@@ -109,6 +109,7 @@ import { probe } from "../controllers/uptime/probe";
 import { retryWithDelay } from "../controllers/utils";
 import { UDSConfig } from "../controllers/config/config";
 import { Phase, UDSPackage } from "../crd";
+import { hostPackage } from "../fixtures/host-authentication";
 import { ExposeProtocol } from "../crd/generated/package-v1alpha1";
 import { packageFinalizer, packageReconciler } from "./package-reconciler";
 
@@ -214,9 +215,9 @@ describe("packageReconciler", () => {
         expect(networkPolicies).toHaveBeenCalled();
         expect(generateAuthorizationPolicies).not.toHaveBeenCalled();
         expect(enableIstio).not.toHaveBeenCalled();
-        expect(mockPatchStatus).toHaveBeenCalledWith(
-          expect.objectContaining({ status: expect.objectContaining({ phase: Phase.Retrying }) }),
-        );
+        expect(mockPatchStatus.mock.lastCall).toMatchObject([
+          { status: { phase: Phase.Retrying } },
+        ]);
       } finally {
         UDSConfig.isIdentityDeployed = identityDeployed;
       }
@@ -231,33 +232,24 @@ describe("packageReconciler", () => {
     async ({ legacy, expected }) => {
       const identityDeployed = UDSConfig.isIdentityDeployed;
       UDSConfig.isIdentityDeployed = true;
-      mockPackage.spec = {
-        network: {
-          expose: [{ host: "web", service: "web", port: 80, selector: { app: "web" } }],
-        },
-        sso: [
-          { name: "Browser", clientId: "browser", authservice: { host: { exposeHost: "web" } } },
-          ...(legacy
-            ? [{ name: "Legacy", clientId: "legacy", enableAuthserviceSelector: { app: "legacy" } }]
-            : []),
-        ],
-      };
+      mockPackage.spec = hostPackage().spec;
+      if (legacy)
+        mockPackage.spec!.sso!.push({
+          name: "Legacy",
+          clientId: "legacy",
+          enableAuthserviceSelector: { app: "legacy" },
+        });
       vi.mocked(keycloak).mockResolvedValueOnce(new Map());
       vi.mocked(generateAuthorizationPolicies).mockResolvedValueOnce([{}, {}, {}]);
       vi.mocked(authservice).mockResolvedValueOnce(
-        mockPackage.spec.sso!.map(sso => ({ clientId: sso.clientId, selector: {} })),
+        mockPackage.spec!.sso!.map(sso => ({ clientId: sso.clientId, selector: {} })),
       );
       try {
         await packageReconciler(mockPackage);
         expect(Log.error).not.toHaveBeenCalled();
-        expect(mockPatchStatus).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            status: expect.objectContaining({
-              phase: Phase.Ready,
-              authorizationPolicyCount: expected,
-            }),
-          }),
-        );
+        expect(mockPatchStatus.mock.lastCall).toMatchObject([
+          { status: { phase: Phase.Ready, authorizationPolicyCount: expected } },
+        ]);
       } finally {
         UDSConfig.isIdentityDeployed = identityDeployed;
       }
@@ -281,9 +273,7 @@ describe("packageReconciler", () => {
 
     expect(envoyGatewayResources).toHaveBeenCalledWith(mockPackage, "test-namespace");
     expect(Log.error).toHaveBeenCalledWith({ err: error }, expect.stringContaining("retrying"));
-    expect(mockPatchStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ status: expect.objectContaining({ phase: Phase.Retrying }) }),
-    );
+    expect(mockPatchStatus.mock.lastCall).toMatchObject([{ status: { phase: Phase.Retrying } }]);
   });
 
   test("retains the client inventory for retry when Keycloak deletion fails", async () => {
@@ -291,9 +281,7 @@ describe("packageReconciler", () => {
     vi.mocked(purgeSSOClients).mockRejectedValueOnce(new Error("Keycloak unavailable"));
     await packageReconciler(mockPackage);
     expect(purgeSSOClients).toHaveBeenCalledWith(mockPackage, []);
-    expect(mockPatchStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ status: expect.objectContaining({ phase: Phase.Retrying }) }),
-    );
+    expect(mockPatchStatus.mock.lastCall).toMatchObject([{ status: { phase: Phase.Retrying } }]);
     for (const [patch] of (mockPatchStatus as Mock).mock.calls) {
       expect(patch.status).not.toHaveProperty("ssoClients");
       expect(patch.status.phase).not.toBe(Phase.Ready);
