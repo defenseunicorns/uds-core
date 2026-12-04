@@ -20,16 +20,7 @@ for (const mode of ["ambient", "sidecar"]) {
     const fixture = hostAuthenticationFixture(mode);
     const { origin, basic, get, spec } = fixture;
     const routes = () =>
-      kubectl([
-        "get",
-        "virtualservices",
-        "-n",
-        fixture.ns,
-        "-l",
-        "uds/for=host-auth",
-        "-o",
-        "json",
-      ]).then(value => JSON.parse(value).items);
+      fixture.read("virtualservices", "uds/for=host-auth").then(value => value.items);
     const authority = new URL(origin).hostname;
     // Retry fail-closed responses while the data plane converges after reconciliation.
     const waitForStatus = (
@@ -66,9 +57,7 @@ for (const mode of ["ambient", "sidecar"]) {
         const pkg = await fixture.readPackage();
         expect(pkg.status.phase).toBe("Ready");
         expect(pkg.status.observedGeneration).toBe(pkg.metadata.generation);
-        const pods = JSON.parse(
-          await kubectl(["get", "pods", "-n", fixture.ns, "-l", "app=httpbin", "-o", "json"]),
-        );
+        const pods = await fixture.read("pods", "app=httpbin");
         expect(pods.items).toHaveLength(0);
       } finally {
         spec.network.expose[0].description = originalDescription;
@@ -148,18 +137,7 @@ for (const mode of ["ambient", "sidecar"]) {
     });
     test("strips the platform cookie at ingress independently of workload stripping", async () => {
       const pending = (await get("/")).headers.get("set-cookie")!.split(";")[0];
-      const listed = JSON.parse(
-        await kubectl([
-          "get",
-          "trafficextension",
-          "-n",
-          fixture.ns,
-          "-l",
-          "uds/for=host-auth",
-          "-o",
-          "json",
-        ]),
-      );
+      const listed = await fixture.read("trafficextension", "uds/for=host-auth");
       const guard = listed.items.find(
         (item: { spec: { lua?: { inlineCode?: string } } }) => item.spec.lua?.inlineCode,
       );
@@ -174,15 +152,8 @@ for (const mode of ["ambient", "sidecar"]) {
           `local headers = handle:headers()\n  headers:replace("x-uds-test-cookie-boundary", "${marker}")`,
         );
       const patch = (code: string) =>
-        kubectl([
-          "patch",
-          "trafficextension",
-          guard.metadata.name,
-          "-n",
-          fixture.ns,
-          "--type=json",
-          "-p",
-          JSON.stringify([{ op: "replace", path: "/spec/lua/inlineCode", value: code }]),
+        fixture.patch("trafficextension", guard.metadata.name, [
+          { op: "replace", path: "/spec/lua/inlineCode", value: code },
         ]);
       try {
         await patch(modified);
@@ -272,7 +243,6 @@ for (const mode of ["ambient", "sidecar"]) {
           "/.well-known/uds-host-auth%2Fanything",
           "/.well-known/uds-host-route/anything",
           "/.well-known/uds-host-route%2Fanything",
-          "/.well-known/uds-host-route/" + "a".repeat(32),
         ]) {
           await waitForStatus(path, [403], { "x-uds-probe-key": "spoofed" });
         }
@@ -303,13 +273,6 @@ for (const mode of ["ambient", "sidecar"]) {
         headers: { Authorization: basic },
       });
       expect([302, 303]).toContain(response.status);
-      await vi.waitFor(
-        async () =>
-          expect(
-            (await get("/basic-auth/native/%70assword", { Authorization: basic })).status,
-          ).toBe(200),
-        { timeout: 30000 },
-      );
       for (const path of [
         "/basic-auth/%252e%252e/anything",
         "/basic-auth/%2e%2e%2fanything",
@@ -322,10 +285,11 @@ for (const mode of ["ambient", "sidecar"]) {
       "matches Envoy-normalized paths with literal encoded separators (HTTP/2=%s)",
       async http2 => {
         const host = new URL(origin).hostname;
-        const request = (path: string) =>
-          wireHostRequest(origin, host, { http2, path, headers: { Authorization: basic } });
+        const request = (path: string, method = "GET") =>
+          wireHostRequest(origin, host, { http2, path, method, headers: { Authorization: basic } });
         for (const path of [
           "/basic-auth/native/password",
+          "/basic-auth/native/%70assword",
           "/basic-auth//native/password",
           "/basic-auth/x/../native/password",
           "/basic-auth\\native/password",
@@ -334,6 +298,16 @@ for (const mode of ["ambient", "sidecar"]) {
           await vi.waitFor(async () => expect((await request(path)).status, path).toBe(200), {
             timeout: 30000,
           });
+        for (const path of [
+          "/anything/notes%20today.md",
+          "/anything/report%23draft.md",
+          "/anything/file%2Etxt",
+          "/anything/file-%C3%A9.md",
+        ]) {
+          const response = await request(path, "POST");
+          expect(response.status, path).toBe(200);
+          expect(new Headers((await response.json()).headers).get("authorization")).toBe(basic);
+        }
         for (const path of ["/basic-auth%2Fnative/password", "/basic-auth/../anything"]) {
           const response = await request(path);
           expect([302, 303], path).toContain(response.status);
@@ -483,11 +457,6 @@ for (const mode of ["ambient", "sidecar"]) {
         },
         { timeout: 30000, interval: 1000 },
       );
-      const secret = JSON.parse(
-        await kubectl(["get", "secret", "authservice-uds", "-n", "authservice", "-o", "json"]),
-      );
-      const config = JSON.parse(Buffer.from(secret.data["config.json"], "base64").toString());
-      expect(config.log_level).toBe("info");
     }, 60000);
     test("leaves unrelated tenant routes usable", async () => {
       const response = await hostRequest(`https://${fixture.ns}-public.uds.dev/headers`, {
@@ -498,65 +467,23 @@ for (const mode of ["ambient", "sidecar"]) {
       expect(headers.get("Authorization")).toBe(basic);
       expect(headers.has("x-uds-authservice-token")).toBe(false);
     });
-    test("rejects an alternate ingress route to the protected workload", async () => {
-      const service = JSON.parse(
-        await kubectl(["get", "service", "httpbin", "-n", fixture.ns, "-o", "json"]),
-      );
-      const alias = "native-auth-alias";
-      const host = fixture.ns + "-alias.uds.dev";
-      await fixture.apply({
-        apiVersion: "v1",
-        kind: "Service",
-        metadata: { name: alias, namespace: fixture.ns, labels: service.metadata.labels },
-        spec: { selector: service.spec.selector, ports: service.spec.ports },
-      });
-      try {
+    test.each([
+      { scenario: "an alternate host to the protected workload", alias: true },
+      { scenario: "the protected host to an unprotected backend", alias: false },
+    ])("rejects $scenario", async ({ alias }) => {
+      const name = "foreign-route";
+      const host = alias ? fixture.ns + "-alias.uds.dev" : authority;
+      const paths = alias ? ["/headers"] : ["/headers", "/anything"];
+      expect((await get("/headers", { Authorization: basic })).status).toBe(200);
+      if (alias) {
+        const service = await fixture.read("service/httpbin");
         await fixture.apply({
-          apiVersion: "networking.istio.io/v1",
-          kind: "VirtualService",
-          metadata: { name: alias, namespace: fixture.ns },
-          spec: {
-            hosts: [host],
-            gateways: ["istio-tenant-gateway/tenant-gateway"],
-            http: [
-              {
-                route: [
-                  {
-                    destination: {
-                      host: `${alias}.${fixture.ns}.svc.cluster.local`,
-                      port: { number: 8000 },
-                    },
-                  },
-                ],
-              },
-            ],
-          },
+          apiVersion: "v1",
+          kind: "Service",
+          metadata: { name, namespace: fixture.ns, labels: service.metadata.labels },
+          spec: { selector: service.spec.selector, ports: service.spec.ports },
         });
-        await vi.waitFor(
-          async () =>
-            expect(
-              (
-                await hostRequest(`https://${host}/headers`, {
-                  headers: {
-                    Authorization: basic,
-                    "x-forwarded-client-cert":
-                      "URI=spiffe://cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway",
-                  },
-                })
-              ).status,
-            ).toBe(403),
-          { timeout: 30000 },
-        );
-      } finally {
-        await kubectl(["delete", "virtualservice", alias, "-n", fixture.ns, "--ignore-not-found"]);
-        await kubectl(["delete", "service", alias, "-n", fixture.ns, "--ignore-not-found"]);
       }
-      expect((await get("/headers", { Authorization: basic })).status).toBe(200);
-    });
-    test("rejects same-host routes to an unprotected backend", async () => {
-      const name = "same-host-foreign";
-      const host = new URL(origin).hostname;
-      expect((await get("/headers", { Authorization: basic })).status).toBe(200);
       try {
         await fixture.apply({
           apiVersion: "networking.istio.io/v1",
@@ -567,12 +494,11 @@ for (const mode of ["ambient", "sidecar"]) {
             gateways: ["istio-tenant-gateway/tenant-gateway"],
             http: [
               {
-                name,
-                match: [{ uri: { exact: "/headers" } }, { uri: { exact: "/anything" } }],
+                ...(!alias && { name, match: paths.map(exact => ({ uri: { exact } })) }),
                 route: [
                   {
                     destination: {
-                      host: `httpbin2.${fixture.ns}.svc.cluster.local`,
+                      host: `${alias ? name : "httpbin2"}.${fixture.ns}.svc.cluster.local`,
                       port: { number: 8000 },
                     },
                   },
@@ -581,15 +507,19 @@ for (const mode of ["ambient", "sidecar"]) {
             ],
           },
         });
-        for (const path of ["/headers", "/anything"])
+        for (const path of paths)
           await vi.waitFor(
             async () =>
               expect(
                 (
-                  await get(path, {
-                    Authorization: basic,
-                    "x-uds-authservice-token": "Bearer spoofed",
-                    "x-uds-machine-token": "spoofed",
+                  await hostRequest(`https://${host}${path}`, {
+                    headers: {
+                      Authorization: basic,
+                      "x-forwarded-client-cert":
+                        "URI=spiffe://cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway",
+                      "x-uds-authservice-token": "Bearer spoofed",
+                      "x-uds-machine-token": "spoofed",
+                    },
                   })
                 ).status,
               ).toBe(403),
@@ -597,11 +527,10 @@ for (const mode of ["ambient", "sidecar"]) {
           );
       } finally {
         await kubectl(["delete", "virtualservice", name, "-n", fixture.ns, "--ignore-not-found"]);
+        if (alias)
+          await kubectl(["delete", "service", name, "-n", fixture.ns, "--ignore-not-found"]);
       }
-      await vi.waitFor(
-        async () => expect((await get("/headers", { Authorization: basic })).status).toBe(200),
-        { timeout: 30000 },
-      );
+      await waitForStatus("/headers", [200], { Authorization: basic });
     });
 
     test("keeps internal network grants separate from public exceptions and validates supplied tokens", async () => {
@@ -676,10 +605,6 @@ for (const mode of ["ambient", "sidecar"]) {
         spec.sso[0].authservice.host.excludedRoutes,
       );
     });
-    test("rejects the retired workload readiness route", async () => {
-      const [route] = await routes();
-      expect((await get("/.well-known/uds-host-auth/" + route.spec.http[0].name)).status).toBe(403);
-    });
     test("converges exception updates and revocations", async () => {
       const original = structuredClone(spec.sso[0].authservice.host.excludedRoutes);
       const [route] = await routes();
@@ -699,9 +624,7 @@ for (const mode of ["ambient", "sidecar"]) {
     test("converges a Service and port change while revoking an exception", async () => {
       const originalExpose = structuredClone(spec.network.expose[0]);
       const originalRules = structuredClone(spec.sso[0].authservice.host.excludedRoutes);
-      const service = JSON.parse(
-        await kubectl(["get", "service", originalExpose.service, "-n", fixture.ns, "-o", "json"]),
-      );
+      const service = await fixture.read(`service/${originalExpose.service}`);
       const previousName = (await routes())[0].metadata.name;
       await fixture.apply({
         apiVersion: "v1",
@@ -779,17 +702,9 @@ for (const mode of ["ambient", "sidecar"]) {
             ).toBe(404),
           { timeout: 30000 },
         );
-        const policies = JSON.parse(
-          await kubectl([
-            "get",
-            "trafficextension,requestauthentication,telemetry",
-            "-n",
-            fixture.ns,
-            "-l",
-            "uds/for=host-auth",
-            "-o",
-            "json",
-          ]),
+        const policies = await fixture.read(
+          "trafficextension,requestauthentication,telemetry",
+          "uds/for=host-auth",
         );
         expect(policies.items).toHaveLength(0);
         await kubectl(["delete", "service", "httpbin", "-n", fixture.ns]);

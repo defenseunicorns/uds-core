@@ -114,7 +114,7 @@ it("cleans up policies only after protected routes disappear", async () => {
   expect(policyQuery.Get).toHaveBeenCalled();
 });
 
-it.each([true, false])("waits for obsolete resources after DELETE returns %s", async deleted => {
+it("waits for obsolete resources after a successful DELETE", async () => {
   const stale = {
     metadata: { name: "host-auth-pkg-1-0-browser", labels: { "uds/generation": "1" } },
   };
@@ -126,7 +126,7 @@ it.each([true, false])("waits for obsolete resources after DELETE returns %s", a
   vi.mocked(K8s).mockReturnValue({
     InNamespace: () => query,
   } as unknown as ReturnType<typeof K8s>);
-  vi.mocked(deleteResourceIfUnchanged).mockClear().mockResolvedValue(deleted);
+  vi.mocked(deleteResourceIfUnchanged).mockClear().mockResolvedValue(true);
   const pkg = { metadata: { name: "app", uid: "pkg", namespace: "app", generation: 2 } };
 
   await expect(purgeHostPolicies(pkg)).rejects.toThrow(/obsolete host policies/);

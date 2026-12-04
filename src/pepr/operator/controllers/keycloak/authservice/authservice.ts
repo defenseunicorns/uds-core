@@ -15,10 +15,9 @@ import {
 import { AuthserviceClient, Mode } from "../../../crd/generated/package-v1alpha1";
 import { cleanupWaypointLabels, setupAmbientWaypoint } from "../../istio/ambient-waypoint";
 import { getWaypointName } from "../../istio/waypoint-utils";
-import { getAuthserviceClients, getHostExposure, purgeOrphans } from "../../utils";
+import { getAuthserviceClients, purgeOrphans } from "../../utils";
 import { Client } from "../types";
 import { UDSConfig, updatePolicy } from "./authorization-policy";
-import { computeMonitorExemptions } from "../../monitoring/monitor-exemptions";
 import { getAuthserviceConfig, operatorConfig, updateAuthServiceSecret } from "./config";
 import {
   Action,
@@ -139,17 +138,10 @@ export async function purgeAuthserviceClients(
   if (!pkg.metadata?.namespace) return;
   for (const client of newAuthserviceClients) {
     const sso = pkg.spec?.sso?.find(s => s.clientId === client.clientId);
-    const host = sso && getHostExposure(pkg, sso);
     const previous = prevClients.find(c => c.clientId === client.clientId);
     const waypoint = getWaypointName(client.clientId);
-    if (currentMeshMode === Mode.Ambient && host) {
-      // A replacement Service can select the same pods as the retired Service.
-      await cleanupWaypointLabels(
-        pkg.metadata.namespace,
-        waypoint,
-        host.service,
-        computeMonitorExemptions(pkg, host.selector!, true).length ? host.selector : undefined,
-      );
+    if (currentMeshMode === Mode.Ambient && sso?.authservice) {
+      await cleanupWaypointLabels(pkg.metadata.namespace, waypoint, client.selector);
     } else if (
       previous &&
       (meshModeChanged || JSON.stringify(previous.selector) !== JSON.stringify(client.selector))

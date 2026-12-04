@@ -8,8 +8,7 @@ import {
   Phase,
 } from "../../../crd/generated/istio/trafficextension-v1alpha1";
 import { stripHostSessionCookie } from "./host-session-cookie";
-import { browserHeader, machineHeader } from "./host-authentication-policies";
-import { NativeAuthException, nativeClassifier } from "./native-auth";
+import { browserHeader, machineHeader, NativeAuthException, nativeClassifier } from "./native-auth";
 import { probePrefix, routeProbePrefix } from "./host-probe-paths";
 
 export function buildWorkloadFilter(

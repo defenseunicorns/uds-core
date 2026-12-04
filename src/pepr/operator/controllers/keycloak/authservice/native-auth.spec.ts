@@ -4,11 +4,7 @@
  */
 import { MethodElement } from "../../../crd/generated/package-v1alpha1";
 import { describe, expect, it } from "vitest";
-import {
-  matchesNativePath,
-  NativeAuthException,
-  validateNativeAuthExceptions,
-} from "./native-auth";
+import { NativeAuthException, validateNativeAuthExceptions } from "./native-auth";
 
 const rule: NativeAuthException = {
   name: "git",
@@ -38,6 +34,7 @@ describe("native authentication exception admission", () => {
     { exact: "/authservice/callback" },
     { suffix: "/callback" },
     { prefix: "/authservice/" },
+    { contains: "authservice/" },
     { exact: "/logout" },
   ])("rejects unsafe or reserved paths %j", path => {
     expect(check([{ ...rule, path }])).toBeTypeOf("string");
@@ -61,17 +58,5 @@ describe("native authentication exception admission", () => {
     for (const kind of ["exact", "prefix", "suffix", "contains"] as const) {
       expect(check([{ ...rule, path: { [kind]: "/" + "a".repeat(1024) + "/" } }])).toBeUndefined();
     }
-  });
-  it("preserves segment boundaries and supports nested Git repositories", () => {
-    expect(
-      matchesNativePath(
-        { contains: ".git/info/lfs/" },
-        "/group/nested/repo.git/info/lfs/objects/batch",
-      ),
-    ).toBe(true);
-    expect(matchesNativePath(rule.path, "/group/nested/repo.git/info/refs")).toBe(true);
-    expect(matchesNativePath(rule.path, "/group/repo.git/info/refs/extra")).toBe(false);
-    expect(matchesNativePath({ prefix: "/api/" }, "/api-admin/users")).toBe(false);
-    expect(matchesNativePath({ exact: "/v2/" }, "/v2/private/manifests/latest")).toBe(false);
   });
 });

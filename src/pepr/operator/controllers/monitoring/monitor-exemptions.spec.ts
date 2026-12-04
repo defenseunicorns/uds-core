@@ -14,22 +14,21 @@ it("leaves policies unscoped when there are no monitor endpoints", () => {
   expect(buildMonitorOperations([])).toEqual({ metrics: [], nonMetrics: [] });
 });
 
-it("groups paths once and preserves default paths and missing-port behavior", () => {
+it("groups normalized endpoints by port and removes duplicate paths", () => {
   expect(
     buildMonitorOperations([
-      { port: "80" },
+      { port: "80", path: "/metrics" },
       { port: "80", path: "/custom" },
       { port: "80", path: "/custom" },
-      { port: "90" },
-      { path: "/ignored" },
+      { port: "90", path: "/metrics" },
     ]),
   ).toEqual({
     metrics: [
-      { operation: { ports: ["80"], paths: ["/custom"] } },
+      { operation: { ports: ["80"], paths: ["/metrics", "/custom"] } },
       { operation: { ports: ["90"], paths: ["/metrics"] } },
     ],
     nonMetrics: [
-      { operation: { ports: ["80"], notPaths: ["/custom"] } },
+      { operation: { ports: ["80"], notPaths: ["/metrics", "/custom"] } },
       { operation: { ports: ["90"], notPaths: ["/metrics"] } },
       { operation: { notPorts: ["80", "90"] } },
     ],

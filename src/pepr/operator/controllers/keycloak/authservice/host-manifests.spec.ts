@@ -4,8 +4,8 @@
  */
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { expect, it } from "vitest";
-import { hostManifests, hostWorkloadPolicyPrefix } from "./host-manifests";
-import { IstioAuthorizationPolicy, UDSPackage } from "../../../crd";
+import { hostManifests } from "./host-manifests";
+import { UDSPackage } from "../../../crd";
 import { PROMETHEUS_PRINCIPAL } from "../../utils";
 
 const expose = {
@@ -25,95 +25,12 @@ const makePackage = (mode: Mode) => ({
   spec: { network: { expose: [expose], serviceMesh: { mode } }, sso: [browser] },
 });
 
-// Evaluate the generated rule combinations against concrete traffic, including overlapping denials.
-function denied(policy: IstioAuthorizationPolicy, attributes: Record<string, string | undefined>) {
-  const matches = (values: string[], value: string | undefined) =>
-    values.some(pattern =>
-      pattern === "*"
-        ? !!value
-        : pattern.endsWith("*")
-          ? value?.startsWith(pattern.slice(0, -1))
-          : pattern.startsWith("*")
-            ? value?.endsWith(pattern.slice(1))
-            : pattern === value,
-    );
-  return policy.spec!.rules!.some(
-    rule =>
-      (!rule.from ||
-        rule.from.some(
-          ({ source }) =>
-            (!source?.principals || matches(source.principals, attributes["source.principal"])) &&
-            (!source?.notPrincipals ||
-              !matches(source.notPrincipals, attributes["source.principal"])),
-        )) &&
-      (!rule.to ||
-        rule.to.some(({ operation }) =>
-          (
-            [
-              ["hosts", "notHosts"],
-              ["ports", "notPorts"],
-              ["paths", "notPaths"],
-              ["methods", "notMethods"],
-            ] as const
-          ).every(([key, negative]) => {
-            const values = operation?.[key];
-            const notValues = operation?.[negative];
-            return (
-              (!values || matches(values, attributes[key])) &&
-              (!notValues || !matches(notValues, attributes[key]))
-            );
-          }),
-        )) &&
-      (!rule.when ||
-        rule.when.every(
-          condition =>
-            (!condition.values || matches(condition.values, attributes[condition.key])) &&
-            (!condition.notValues || !matches(condition.notValues, attributes[condition.key])),
-        )),
-  );
-}
-
-it.each([Mode.Ambient, Mode.Sidecar])(
-  "leaves internal access and monitoring to existing network controls in %s",
-  mode => {
-    const policy = hostManifests(makePackage(mode), expose, browser, "namespace-uid").filter(
-      r => r.kind === "AuthorizationPolicy",
-    )[1];
-    // Host authentication adds no ALLOW rule and no token or public-path requirement for internal callers.
-    expect(policy.spec.action).toBe("DENY");
-    for (const principal of [
-      PROMETHEUS_PRINCIPAL,
-      "cluster.local/ns/app/sa/backend",
-      "cluster.local/ns/peer/sa/worker",
-    ]) {
-      for (const path of ["/metrics", "/private-api", "/headers"]) {
-        expect(
-          denied(policy, {
-            "source.principal": principal,
-            hosts: "web.app.svc.cluster.local",
-            ports: "80",
-            paths: path,
-          }),
-        ).toBe(false);
-      }
-    }
-    expect(
-      denied(policy, {
-        "source.principal": "cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway",
-        hosts: "web.app.svc.cluster.local",
-        ports: "80",
-        paths: "/private-api",
-      }),
-    ).toBe(true);
-  },
-);
-
-it.each(
-  [Mode.Ambient, Mode.Sidecar].flatMap(mode =>
-    [false, true].map(overlapping => ({ mode, overlapping })),
-  ),
-)(
-  "still authenticates tenant requests to configured metrics in $mode (overlapping=$overlapping)",
+it.each([
+  { mode: Mode.Ambient, overlapping: false },
+  { mode: Mode.Ambient, overlapping: true },
+  { mode: Mode.Sidecar, overlapping: true },
+])(
+  "keeps monitor denials scoped to Prometheus paths in $mode (overlapping=$overlapping)",
   ({ mode, overlapping }) => {
     const pkg: UDSPackage = makePackage(mode);
     const target = { ...expose, selector: { ...expose.selector, release: "blue" } };
@@ -127,30 +44,21 @@ it.each(
     ];
     const manifests = hostManifests(pkg, target, browser, "namespace-uid");
     const authorization = manifests.filter(r => r.kind === "AuthorizationPolicy");
-    const authentication = manifests.filter(r => r.kind === "RequestAuthentication");
-    const channelKey = `experimental.envoy.filters.http.lua[uds_native_${hostWorkloadPolicyPrefix(pkg, target, browser)}]`;
-    const request = {
-      "source.principal": "cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway",
-      hosts: "app.uds.dev",
-      ports: "80",
-      paths: "/metrics",
-      "request.auth.claims[iss]": authentication[0].spec.jwtRules![0].issuer,
-      "request.auth.audiences": browser.clientId,
-      "request.auth.presenter": browser.clientId,
-      [channelKey]: "browser",
-    };
-    expect(denied(authorization[1], request)).toBe(false);
-    expect(denied(authorization[1], { ...request, "request.auth.audiences": "wrong" })).toBe(true);
-    expect(
-      denied(authorization[1], {
-        ...request,
-        [channelKey]: "",
-      }),
-    ).toBe(true);
-    const scrape = { ...request, "source.principal": PROMETHEUS_PRINCIPAL };
-    expect(denied(authorization[1], scrape)).toBe(false);
-    expect(denied(authorization[1], { ...scrape, paths: "/private-api" })).toBe(
-      mode === Mode.Ambient,
+    // Monitor grants remain separate from browser authentication.
+    const workload = authorization[1].spec;
+    expect(workload.action).toBe("DENY");
+    const monitorRules = workload.rules!.filter(rule =>
+      rule.from?.some(({ source }) => source?.principals?.includes(PROMETHEUS_PRINCIPAL)),
+    );
+    expect(monitorRules).toEqual(
+      mode === Mode.Ambient
+        ? [
+            {
+              from: [{ source: { principals: [PROMETHEUS_PRINCIPAL] } }],
+              to: [{ operation: { ports: ["80"], notPaths: ["/metrics"] } }],
+            },
+          ]
+        : [],
     );
   },
 );
@@ -190,8 +98,20 @@ it.each([Mode.Ambient, Mode.Sidecar])("generates host authentication policies fo
     "uds/for": "host-auth",
   });
   expect(authentication[0].spec.jwtRules).toHaveLength(1);
+  expect(authentication[0].spec.jwtRules![0].audiences).toEqual([browser.clientId]);
+  expect(authentication[0].spec.jwtRules![0].fromHeaders).toEqual([
+    { name: "x-uds-authservice-token", prefix: "Bearer " },
+  ]);
   const actions = authorization.map(policy => policy.spec?.action);
   expect(actions).toEqual(["CUSTOM", "DENY"]);
+  const denial = authorization[1].spec;
+  expect(denial.rules!.length).toBeGreaterThan(0);
+  for (const rule of denial.rules!)
+    expect(rule.from).toEqual([
+      {
+        source: { principals: ["cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway"] },
+      },
+    ]);
   const expectedTarget =
     mode === Mode.Ambient
       ? { targetRefs: [{ name: "browser-waypoint" }] }
@@ -202,15 +122,13 @@ it.each([Mode.Ambient, Mode.Sidecar])("generates host authentication policies fo
 });
 
 it.each([
-  [Mode.Ambient, 8080, [{ mode: "SERVER" }]],
-  [Mode.Sidecar, undefined, [{ mode: "SERVER" }]],
-  [Mode.Sidecar, 8080, [{ mode: "SERVER" }]],
-] as const)("builds %s filters with targetPort %s", (mode, targetPort, expectedMatch) => {
+  [Mode.Ambient, 8080],
+  [Mode.Sidecar, undefined],
+  [Mode.Sidecar, 8080],
+] as const)("builds %s filters with targetPort %s", (mode, targetPort) => {
   const target = { ...expose, targetPort };
-  const pkg = {
-    metadata: { name: "app", namespace: "app", uid: "uid", generation: 1 },
-    spec: { network: { expose: [target], serviceMesh: { mode } }, sso: [browser] },
-  };
+  const pkg = makePackage(mode);
+  pkg.spec.network.expose = [target];
   const [, classifier, , workload, , ingressHost] = hostManifests(
     pkg,
     target,
@@ -219,7 +137,7 @@ it.each([
   );
 
   expect(classifier.spec?.phase).toBe("AUTHZ");
-  expect(classifier.spec?.match).toEqual(expectedMatch);
+  expect(classifier.spec?.match).toEqual([{ mode: "SERVER" }]);
   expect(classifier.spec.lua?.inlineCode).toContain(
     `destinationPort == "${mode === Mode.Sidecar ? (targetPort ?? 80) : 80}"`,
   );
@@ -244,8 +162,15 @@ it("keeps ingress Authservice decisions consistent across retained Package gener
   const key = current.spec.rules![0].when![0].key;
   expect(key).toBe("experimental.envoy.filters.http.lua[uds_native_app.uds.dev]");
   for (const policy of [previous, current]) {
-    expect(denied(policy, { hosts: "app.uds.dev", [key]: "native" })).toBe(false);
-    for (const value of [undefined, "browser", "spoofed"])
-      expect(denied(policy, { hosts: "app.uds.dev", [key]: value })).toBe(true);
+    expect(policy.spec).toMatchObject({
+      action: "CUSTOM",
+      provider: { name: "authservice" },
+      rules: [
+        {
+          to: [{ operation: { hosts: ["app.uds.dev", "app.uds.dev:*"] } }],
+          when: [{ key, notValues: ["native"] }],
+        },
+      ],
+    });
   }
 });

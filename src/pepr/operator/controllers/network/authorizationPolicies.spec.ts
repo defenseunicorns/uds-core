@@ -106,16 +106,14 @@ test.each([true, false])(
     expect(grantsFrom("admin-dependency").map(spec => spec?.selector?.matchLabels)).toEqual([
       { app: "httpbin", tier: "admin" },
     ]);
-    if (mode === Mode.Ambient) {
-      for (const app of apps) {
-        expect(policies.map(policy => policy.spec)).toContainEqual({
-          action: Action.Allow,
-          selector: { matchLabels: { app, version: "v1" } },
-          rules: [
-            { from: [{ source: { principals: [`cluster.local/ns/test-ns/sa/${app}-waypoint`] } }] },
-          ],
-        });
-      }
+    for (const app of apps) {
+      expect(policies.map(policy => policy.spec)).toContainEqual({
+        action: Action.Allow,
+        selector: { matchLabels: { app, version: "v1" } },
+        rules: [
+          { from: [{ source: { principals: [`cluster.local/ns/test-ns/sa/${app}-waypoint`] } }] },
+        ],
+      });
     }
   },
 );

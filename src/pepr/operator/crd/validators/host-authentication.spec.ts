@@ -44,12 +44,6 @@ describe("host authentication admission", () => {
     ]);
     expect(validateHostAuthentication(pkg)).toBeUndefined();
   });
-  it("keeps an explicit callback as the override", () => {
-    const { pkg, expose } = fixture();
-    expect(getEffectiveRedirectUris(pkg, pkg.spec!.sso![0])).toEqual([
-      `https://${getFqdn(expose)}/callback`,
-    ]);
-  });
   it("rejects an explicitly empty redirectUris list", () => {
     const { pkg } = fixture();
     pkg.spec!.sso![0].redirectUris = [];

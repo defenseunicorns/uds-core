@@ -7,8 +7,7 @@ import { a, K8s, kind } from "pepr";
 import { K8sGateway, K8sGatewayFromType, UDSPackage } from "../../crd";
 import { Mode, Sso } from "../../crd/generated/package-v1alpha1";
 import { PackageStore } from "../packages/package-store";
-import { getAuthserviceClients, getHostExposure, getOwnerRef } from "../utils";
-import { computeMonitorExemptions } from "../monitoring/monitor-exemptions";
+import { getAuthserviceClients, getOwnerRef } from "../utils";
 import {
   ambientEgressNamespace,
   getSharedAnnotationKey,
@@ -221,11 +220,9 @@ export async function reconcileService(svc: a.Service): Promise<void> {
 
   // Find the SSO client that matches this service's selector (only authservice-enabled)
   const authClients = getAuthserviceClients(pkg);
-  const matchingSso = authClients.find(sso => {
-    return sso.authservice
-      ? getHostExposure(pkg, sso)?.service === svc.metadata?.name
-      : serviceMatchesSelector(svc, sso.enableAuthserviceSelector!);
-  });
+  const matchingSso = authClients.find(sso =>
+    serviceMatchesSelector(svc, sso.enableAuthserviceSelector!),
+  );
 
   if (!matchingSso?.clientId) return;
 
@@ -277,11 +274,8 @@ export async function reconcilePod(pod: a.Pod): Promise<void> {
 
   // Find the SSO client that matches this pod's labels (only authservice-enabled)
   const authClients = getAuthserviceClients(pkg);
-  const matchingSso = authClients.find(
-    sso =>
-      matchesLabels(pod.metadata?.labels || {}, sso.enableAuthserviceSelector!) &&
-      (!sso.authservice ||
-        computeMonitorExemptions(pkg, sso.enableAuthserviceSelector!, true).length > 0),
+  const matchingSso = authClients.find(sso =>
+    matchesLabels(pod.metadata?.labels || {}, sso.enableAuthserviceSelector!),
   );
 
   if (!matchingSso?.clientId) return;
@@ -311,17 +305,16 @@ export async function reconcilePod(pod: a.Pod): Promise<void> {
 export async function cleanupWaypointLabels(
   namespace: string,
   waypointName: string,
-  retainService?: string,
-  retainPodSelector?: Record<string, string>,
+  retainSelector?: Record<string, string>,
 ): Promise<void> {
   log.info(`Starting cleanup of waypoint labels: namespace=${namespace}, waypoint=${waypointName}`);
 
   try {
     // Clean up pods with the waypoint label
-    await cleanupPodsWithWaypointLabel(namespace, waypointName, retainPodSelector);
+    await cleanupPodsWithWaypointLabel(namespace, waypointName, retainSelector);
 
     // Clean up services with the waypoint label
-    await cleanupServicesWithWaypointLabel(namespace, waypointName, retainService);
+    await cleanupServicesWithWaypointLabel(namespace, waypointName, retainSelector);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     log.error(
@@ -386,7 +379,7 @@ async function cleanupPodsWithWaypointLabel(
 async function cleanupServicesWithWaypointLabel(
   namespace: string,
   waypointName: string,
-  retainService?: string,
+  retainSelector?: Record<string, string>,
 ): Promise<void> {
   const services = await K8s(a.Service)
     .InNamespace(namespace)
@@ -396,7 +389,7 @@ async function cleanupServicesWithWaypointLabel(
   await Promise.all(
     services.items.map(async svc => {
       const svcName = svc.metadata?.name;
-      if (!svcName || svcName === retainService) return;
+      if (!svcName || (retainSelector && serviceMatchesSelector(svc, retainSelector))) return;
 
       // Skip if service is being deleted or doesn't have the label anymore
       if (svc.metadata?.deletionTimestamp) {
@@ -445,17 +438,11 @@ export async function reconcileExistingResources(
       K8s(kind.Pod).InNamespace(namespace).Get(),
     ]);
 
-    const host = getHostExposure(pkg, ssoClient);
     const selector = ssoClient.enableAuthserviceSelector!;
-    const matchingServices = services.items.filter(svc =>
-      host ? svc.metadata?.name === host.service : serviceMatchesSelector(svc, selector),
+    const matchingServices = services.items.filter(svc => serviceMatchesSelector(svc, selector));
+    const matchingPods = pods.items.filter(pod =>
+      matchesLabels(pod.metadata?.labels || {}, selector),
     );
-
-    // Pod-addressed scrapes need the waypoint's identity and path enforcement.
-    const enrollPods = !host || computeMonitorExemptions(pkg, selector, true).length > 0;
-    const matchingPods = enrollPods
-      ? pods.items.filter(pod => matchesLabels(pod.metadata?.labels || {}, selector))
-      : [];
 
     log.debug(`Found resource to update with waypoint labels in ${namespace}`);
 
@@ -481,7 +468,7 @@ export async function reconcileExistingResources(
           },
         ]);
       } catch (error) {
-        if (host) throw error;
+        if (ssoClient.authservice) throw error;
         const errorMessage = error instanceof Error ? error.message : String(error);
         log.error({ errorMessage }, `Service reconciliation failed for ${namespace}`);
       }
@@ -503,7 +490,7 @@ export async function reconcileExistingResources(
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         log.info({ errorMessage }, `Pod reconciliation failed for ${namespace}`);
-        if (host) throw error;
+        if (ssoClient.authservice) throw error;
       }
     }
   } catch (error) {

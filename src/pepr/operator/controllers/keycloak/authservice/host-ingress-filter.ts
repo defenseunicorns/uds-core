@@ -3,10 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 import { IstioEnvoyFilter } from "../../../crd";
-import { browserHeader, machineHeader } from "./host-authentication-policies";
 import { ApplyTo, Context, Operation } from "../../../crd/generated/istio/envoyfilter-v1alpha3";
 import { probePrefix, routeProbePrefix } from "./host-probe-paths";
-import { NativeAuthException, nativeClassifier } from "./native-auth";
+import { browserHeader, machineHeader, NativeAuthException, nativeClassifier } from "./native-auth";
 import { ingressJwtPatches } from "./host-ingress-jwt";
 
 export function buildIngressFilter(

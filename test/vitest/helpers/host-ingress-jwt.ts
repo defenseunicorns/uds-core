@@ -2,8 +2,8 @@
  * Copyright 2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
-import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { expect, vi } from "vitest";
+import { testIdentity } from "./host-jwt";
 import { kubectl, wireHostRequest } from "./host-authentication";
 
 /** Exercise the deployed post-Authservice verifier with disposable signing keys.
@@ -35,13 +35,8 @@ export async function checkIngressJwt(ns: string, origin: string, clientId: stri
   const verifier = structuredClone(original);
   const route = original.name.slice("uds.host-jwt.".length);
   const provider = verifier.typed_config.providers.browser;
-  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const kid = randomUUID();
-  provider.local_jwks = {
-    inline_string: JSON.stringify({
-      keys: [{ ...publicKey.export({ format: "jwk" }), kid, alg: "RS256", use: "sig" }],
-    }),
-  };
+  const { jwks, token: jwt } = testIdentity(provider.issuer, clientId);
+  provider.local_jwks = { inline_string: jwks };
   delete provider.remote_jwks;
   const host = new URL(origin).hostname;
   const path = "/anything/ingress-jwt-test";
@@ -110,24 +105,6 @@ end`,
         },
       ],
     },
-  };
-  const claims = {
-    iss: provider.issuer,
-    aud: clientId,
-    azp: clientId,
-    exp: Math.floor(Date.now() / 1000) + 300,
-  };
-  const jwt = (changes: Record<string, unknown> = {}, unsigned = false) => {
-    const header = Buffer.from(JSON.stringify({ alg: unsigned ? "none" : "RS256", kid })).toString(
-      "base64url",
-    );
-    const payload = Buffer.from(JSON.stringify({ ...claims, ...changes })).toString("base64url");
-    const input = header + "." + payload;
-    return (
-      input +
-      "." +
-      (unsigned ? "" : sign("RSA-SHA256", Buffer.from(input), privateKey).toString("base64url"))
-    );
   };
   const request = async (token?: string, http2 = false) =>
     (

@@ -3,7 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 import { request as httpsRequest } from "node:https";
-import { constants as http2, connect as connectHttp2 } from "node:http2";
+import type { IncomingMessage } from "node:http";
+import { once } from "node:events";
+import { buffer } from "node:stream/consumers";
+import { connect as connectHttp2 } from "node:http2";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -25,7 +28,7 @@ export const kubectl = (args: string[], input?: string): Promise<string> =>
   });
 
 /** Send the exact authority on the wire, including an explicit default port. */
-export function wireHostRequest(
+export async function wireHostRequest(
   origin: string,
   authority: string,
   options: {
@@ -33,148 +36,83 @@ export function wireHostRequest(
     method?: string;
     headers?: Record<string, string | string[]>;
     http2?: boolean;
+    body?: string;
   } = {},
 ): Promise<Response> {
   const target = new URL(origin);
   const port = Number(process.env.NATIVE_AUTH_GATEWAY_PORT || target.port || 443);
   const path = options.path ?? "/";
   const method = options.method ?? "GET";
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    if (options.http2) {
-      const session = connectHttp2(`https://${target.hostname}:${port}`, {
-        servername: target.hostname,
-      });
-      session.on("error", reject);
-      session.setTimeout(10000, () => session.destroy(new Error("HTTP/2 test request timed out")));
-      const request = session.request({
-        ":authority": authority,
-        ":method": method,
-        ":path": path,
-        ...options.headers,
-      });
-      let status = 0;
+  if (options.http2) {
+    const session = connectHttp2(`https://${target.hostname}:${port}`, {
+      servername: target.hostname,
+    });
+    const request = session.request({
+      ":authority": authority,
+      ":method": method,
+      ":path": path,
+      ...options.headers,
+    });
+    session.on("error", error => request.destroy(error));
+    session.setTimeout(10000, () => session.destroy(new Error("HTTP/2 test request timed out")));
+    try {
+      const response = once(request, "response");
+      request.end(options.body);
+      const [values] = await response;
       const headers = new Headers();
-      request.on("response", values => {
-        status = Number(values[":status"]);
-        for (const [name, value] of Object.entries(values)) {
-          if (name.startsWith(":")) continue;
-          for (const field of Array.isArray(value) ? value : [value])
-            if (field !== undefined) headers.append(name, String(field));
-        }
-      });
-      request.on("data", data => chunks.push(Buffer.from(data)));
-      request.on("error", error => {
-        session.destroy();
-        reject(error);
-      });
-      request.on("end", () => {
-        session.close();
-        resolve(
-          new Response([204, 205, 304].includes(status) ? null : Buffer.concat(chunks), {
-            status,
-            headers,
-          }),
-        );
-      });
-      request.end();
-    } else {
-      const headers = [
-        "Host",
-        authority,
-        ...Object.entries(options.headers ?? {}).flatMap(([name, values]) =>
-          (Array.isArray(values) ? values : [values]).flatMap(value => [name, value]),
-        ),
-      ];
-      const request = httpsRequest(
-        {
-          hostname: target.hostname,
-          servername: target.hostname,
-          port,
-          path,
-          method,
-          headers,
-          signal: AbortSignal.timeout(10000),
-        },
-        response => {
-          response.on("data", data => chunks.push(Buffer.from(data)));
-          response.on("error", reject);
-          response.on("end", () => {
-            const result = new Headers();
-            for (let i = 0; i < response.rawHeaders.length; i += 2)
-              result.append(response.rawHeaders[i], response.rawHeaders[i + 1]);
-            const status = response.statusCode!;
-            resolve(
-              new Response([204, 205, 304].includes(status) ? null : Buffer.concat(chunks), {
-                status,
-                headers: result,
-              }),
-            );
-          });
-        },
-      );
-      request.on("error", reject);
-      request.end();
+      for (const [name, value] of Object.entries(values)) {
+        if (name.startsWith(":")) continue;
+        for (const field of Array.isArray(value) ? value : [value])
+          if (field !== undefined) headers.append(name, String(field));
+      }
+      const body = await buffer(request);
+      const status = Number(values[":status"]);
+      return new Response([204, 205, 304].includes(status) ? null : body, { status, headers });
+    } finally {
+      session.close();
     }
+  }
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    const request = httpsRequest(
+      {
+        hostname: target.hostname,
+        servername: target.hostname,
+        port,
+        path,
+        method,
+        headers: [
+          "Host",
+          authority,
+          ...Object.entries(options.headers ?? {}).flatMap(([name, values]) =>
+            (Array.isArray(values) ? values : [values]).flatMap(value => [name, value]),
+          ),
+        ],
+        signal: AbortSignal.timeout(10000),
+      },
+      resolve,
+    );
+    request.on("error", reject);
+    request.end(options.body);
   });
+  const headers = new Headers();
+  for (let i = 0; i < response.rawHeaders.length; i += 2)
+    headers.append(response.rawHeaders[i], response.rawHeaders[i + 1]);
+  const body = await buffer(response);
+  const status = response.statusCode!;
+  return new Response([204, 205, 304].includes(status) ? null : body, { status, headers });
 }
 
-export async function hostRequest(url: string, init: RequestInit = {}): Promise<Response> {
-  // Preserve the public URL authority when a second local cluster uses another
-  // TCP port. Fetch derives HTTP/2 :authority from its URL even with a Host header.
-  if (process.env.NATIVE_AUTH_GATEWAY_PORT) {
-    const target = new URL(url);
-    if (target.hostname.endsWith(".uds.dev")) {
-      if (init.body != null && typeof init.body !== "string")
-        throw new Error("The local gateway transport supports string request bodies only");
-      return new Promise<Response>((resolve, reject) => {
-        const req = httpsRequest(
-          target,
-          {
-            port: Number(process.env.NATIVE_AUTH_GATEWAY_PORT),
-            method: init.method ?? "GET",
-            headers: { ...Object.fromEntries(new Headers(init.headers)), Host: target.host },
-            signal: init.signal ?? AbortSignal.timeout(10000),
-          },
-          res => {
-            const chunks: Buffer[] = [];
-            res.on("data", chunk => chunks.push(Buffer.from(chunk)));
-            res.on("error", reject);
-            res.on("end", () => {
-              const headers = new Headers();
-              for (let index = 0; index < res.rawHeaders.length; index += 2)
-                headers.append(res.rawHeaders[index], res.rawHeaders[index + 1]);
-              const status = res.statusCode!;
-              resolve(
-                new Response([204, 205, 304].includes(status) ? null : Buffer.concat(chunks), {
-                  status,
-                  headers,
-                }),
-              );
-            });
-          },
-        );
-        req.on("error", reject);
-        req.end(init.body);
-      });
-    }
-  }
-  const send = () =>
-    fetch(url, { ...init, redirect: "manual", signal: init.signal ?? AbortSignal.timeout(10000) });
-  try {
-    return await send();
-  } catch (error) {
-    const cause = error instanceof Error ? error.cause : undefined;
-    if (
-      !(cause instanceof Error) ||
-      !("code" in cause) ||
-      cause.code !== "ERR_HTTP2_STREAM_ERROR" ||
-      !("http2ErrorCode" in cause) ||
-      cause.http2ErrorCode !== http2.NGHTTP2_REFUSED_STREAM
-    )
-      throw error;
-    return send(); // REFUSED_STREAM means the request was not processed (RFC 9113, section 8.7).
-  }
+export function hostRequest(
+  url: string,
+  init: { method?: string; headers?: HeadersInit; body?: string } = {},
+): Promise<Response> {
+  const target = new URL(url);
+  return wireHostRequest(target.origin, target.host, {
+    path: target.pathname + target.search,
+    method: init.method,
+    headers: Object.fromEntries(new Headers(init.headers)),
+    body: init.body,
+  });
 }
 
 export function hostAuthenticationFixture(mode: string) {
@@ -182,11 +120,7 @@ export function hostAuthenticationFixture(mode: string) {
   const origin = `https://${ns}.uds.dev`;
   const browser = ns + "-browser";
   const basic = "Basic " + Buffer.from("native:password").toString("base64");
-  const metricsPath = "/base64/" + Buffer.from("native_auth_scrape 1\n").toString("base64");
   const spec = {
-    monitor: [
-      { selector: { app: "httpbin" }, portName: "http", targetPort: 80, path: metricsPath },
-    ],
     network: {
       allow: [] as Allow[],
       serviceMesh: { mode },
@@ -230,8 +164,21 @@ export function hostAuthenticationFixture(mode: string) {
     ],
   };
   const apply = (value: unknown) => kubectl(["apply", "-f", "-"], JSON.stringify(value));
-  const readPackage = async () =>
-    JSON.parse(await kubectl(["get", "package", ns, "-n", ns, "-o", "json"]));
+  const patch = (kind: string, name: string, operations: unknown[]) =>
+    kubectl(["patch", kind, name, "-n", ns, "--type=json", "-p", JSON.stringify(operations)]);
+  const read = async (resource: string, selector?: string) =>
+    JSON.parse(
+      await kubectl([
+        "get",
+        resource,
+        "-n",
+        ns,
+        ...(selector ? ["-l", selector] : []),
+        "-o",
+        "json",
+      ]),
+    );
+  const readPackage = () => read(`package/${ns}`);
   const waitForReconciliation = async () =>
     vi.waitFor(
       async () => {
@@ -336,14 +283,14 @@ export function hostAuthenticationFixture(mode: string) {
     origin,
     browser,
     basic,
-    metricsPath,
     spec,
     apply,
+    patch,
     deploy,
     cleanup,
     get,
     update,
+    read,
     readPackage,
-    waitForReconciliation,
   };
 }

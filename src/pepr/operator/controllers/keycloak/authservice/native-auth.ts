@@ -4,12 +4,15 @@
  */
 import { Sso } from "../../../crd";
 
+export const machineHeader = "x-uds-machine-token";
+export const browserHeader = "x-uds-authservice-token";
+
 export type NativeAuthException = NonNullable<
   NonNullable<NonNullable<Sso["authservice"]>["host"]>["excludedRoutes"]
 >[number];
 
 /** Keep admission matching identical to the generated Lua predicates. */
-export function matchesNativePath(path: NativeAuthException["path"], value: string): boolean {
+function matchesNativePath(path: NativeAuthException["path"], value: string): boolean {
   if (path.exact !== undefined) return value === path.exact;
   if (path.prefix !== undefined) return value.startsWith(path.prefix);
   if (path.suffix !== undefined) return value.endsWith(path.suffix);
@@ -93,7 +96,7 @@ export function nativeClassifier(
   local ambiguous = false
   local decoded = path:gsub("%%(%x%x)", function(hex)
     local byte = tonumber(hex, 16)
-    if byte <= 32 or byte == 127 or byte == 37 or byte == 46 or byte == 92 or byte == 59 or byte == 63 or byte == 35 then ambiguous = true end
+    if byte == 46 or byte == 63 then ambiguous = true end
     return string.char(byte)
   end)
   local index = 1
@@ -120,7 +123,7 @@ export function nativeClassifier(
     end
     index = index + remaining + 1
   end
-  if path:sub(1, 1) ~= "/" or decoded:find("%%") or decoded:find("\\\\") or decoded:find("//", 1, true) or decoded:find("#", 1, true) or decoded:find(";", 1, true) or decoded:find("[%c%s]") or decoded:match("/%.%.?/") or decoded:match("/%.%.?$") or ambiguous then
+  if path:sub(1, 1) ~= "/" or decoded:find("%%") or decoded:find("\\\\") or decoded:find("//", 1, true) or decoded:find(";", 1, true) or decoded:find("%c") or decoded:match("/%.%.?/") or decoded:match("/%.%.?$") or ambiguous then
     handle:respond({[":status"] = "400"}, "Ambiguous request path")
     return
   end

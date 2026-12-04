@@ -511,9 +511,13 @@ describe("networkPolicies", () => {
       },
     };
     const policies = await networkPolicies(pkg, "test-ns", "sidecar");
-    expect(policies.map(p => p.metadata?.name).join(" ")).not.toMatch(
-      /authservice egress|keycloak JWKS egress/,
+    const destinations = policies.flatMap(policy =>
+      (policy.spec?.egress ?? []).flatMap(rule =>
+        (rule.to ?? []).map(peer => peer.podSelector?.matchLabels?.["app.kubernetes.io/name"]),
+      ),
     );
+    expect(destinations).not.toContain("authservice");
+    expect(destinations).not.toContain("keycloak");
   });
 
   it("should skip directResponse services in expose", async () => {

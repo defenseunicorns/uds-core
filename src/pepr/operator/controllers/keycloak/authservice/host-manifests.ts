@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 import { createHash } from "node:crypto";
-import { Expose, Sso, UDSPackage } from "../../../crd";
+import { Expose, IstioAction, IstioAuthorizationPolicy, Sso, UDSPackage } from "../../../crd";
 import { Mode } from "../../../crd/generated/package-v1alpha1";
 import { UDSConfig } from "../../config/config";
 import { getEffectiveRedirectUris, getFqdn } from "../../domain-utils";
@@ -13,15 +13,14 @@ import {
   buildMonitorOperations,
   computeMonitorExemptions,
 } from "../../monitoring/monitor-exemptions";
-import { buildWorkloadAuthentication } from "./host-authentication-policies";
-import { buildAuthorizationPolicies } from "./host-authorization-policies";
+import { browserHeader } from "./native-auth";
 import { buildIngressFilter } from "./host-ingress-filter";
 import { buildWorkloadFilter } from "./host-workload-filter";
 
 export const gatewayNamespace = "istio-tenant-gateway";
 const gatewaySelector = { selector: { matchLabels: { app: "tenant-ingressgateway" } } };
 
-export function hostWorkloadPolicyPrefix(pkg: UDSPackage, expose: Expose, browser: Sso) {
+function hostWorkloadPolicyPrefix(pkg: UDSPackage, expose: Expose, browser: Sso) {
   const isSidecar = pkg.spec?.network?.serviceMesh?.mode === Mode.Sidecar;
   const binding = [
     getFqdn(expose),
@@ -76,19 +75,41 @@ export function hostManifests(pkg: UDSPackage, expose: Expose, browser: Sso, nam
   });
   const workloadKey = `uds_native_${workloadPrefix}`;
   const rules = browser.authservice?.host?.excludedRoutes ?? [];
-  const authenticationSpec = buildWorkloadAuthentication(
-    issuer,
-    browser.clientId,
-    browser.authservice?.host?.forwardToken,
-  );
-  const authorizationSpecs = buildAuthorizationPolicies(
-    issuer,
-    browser.clientId,
-    [host, `${host}:*`],
-    metadataKey,
-    workloadKey,
-    gatewayNamespace,
-  );
+  const hosts = [host, `${host}:*`];
+  const channelKey = `experimental.envoy.filters.http.lua[${workloadKey}]`;
+  const browserChannel = { key: channelKey, values: ["browser"] };
+  const ingress: NonNullable<IstioAuthorizationPolicy["spec"]> = {
+    ...gatewaySelector,
+    action: IstioAction.Custom,
+    provider: { name: "authservice" },
+    // Missing classification still invokes Authservice.
+    rules: [
+      {
+        to: [{ operation: { hosts } }],
+        when: [
+          { key: `experimental.envoy.filters.http.lua[${metadataKey}]`, notValues: ["native"] },
+        ],
+      },
+    ],
+  };
+  // Scope every host denial to tenant ingress. Internal requests keep Core's network grants.
+  const workload: NonNullable<IstioAuthorizationPolicy["spec"]> = {
+    action: IstioAction.Deny,
+    rules: [
+      { to: [{ operation: { notHosts: hosts } }] },
+      { when: [browserChannel, { key: "request.auth.audiences", notValues: [browser.clientId] }] },
+      { when: [browserChannel, { key: "request.auth.claims[iss]", notValues: [issuer] }] },
+      { when: [{ key: channelKey, notValues: ["browser", "native"] }] },
+      { when: [browserChannel, { key: "request.auth.presenter", notValues: [browser.clientId] }] },
+    ].map(rule => ({
+      ...rule,
+      from: [
+        {
+          source: { principals: [`cluster.local/ns/${gatewayNamespace}/sa/tenant-ingressgateway`] },
+        },
+      ],
+    })),
+  };
   if (!isSidecar) {
     // The Ambient monitor grant is L4. Enforce the path at the waypoint without adding an ALLOW list.
     const { nonMetrics } = buildMonitorOperations(
@@ -96,7 +117,7 @@ export function hostManifests(pkg: UDSPackage, expose: Expose, browser: Sso, nam
     );
     const offPath = nonMetrics.filter(({ operation }) => operation?.notPaths);
     if (offPath.length) {
-      authorizationSpecs.workload.rules!.push({
+      workload.rules!.push({
         from: [{ source: { principals: [PROMETHEUS_PRINCIPAL] } }],
         to: offPath,
       });
@@ -135,17 +156,28 @@ export function hostManifests(pkg: UDSPackage, expose: Expose, browser: Sso, nam
     {
       kind: "AuthorizationPolicy",
       metadata: metadata("browser", gatewayNamespace),
-      spec: { ...gatewaySelector, ...authorizationSpecs.browser },
+      spec: ingress,
     },
     {
       kind: "AuthorizationPolicy",
       metadata: workloadMetadata("workload"),
-      spec: { ...workloadTarget, ...authorizationSpecs.workload },
+      spec: { ...workloadTarget, ...workload },
     },
     {
       kind: "RequestAuthentication",
       metadata: workloadMetadata("workload"),
-      spec: { ...workloadTarget, ...authenticationSpec },
+      spec: {
+        ...workloadTarget,
+        jwtRules: [
+          {
+            issuer,
+            jwksUri: `${issuer}/protocol/openid-connect/certs`,
+            audiences: [browser.clientId],
+            fromHeaders: [{ name: browserHeader, prefix: "Bearer " }],
+            forwardOriginalToken: browser.authservice?.host?.forwardToken ?? false,
+          },
+        ],
+      },
     },
     {
       kind: "EnvoyFilter",

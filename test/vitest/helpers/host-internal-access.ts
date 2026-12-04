@@ -2,8 +2,8 @@
  * Copyright 2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
-import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { expect, vi } from "vitest";
+import { testIdentity } from "./host-jwt";
 import { Direction } from "../../../src/pepr/operator/crd/generated/package-v1alpha1";
 import { hostAuthenticationFixture, kubectl } from "./host-authentication";
 
@@ -19,6 +19,8 @@ export async function checkInternalAccess(
     forwardToken?: boolean;
   };
   const originalForward = host.forwardToken;
+  let podIP: string;
+  const targets = ["service", "alias", "pod"] as const;
   const clients = [
     { namespace: ns, name: "internal-good", access: "allowed" },
     { namespace: ns, name: "internal-other", access: "denied" },
@@ -28,16 +30,19 @@ export async function checkInternalAccess(
     client: (typeof clients)[number],
     token?: string,
     cookie?: string,
-    secondary = false,
+    target: (typeof targets)[number] = "service",
   ) => {
     const headers = {
       Authorization: fixture.basic,
       ...(token && { "x-uds-authservice-token": token }),
       ...(cookie && { Cookie: cookie }),
     };
-    const url = secondary
-      ? `http://httpbin-internal.${ns}.svc.cluster.local:8081/`
-      : `http://httpbin.${ns}.svc.cluster.local:8000${path}`;
+    const url =
+      target === "alias"
+        ? `http://httpbin-internal.${ns}.svc.cluster.local:8081/`
+        : target === "pod"
+          ? `http://${podIP}:80${path}`
+          : `http://httpbin.${ns}.svc.cluster.local:8000${path}`;
     const code = `import urllib.request,urllib.error,json\nr=urllib.request.Request(${JSON.stringify(url)},headers=${JSON.stringify(headers)})
 try:
  x=urllib.request.urlopen(r,timeout=3); body=x.read(); h={k.lower():v for k,v in (json.loads(body) if body else {}).get('headers',{}).items()}; print(json.dumps({'status':x.status,'platformToken':'x-uds-authservice-token' in h,'appAuth':h.get('authorization')==${JSON.stringify(fixture.basic)},'cookie':h.get('cookie','')}))
@@ -59,21 +64,29 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
     );
   };
   const assertAllowed = async (client: (typeof clients)[number]) => {
-    const response = await query(client);
-    expect(response.status, `${client.namespace}/${client.name}: internal access`).toBe(200);
-    expect(response.appAuth).toBe(true);
+    for (const target of targets) {
+      const response = await query(client, undefined, undefined, target);
+      expect(response.status, `${client.namespace}/${client.name}: ${target} access`).toBe(
+        target === "alias" ? 204 : 200,
+      );
+      if (target !== "alias") expect(response.appAuth).toBe(true);
+    }
   };
   const assertDenied = async (client: (typeof clients)[number]) => {
-    const response = await query(client);
-    const connectionFailure =
-      /^upstream connect error or disconnect\/reset before headers\./.test(response.detail ?? "") &&
-      /(?:remote connection failure|connection failure|connection timeout)/.test(
-        response.detail ?? "",
-      );
-    // Report only the status and known proxy failure class, never arbitrary response bodies.
-    const diagnostic = `${client.namespace}/${client.name}: HTTP ${response.status}, upstream connection failure=${connectionFailure}`;
-    expect([0, 403, 503], diagnostic).toContain(response.status);
-    if (response.status === 503) expect(connectionFailure, diagnostic).toBe(true);
+    for (const target of targets) {
+      const response = await query(client, undefined, undefined, target);
+      const connectionFailure =
+        /^upstream connect error or disconnect\/reset before headers\./.test(
+          response.detail ?? "",
+        ) &&
+        /(?:remote connection failure|connection failure|connection timeout)/.test(
+          response.detail ?? "",
+        );
+      // Report only the status and known proxy failure class, never arbitrary response bodies.
+      const diagnostic = `${client.namespace}/${client.name}: ${target} HTTP ${response.status}, upstream connection failure=${connectionFailure}`;
+      expect([0, 403, 503], diagnostic).toContain(response.status);
+      if (response.status === 503) expect(connectionFailure, diagnostic).toBe(true);
+    }
   };
   let validated = false;
   let authentication:
@@ -150,24 +163,22 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
       "-c",
       `import subprocess,sys; subprocess.Popen([sys.executable,'-c',${JSON.stringify(server)}],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)`,
     ]);
+    const service = await fixture.read("service/httpbin");
     await fixture.apply({
       apiVersion: "v1",
       kind: "Service",
       metadata: {
         name: "httpbin-internal",
         namespace: ns,
-        ...(mode === "ambient" && {
-          labels: { "istio.io/use-waypoint": fixture.browser + "-waypoint" },
-        }),
       },
       spec: {
-        selector: { app: "httpbin" },
+        selector: service.spec.selector,
         ports: [{ name: "http", port: 8081, targetPort: 8081 }],
       },
     });
-    const deployment = JSON.parse(
-      await kubectl(["get", "deployment", "httpbin", "-n", ns, "-o", "json"]),
-    );
+    const deployment = await fixture.read("deployment/httpbin");
+    const pods = await fixture.read("pods", "app=httpbin");
+    podIP = pods.items[0].status.podIP;
     for (const namespace of [ns, peer]) {
       // Only caller egress is supplied here. Ingress must come from the Package's real rules.
       await fixture.apply({
@@ -263,57 +274,19 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
 
     // Use a temporary key only on this fixture's RequestAuthentication to isolate JWT checks.
     // Real Keycloak keys and browser sessions are exercised by the browser tests.
-    authentication = JSON.parse(
-      await kubectl([
-        "get",
-        "requestauthentication",
-        "-n",
-        ns,
-        "-l",
-        `uds/package=${ns},uds/for=host-auth`,
-        "-o",
-        "json",
-      ]),
+    authentication = (
+      await fixture.read("requestauthentication", `uds/package=${ns},uds/for=host-auth`)
     ).items[0];
     expect(authentication).toBeDefined();
-    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-    const kid = randomUUID();
     const jwtRule = { ...authentication!.spec.jwtRules[0] };
+    const identity = testIdentity(jwtRule.issuer, fixture.browser);
+    const jwt = (changes?: Record<string, unknown>, unsigned = false) =>
+      "Bearer " + identity.token(changes, unsigned);
     delete jwtRule.jwksUri;
-    jwtRule.jwks = JSON.stringify({
-      keys: [{ ...publicKey.export({ format: "jwk" }), kid, alg: "RS256", use: "sig" }],
-    });
-    await kubectl([
-      "patch",
-      "requestauthentication",
-      authentication!.metadata.name,
-      "-n",
-      ns,
-      "--type=json",
-      "-p",
-      JSON.stringify([{ op: "replace", path: "/spec/jwtRules", value: [jwtRule] }]),
+    jwtRule.jwks = identity.jwks;
+    await fixture.patch("requestauthentication", authentication!.metadata.name, [
+      { op: "replace", path: "/spec/jwtRules", value: [jwtRule] },
     ]);
-    const jwt = (changes: Record<string, unknown> = {}, unsigned = false) => {
-      const header = Buffer.from(
-        JSON.stringify({ alg: unsigned ? "none" : "RS256", kid }),
-      ).toString("base64url");
-      const payload = Buffer.from(
-        JSON.stringify({
-          iss: jwtRule.issuer,
-          aud: fixture.browser,
-          azp: fixture.browser,
-          exp: Math.floor(Date.now() / 1000) + 300,
-          ...changes,
-        }),
-      ).toString("base64url");
-      const input = header + "." + payload;
-      return (
-        "Bearer " +
-        input +
-        "." +
-        (unsigned ? "" : sign("RSA-SHA256", Buffer.from(input), privateKey).toString("base64url"))
-      );
-    };
     for (const client of [clients[0], clients[2]]) {
       expect((await query(client)).status).toBe(200);
       // Wait for each caller to observe the test key before checking invalid tokens.
@@ -325,10 +298,10 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
         },
         { timeout: 30000 },
       );
-      expect((await query(client, undefined, undefined, true)).status).toBe(204);
-      expect((await query(client, jwt(), undefined, true)).status).toBe(204);
+      expect((await query(client, undefined, undefined, "alias")).status).toBe(204);
+      expect((await query(client, jwt(), undefined, "alias")).status).toBe(204);
       for (const token of [jwt({ azp: "another-app" }), jwt() + "corrupt", "unrecognized-format"]) {
-        expect([401, 403]).toContain((await query(client, token, undefined, true)).status);
+        expect([401, 403]).toContain((await query(client, token, undefined, "alias")).status);
       }
       for (const token of [
         jwt({ aud: "another-app" }),
@@ -348,15 +321,8 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
   } finally {
     try {
       if (authentication) {
-        await kubectl([
-          "patch",
-          "requestauthentication",
-          authentication.metadata.name,
-          "-n",
-          ns,
-          "--type=json",
-          "-p",
-          JSON.stringify([{ op: "replace", path: "/spec", value: authentication.spec }]),
+        await fixture.patch("requestauthentication", authentication.metadata.name, [
+          { op: "replace", path: "/spec", value: authentication.spec },
         ]);
       }
       spec.network.allow = original;

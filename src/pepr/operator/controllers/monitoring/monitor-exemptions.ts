@@ -13,8 +13,8 @@ import {
 import { getAuthserviceClients } from "../utils";
 
 export interface MonitorExemption {
-  port?: string;
-  path?: string;
+  port: string;
+  path: string;
 }
 
 export function computeMonitorExemptions(
@@ -22,17 +22,10 @@ export function computeMonitorExemptions(
   selector: Record<string, string>,
   hostAuth = false,
 ): MonitorExemption[] {
+  const matches = hostAuth ? selectorsOverlap : matchesLabels;
   return (pkg.spec?.monitor ?? [])
-    .filter(m => monitorMatches(m.podSelector ?? m.selector, selector, hostAuth))
+    .filter(m => matches(m.podSelector ?? m.selector, selector))
     .map(m => ({ port: String(m.targetPort), path: m.path || "/metrics" }));
-}
-
-function monitorMatches(
-  monitor: Monitor["selector"],
-  workload: Monitor["selector"],
-  hostAuth: boolean,
-) {
-  return hostAuth ? selectorsOverlap(monitor, workload) : matchesLabels(monitor, workload);
 }
 
 export function monitorWaypoints(
@@ -47,7 +40,7 @@ export function monitorWaypoints(
     sso => !sso.authservice && matchesLabels(legacySelector, sso.enableAuthserviceSelector!),
   );
   const hosts = clients.filter(
-    sso => sso.authservice && monitorMatches(selector, sso.enableAuthserviceSelector!, true),
+    sso => sso.authservice && selectorsOverlap(selector, sso.enableAuthserviceSelector!),
   );
   const waypoints = hosts.map(sso => getWaypointName(sso.clientId));
   if (legacy) return [getWaypointName(legacy.clientId), ...waypoints];
@@ -60,15 +53,14 @@ export function monitorWaypoints(
 export function buildMonitorOperations(exemptions: MonitorExemption[]) {
   const pathsByPort = new Map<string, Set<string>>();
   for (const { port, path } of exemptions) {
-    if (!port) continue;
     const paths = pathsByPort.get(port) ?? new Set<string>();
-    if (path) paths.add(path);
+    paths.add(path);
     pathsByPort.set(port, paths);
   }
   const metrics: To[] = [];
   const nonMetrics: To[] = [];
   for (const [port, paths] of pathsByPort) {
-    const endpoints = paths.size ? [...paths] : ["/metrics"];
+    const endpoints = [...paths];
     metrics.push({ operation: { ports: [port], paths: endpoints } });
     nonMetrics.push({ operation: { ports: [port], notPaths: endpoints } });
   }

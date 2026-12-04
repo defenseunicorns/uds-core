@@ -232,7 +232,7 @@ describe("purgeAuthserviceClients", () => {
     expect(cleanupWaypointLabels).not.toHaveBeenCalled();
     expect(pkg.status?.authserviceClients).toHaveLength(0);
   });
-  it("retires legacy policies and stale Service labels after applying host protection for a retained client", async () => {
+  it("retires legacy policies and retains matching waypoint enrollment for a host client", async () => {
     const pkg = createMockPackage("test-pkg", {}, [
       { name: "browser", clientId: "browser", authservice: { host: { exposeHost: "app" } } },
     ]);
@@ -269,15 +269,6 @@ describe("purgeAuthserviceClients", () => {
       expect(cleanupWaypointLabels).toHaveBeenCalledWith(
         "test-ns",
         "browser-waypoint",
-        "new-service",
-        undefined,
-      );
-      pkg.spec!.monitor = [{ selector: client.selector, portName: "http", targetPort: 80 }];
-      await cleanupAuthservice(pkg, retainedClients);
-      expect(cleanupWaypointLabels).toHaveBeenLastCalledWith(
-        "test-ns",
-        "browser-waypoint",
-        "new-service",
         client.selector,
       );
     } finally {

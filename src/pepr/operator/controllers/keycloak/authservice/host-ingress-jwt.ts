@@ -5,7 +5,7 @@
 import { IstioEnvoyFilter } from "../../../crd";
 import { ApplyTo, Context, Operation } from "../../../crd/generated/istio/envoyfilter-v1alpha3";
 import { stripHostSessionCookie } from "./host-session-cookie";
-import { browserHeader } from "./host-authentication-policies";
+import { browserHeader } from "./native-auth";
 
 /** Validate Authservice's output, not the untrusted headers that arrive before ext_authz. */
 export function ingressJwtPatches(
