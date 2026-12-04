@@ -18,7 +18,7 @@ metadata {
 }
 
 package "init" {
-  source = "oci://ghcr.io/zarf-dev/packages/init:v1.0.1"
+  source = "oci://ghcr.io/zarf-dev/packages/init:v1.1.0"
 
   signature_verification {
     keyless {
