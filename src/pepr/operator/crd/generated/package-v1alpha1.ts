@@ -933,7 +933,8 @@ export interface Host {
    */
   excludedRoutes?: ExcludedRoute[];
   /**
-   * Host from spec.network.expose in this Package.
+   * Host from spec.network.expose in this Package. In Ambient, overlapping network.allow
+   * ingress selectors must cover the protected Service's full selector.
    */
   exposeHost: string;
   /**

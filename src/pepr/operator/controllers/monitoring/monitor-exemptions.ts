@@ -4,7 +4,12 @@
  */
 import { Monitor, UDSPackage } from "../../crd";
 import { To } from "../../crd/generated/istio/authorizationpolicy-v1";
-import { getWaypointName, matchesLabels, shouldUseAmbientWaypoint } from "../istio/waypoint-utils";
+import {
+  getWaypointName,
+  matchesLabels,
+  selectorsOverlap,
+  shouldUseAmbientWaypoint,
+} from "../istio/waypoint-utils";
 import { getAuthserviceClients } from "../utils";
 
 export interface MonitorExemption {
@@ -27,7 +32,7 @@ function monitorMatches(
   workload: Monitor["selector"],
   hostAuth: boolean,
 ) {
-  return matchesLabels(monitor, workload) || (hostAuth && matchesLabels(workload, monitor));
+  return hostAuth ? selectorsOverlap(monitor, workload) : matchesLabels(monitor, workload);
 }
 
 export function monitorWaypoints(
@@ -46,7 +51,7 @@ export function monitorWaypoints(
   );
   const waypoints = hosts.map(sso => getWaypointName(sso.clientId));
   if (legacy) return [getWaypointName(legacy.clientId), ...waypoints];
-  // A broader monitor can also scrape pods outside every protected workload.
+  // A monitor that also selects unprotected pods needs a direct grant.
   return hosts.some(sso => matchesLabels(selector, sso.enableAuthserviceSelector!))
     ? waypoints
     : [undefined, ...waypoints];

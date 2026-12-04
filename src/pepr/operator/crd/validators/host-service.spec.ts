@@ -4,7 +4,7 @@
  */
 import { kind, PeprValidateRequest } from "pepr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { IstioVirtualService, Phase, UDSPackage } from "..";
+import { Direction, IstioVirtualService, Phase, UDSPackage } from "..";
 import { protectedServiceError, validateHostService } from "./host-service";
 
 const { read } = vi.hoisted(() => ({ read: vi.fn() }));
@@ -94,6 +94,16 @@ describe("host-protected Services", () => {
     );
   });
 
+  it("rejects an incompatible Service created after its Package", async () => {
+    delete pkg.status;
+    pkg.spec!.network!.allow = [
+      { direction: Direction.Ingress, selector: { ...blue, tier: "frontend" } },
+    ];
+    expect(await validateHostService(request(svc("web", blue)))).toBe(
+      "Ambient host authentication requires network.allow[0].selector to cover the full selector of Service web",
+    );
+  });
+
   it("rejects a referenced alias that begins selecting protected pods", async () => {
     expect(await validateHostService(request(svc("api", { app: "web" })))).toMatch(/isolate/);
     expect(
@@ -131,16 +141,16 @@ describe("host-protected Services", () => {
   it("requires a selector-backed Service with the declared TCP port", () => {
     const service = svc("web", blue);
     service.spec!.type = "ExternalName";
-    expect(protectedServiceError(exposure, service)).toMatch(/selector-backed/);
+    expect(protectedServiceError(pkg, exposure, service)).toMatch(/selector-backed/);
     service.spec!.type = "ClusterIP";
     service.spec!.ports = [{ port: 80, protocol: "UDP" }];
-    expect(protectedServiceError(exposure, service)).toMatch(/TCP port/);
+    expect(protectedServiceError(pkg, exposure, service)).toMatch(/TCP port/);
     service.spec!.ports = [{ port: 80, targetPort: 8080 }];
-    expect(protectedServiceError(exposure, service)).toMatch(/target port/);
-    expect(protectedServiceError({ ...exposure, targetPort: 8080 }, service)).toBeUndefined();
-    expect(protectedServiceError({ ...exposure, selector: { app: "another" } }, service)).toMatch(
-      /selector labels/,
-    );
+    expect(protectedServiceError(pkg, exposure, service)).toMatch(/target port/);
+    expect(protectedServiceError(pkg, { ...exposure, targetPort: 8080 }, service)).toBeUndefined();
+    expect(
+      protectedServiceError(pkg, { ...exposure, selector: { app: "another" } }, service),
+    ).toMatch(/selector labels/);
   });
 
   it("rejects a named target port for a protected Service", async () => {

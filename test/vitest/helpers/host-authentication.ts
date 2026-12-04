@@ -293,7 +293,7 @@ export function hostAuthenticationFixture(mode: string) {
       metadata: { name: ns, namespace: ns },
       spec,
     });
-    // Ready now requires active workload guards. Wait for enrollment before creating the app.
+    // Wait for mesh enrollment so new app pods use the configured mesh mode.
     await vi.waitFor(
       async () => {
         const labels = JSON.parse(await kubectl(["get", "namespace", ns, "-o", "json"])).metadata
@@ -310,7 +310,7 @@ export function hostAuthenticationFixture(mode: string) {
     for (const doc of docs.filter(d => d.kind === "Deployment")) {
       const app = doc.spec.template.spec.containers[0];
       app.ports[0].name = "http";
-      // The enforcement probe is answered by Envoy; the app needs its own readiness check.
+      // Check application health independently of host authentication.
       app.readinessProbe = {
         httpGet: { path: "/status/200", port: 80 },
         periodSeconds: 1,

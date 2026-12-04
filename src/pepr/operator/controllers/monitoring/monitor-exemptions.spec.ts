@@ -81,4 +81,17 @@ it("keeps direct scrapes and selects every compatible host waypoint for a broade
   expect(
     monitorWaypoints(pkg, { ...monitor, podSelector: { app: "web", component: "blue" } }),
   ).toEqual(["blue-waypoint"]);
+  const overlapping = { ...monitor, podSelector: { app: "web", metrics: "enabled" } };
+  pkg.spec!.monitor = [overlapping];
+  expect(monitorWaypoints(pkg, overlapping)).toEqual([
+    undefined,
+    "blue-waypoint",
+    "green-waypoint",
+  ]);
+  expect(computeMonitorExemptions(pkg, { app: "web", component: "blue" }, true)).toEqual([
+    { port: "80", path: "/metrics" },
+  ]);
+  expect(computeMonitorExemptions(pkg, { app: "other", component: "other" }, true)).toEqual([]);
+  // Selector-based Authservice keeps its existing containment requirement.
+  expect(computeMonitorExemptions(pkg, { app: "web", component: "blue" })).toEqual([]);
 });

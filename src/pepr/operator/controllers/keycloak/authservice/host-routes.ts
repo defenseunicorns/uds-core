@@ -5,11 +5,6 @@
 import { K8s } from "pepr";
 import { IstioVirtualService } from "../../../crd";
 
-/** Package readiness reflects reconciliation, independently of proxy propagation. */
-export async function publishHostRoute(route: IstioVirtualService): Promise<void> {
-  await K8s(IstioVirtualService).Apply(route, { force: true });
-}
-
 /** Confirm API withdrawal. Proxy propagation is independent of reconciliation. */
 export async function waitForHostRouteRetirement(
   routes: IstioVirtualService[],

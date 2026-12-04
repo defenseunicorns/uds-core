@@ -13,6 +13,7 @@ import {
 import { checkInternalAccess } from "./helpers/host-internal-access";
 import { checkIngressJwt } from "./helpers/host-ingress-jwt";
 import { stripHostSessionCookie } from "../../src/pepr/operator/controllers/keycloak/authservice/host-session-cookie";
+import { Direction } from "../../src/pepr/operator/crd/generated/package-v1alpha1";
 
 for (const mode of ["ambient", "sidecar"]) {
   describe.sequential(`native application authentication (${mode})`, () => {
@@ -606,6 +607,31 @@ for (const mode of ["ambient", "sidecar"]) {
     test("keeps internal network grants separate from public exceptions and validates supplied tokens", async () => {
       await checkInternalAccess(fixture, mode);
     }, 480000);
+    test("restricts narrower internal ingress selectors only for Ambient host protection", async () => {
+      const before = await fixture.readPackage();
+      const changed = structuredClone(spec);
+      changed.network.allow.push({
+        direction: Direction.Ingress,
+        selector: { app: "httpbin", version: "v1", release: "canary" },
+        remoteNamespace: fixture.ns,
+        port: 80,
+      });
+      const admission = kubectl([
+        "patch",
+        "package",
+        fixture.ns,
+        "-n",
+        fixture.ns,
+        "--type=merge",
+        "--dry-run=server",
+        "-p",
+        JSON.stringify({ spec: changed }),
+      ]);
+      if (mode === "ambient")
+        await expect(admission).rejects.toThrow(/network.allow\[\d+\].selector.*Service httpbin/);
+      else await admission;
+      expect((await fixture.readPackage()).metadata.generation).toBe(before.metadata.generation);
+    });
     test("protects the published Service against removal and selector changes", async () => {
       await expect(kubectl(["delete", "service", "httpbin", "-n", fixture.ns])).rejects.toThrow();
       await expect(

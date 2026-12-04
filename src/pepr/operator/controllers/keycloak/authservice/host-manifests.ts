@@ -13,7 +13,7 @@ import {
   buildMonitorOperations,
   computeMonitorExemptions,
 } from "../../monitoring/monitor-exemptions";
-import { buildAuthenticationPolicies } from "./host-authentication-policies";
+import { buildWorkloadAuthentication } from "./host-authentication-policies";
 import { buildAuthorizationPolicies } from "./host-authorization-policies";
 import { buildIngressFilter } from "./host-ingress-filter";
 import { buildWorkloadFilter } from "./host-workload-filter";
@@ -76,7 +76,7 @@ export function hostManifests(pkg: UDSPackage, expose: Expose, browser: Sso, nam
   });
   const workloadKey = `uds_native_${workloadPrefix}`;
   const rules = browser.authservice?.host?.excludedRoutes ?? [];
-  const authenticationSpecs = buildAuthenticationPolicies(
+  const authenticationSpec = buildWorkloadAuthentication(
     issuer,
     browser.clientId,
     browser.authservice?.host?.forwardToken,
@@ -145,7 +145,7 @@ export function hostManifests(pkg: UDSPackage, expose: Expose, browser: Sso, nam
     {
       kind: "RequestAuthentication",
       metadata: workloadMetadata("workload"),
-      spec: { ...workloadTarget, ...authenticationSpecs.workload },
+      spec: { ...workloadTarget, ...authenticationSpec },
     },
     {
       kind: "EnvoyFilter",

@@ -226,10 +226,7 @@ async function reconcilePackageFlow(pkg: UDSPackage): Promise<void> {
     monitors,
     probes,
     networkPolicyCount: netPol.length,
-    authorizationPolicyCount:
-      authPol.length +
-      authserviceClients.length * 2 +
-      (pkg.spec?.sso?.filter(s => s.authservice).length ?? 0),
+    authorizationPolicyCount: authPol.length + authserviceClients.length * 2,
     meshMode: istioMode,
     observedGeneration: metadata.generation,
     retryAttempt: 0, // todo: make this nullable when kfc generates the type

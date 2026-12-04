@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { Expose, Protocol, UDSPackage } from "..";
 import { getEffectiveRedirectUris, getFqdn } from "../../controllers/domain-utils";
-import { selectorsOverlap, validateHostAuthentication } from "./host-authentication";
+import { validateHostAuthentication } from "./host-authentication";
 import { MethodElement } from "../generated/package-v1alpha1";
 
 function fixture() {
@@ -32,10 +32,6 @@ function fixture() {
 }
 
 describe("host authentication admission", () => {
-  it("treats an inherited JavaScript property as an absent Kubernetes label", () => {
-    expect(selectorsOverlap({ constructor: "web" }, { tier: "backend" })).toBe(true);
-    expect(selectorsOverlap({ constructor: "web" }, { constructor: "api" })).toBe(false);
-  });
   it("accepts separate clients with an exact callback and audience", () => {
     const { pkg } = fixture();
     expect(validateHostAuthentication(pkg)).toBeUndefined();

@@ -9,10 +9,7 @@ import { createHash } from "node:crypto";
 import { Component, setupLogger } from "../../../logger";
 import { IstioServiceEntry, IstioSidecar, IstioVirtualService, UDSPackage } from "../../crd";
 import { ExposeProtocol } from "../../crd/generated/package-v1alpha1";
-import {
-  publishHostRoute,
-  waitForHostRouteRetirement,
-} from "../keycloak/authservice/host-readiness";
+import { waitForHostRouteRetirement } from "../keycloak/authservice/host-routes";
 import { hostAuthRouteName } from "../keycloak/authservice/host-manifests";
 import { getFqdn } from "../domain-utils";
 import { deleteResourceIfUnchanged, getOwnerRef, purgeOrphans } from "../utils";
@@ -122,9 +119,8 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
     }
 
     // Apply the VirtualService and force overwrite any existing policy
-    if (protectingClient) await publishHostRoute(vsPayload);
-    else {
-      await K8s(IstioVirtualService).Apply(vsPayload, { force: true });
+    await K8s(IstioVirtualService).Apply(vsPayload, { force: true });
+    if (!protectingClient) {
       await waitForHostRouteRetirement(
         previousProtectedRoutes.filter(route => route.metadata?.name === vsPayload.metadata?.name),
         pkg.metadata!.uid!,

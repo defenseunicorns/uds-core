@@ -372,7 +372,8 @@ const sso = {
               exposeHost: {
                 type: "string",
                 minLength: 1,
-                description: "Host from spec.network.expose in this Package.",
+                description:
+                  "Host from spec.network.expose in this Package. In Ambient, overlapping network.allow ingress selectors must cover the protected Service's full selector.",
               },
               forwardToken: {
                 type: "boolean",

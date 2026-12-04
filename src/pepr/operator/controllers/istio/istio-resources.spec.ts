@@ -12,15 +12,11 @@ import * as utils from "../utils";
 import { getPackageId, getSharedAnnotationKey, istioResources } from "./istio-resources";
 import * as seMod from "./service-entry";
 import * as vsMod from "./virtual-service";
-import {
-  publishHostRoute,
-  waitForHostRouteRetirement,
-} from "../keycloak/authservice/host-readiness";
+import { waitForHostRouteRetirement } from "../keycloak/authservice/host-routes";
 import { hostAuthRouteName } from "../keycloak/authservice/host-manifests";
 import { UDSConfig } from "../config/config";
 
-vi.mock("../keycloak/authservice/host-readiness", () => ({
-  publishHostRoute: vi.fn(async route => K8s(IstioVirtualService).Apply(route, { force: true })),
+vi.mock("../keycloak/authservice/host-routes", () => ({
   waitForHostRouteRetirement: vi.fn(),
 }));
 vi.mock("pepr", () => {
@@ -149,7 +145,7 @@ describe("istio-resources (ingress)", () => {
     expect(applySE).toHaveBeenCalledTimes(2);
     expect(hosts.sort()).toEqual(["a.uds.dev", "b.uds.dev"]);
 
-    // purgeOrphans should be invoked for VS, SE, Sidecar, and AuthorizationPolicy
+    // Purge stale VirtualServices, ServiceEntries, and Sidecars.
     const gen = String(pkgBase.metadata!.generation!);
     expect(utils.purgeOrphans).toHaveBeenCalledWith(
       gen,
@@ -336,9 +332,9 @@ describe("istio-resources (ingress)", () => {
     await istioResources(pkg, "ns");
     expect(routes).toHaveLength(1);
     expect(routes[0].metadata!.name).toBe("old-a");
-    expect(publishHostRoute).toHaveBeenCalled();
+    expect(applyVS).toHaveBeenCalledTimes(1);
   });
-  it("resumes a quarantined route after an interrupted publication", async () => {
+  it("retries a failed route publication with the same name", async () => {
     const pkg = structuredClone(pkgBase);
     pkg.spec!.network!.expose = [{ ...protectedExpose }];
     pkg.spec!.sso = [
@@ -346,21 +342,15 @@ describe("istio-resources (ingress)", () => {
     ];
     const routes = new Map<string, IstioVirtualService>();
     listProtectedRoutes.mockImplementation(async () => ({ items: [...routes.values()] }));
-    applyVS.mockImplementation(async route => {
+    applyVS.mockRejectedValueOnce(new Error("API unavailable")).mockImplementation(async route => {
       routes.set(route.metadata.name, structuredClone(route));
     });
-    vi.mocked(publishHostRoute).mockImplementationOnce(async route => {
-      const quarantine = structuredClone(route);
-      quarantine.spec!.http![0].name += "-blocked";
-      await K8s(IstioVirtualService).Apply(quarantine, { force: true });
-      throw new Error("operator interrupted");
-    });
-    await expect(istioResources(pkg, "ns")).rejects.toThrow("operator interrupted");
-    const name = [...routes.keys()][0];
-    const blocked = routes.get(name)!.spec!.http![0].name!;
+    await expect(istioResources(pkg, "ns")).rejects.toThrow("API unavailable");
+    expect(routes.size).toBe(0);
+    const attempted = structuredClone(applyVS.mock.calls[0][0]);
     await istioResources(pkg, "ns");
-    expect([...routes.keys()]).toEqual([name]);
-    expect(routes.get(name)!.spec!.http![0].name + "-blocked").toBe(blocked);
+    expect([...routes.values()]).toEqual([attempted]);
+    expect(applyVS).toHaveBeenLastCalledWith(attempted, { force: true });
   });
 
   it("does not publish a replacement while duplicate deletion is incomplete", async () => {
@@ -376,7 +366,7 @@ describe("istio-resources (ingress)", () => {
     listProtectedRoutes.mockImplementation(async () => ({ items: routes }));
     vi.spyOn(utils, "deleteResourceIfUnchanged").mockResolvedValue(false);
     await expect(istioResources(pkg, "ns")).rejects.toThrow("duplicate protected routes");
-    expect(publishHostRoute).not.toHaveBeenCalled();
+    expect(applyVS).not.toHaveBeenCalled();
     expect(utils.purgeOrphans).not.toHaveBeenCalled();
   });
 });

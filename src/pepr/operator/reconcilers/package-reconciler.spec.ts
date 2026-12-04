@@ -32,10 +32,12 @@ vi.mock("../controllers/istio/namespace", () => ({
 }));
 vi.mock("../controllers/keycloak/client-sync", () => ({
   keycloak: vi.fn(),
+  purgeSSOSecrets: vi.fn(),
   purgeSSOClients: vi.fn(),
 }));
 vi.mock("../controllers/keycloak/authservice/authservice", () => ({
   authservice: vi.fn(),
+  cleanupAuthservice: vi.fn(),
   purgeAuthserviceClients: vi.fn(),
 }));
 vi.mock("../controllers/monitoring/pod-monitor", () => ({ podMonitor: vi.fn() }));
@@ -78,7 +80,6 @@ vi.mock("pepr", () => ({
 // ---- Imports that depend on mocks ----
 import { K8s, Log } from "pepr";
 import { WatchPhase } from "kubernetes-fluent-client/dist/fluent/shared-types";
-import { Allow, Direction } from "../crd";
 import { uidSeen, writeEvent } from ".";
 import { caBundleConfigMap } from "../controllers/ca-bundles/ca-bundle";
 import {
@@ -222,38 +223,46 @@ describe("packageReconciler", () => {
     },
   );
 
-  test("captures native grant destinations before Ambient rewrites network selectors", async () => {
-    const identityDeployed = UDSConfig.isIdentityDeployed;
-    UDSConfig.isIdentityDeployed = true;
-    const allow: Allow = {
-      direction: Direction.Ingress,
-      selector: { app: "other" },
-      remoteNamespace: "unrelated",
-    };
-    mockPackage.spec = {
-      network: {
-        expose: [{ host: "protected", port: 80, selector: { app: "protected" } }],
-        allow: [allow],
-      },
-      sso: [
-        {
-          name: "Browser",
-          clientId: "browser",
-          authservice: { host: { exposeHost: "protected" } },
+  test.each([
+    { legacy: false, expected: 5 },
+    { legacy: true, expected: 7 },
+  ])(
+    "reports the authorization policy count with a host client (legacy=$legacy)",
+    async ({ legacy, expected }) => {
+      const identityDeployed = UDSConfig.isIdentityDeployed;
+      UDSConfig.isIdentityDeployed = true;
+      mockPackage.spec = {
+        network: {
+          expose: [{ host: "web", service: "web", port: 80, selector: { app: "web" } }],
         },
-      ],
-    };
-    vi.mocked(networkPolicies).mockImplementationOnce(async () => {
-      allow.selector = { "gateway.networking.k8s.io/gateway-name": "shared" };
-      return [];
-    });
-    try {
-      await packageReconciler(mockPackage);
-      expect(applyHostPolicies).toHaveBeenCalledWith(mockPackage);
-    } finally {
-      UDSConfig.isIdentityDeployed = identityDeployed;
-    }
-  });
+        sso: [
+          { name: "Browser", clientId: "browser", authservice: { host: { exposeHost: "web" } } },
+          ...(legacy
+            ? [{ name: "Legacy", clientId: "legacy", enableAuthserviceSelector: { app: "legacy" } }]
+            : []),
+        ],
+      };
+      vi.mocked(keycloak).mockResolvedValueOnce(new Map());
+      vi.mocked(generateAuthorizationPolicies).mockResolvedValueOnce([{}, {}, {}]);
+      vi.mocked(authservice).mockResolvedValueOnce(
+        mockPackage.spec.sso!.map(sso => ({ clientId: sso.clientId, selector: {} })),
+      );
+      try {
+        await packageReconciler(mockPackage);
+        expect(Log.error).not.toHaveBeenCalled();
+        expect(mockPatchStatus).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            status: expect.objectContaining({
+              phase: Phase.Ready,
+              authorizationPolicyCount: expected,
+            }),
+          }),
+        );
+      } finally {
+        UDSConfig.isIdentityDeployed = identityDeployed;
+      }
+    },
+  );
 
   test("logs error for invalid package definitions", async () => {
     delete mockPackage.metadata!.namespace;

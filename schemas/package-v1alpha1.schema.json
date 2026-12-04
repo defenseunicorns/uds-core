@@ -1105,7 +1105,7 @@
         },
         "exposeHost": {
           "type": "string",
-          "description": "Host from spec.network.expose in this Package."
+          "description": "Host from spec.network.expose in this Package. In Ambient, overlapping network.allow\ningress selectors must cover the protected Service's full selector."
         },
         "forwardToken": {
           "type": "boolean",

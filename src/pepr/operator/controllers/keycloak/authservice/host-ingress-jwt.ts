@@ -87,7 +87,7 @@ export function ingressJwtPatches(
             "@type": "type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua",
             inlineCode: `function envoy_on_request(handle)
   local route = handle:streamInfo():routeName() or ""
-  if route ~= ${JSON.stringify(routeName)} and route ~= ${JSON.stringify(routeName + "-blocked")} then return end
+  if route ~= ${JSON.stringify(routeName)} then return end
   local info = handle:streamInfo()
   local marks = info:dynamicMetadata():get("uds.host_auth") or {}
   if marks[route] == "browser" then

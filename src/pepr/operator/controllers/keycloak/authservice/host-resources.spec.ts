@@ -4,11 +4,16 @@
  */
 import { K8s } from "pepr";
 import { expect, it, vi } from "vitest";
-import { IstioVirtualService } from "../../../crd";
+import { Direction, IstioVirtualService } from "../../../crd";
 import { deleteResourceIfUnchanged } from "../../utils";
-import { applyHostPolicies, cleanupHostAuthentication, purgeHostPolicies } from "./host-resources";
+import {
+  applyHostPolicies,
+  cleanupHostAuthentication,
+  purgeHostPolicies,
+  resolveHostSelectors,
+} from "./host-resources";
 
-vi.mock("./host-readiness", () => ({ waitForHostRouteRetirement: vi.fn() }));
+vi.mock("./host-routes", () => ({ waitForHostRouteRetirement: vi.fn() }));
 vi.mock("pepr", async importOriginal => ({
   ...(await importOriginal<typeof import("pepr")>()),
   K8s: vi.fn(),
@@ -18,6 +23,30 @@ vi.mock("../../utils", async importOriginal => ({
   deleteResourceIfUnchanged: vi.fn(),
   retryWithDelay: vi.fn((fn: () => Promise<unknown>) => fn()),
 }));
+
+it("rejects incompatible internal grants during selector resolution", async () => {
+  vi.mocked(K8s).mockReturnValue({
+    InNamespace: vi.fn().mockReturnThis(),
+    Get: vi.fn().mockResolvedValue({
+      items: [
+        { metadata: { name: "web" }, spec: { selector: { app: "web" }, ports: [{ port: 80 }] } },
+      ],
+    }),
+  } as unknown as ReturnType<typeof K8s>);
+  const pkg = {
+    metadata: { name: "app", namespace: "app" },
+    spec: {
+      network: {
+        expose: [{ host: "app", service: "web", port: 80, selector: { app: "web" } }],
+        allow: [{ direction: Direction.Ingress, selector: { app: "web", version: "v1" } }],
+      },
+      sso: [{ name: "browser", clientId: "browser", authservice: { host: { exposeHost: "app" } } }],
+    },
+  };
+  await expect(resolveHostSelectors(pkg)).rejects.toThrow(
+    "Ambient host authentication requires network.allow[0].selector to cover the full selector of Service web",
+  );
+});
 
 it.each([false, true])(
   "applies manifests in enforcement order and stops on failure (%s)",

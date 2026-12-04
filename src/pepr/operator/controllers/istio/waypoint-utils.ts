@@ -78,3 +78,8 @@ export function matchesLabels(
 ): boolean {
   return Object.entries(selector).every(([k, v]) => labels[k] === v);
 }
+
+/** Whether a pod can satisfy both selectors. Shared keys must have equal values. */
+export function selectorsOverlap(a: Record<string, string>, b: Record<string, string>) {
+  return Object.entries(a).every(([key, value]) => !Object.hasOwn(b, key) || b[key] === value);
+}

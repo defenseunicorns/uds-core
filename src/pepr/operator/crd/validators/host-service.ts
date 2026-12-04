@@ -5,9 +5,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { K8s, kind, PeprValidateRequest } from "pepr";
 import { Expose, IstioVirtualService, Phase, UDSPackage } from "..";
-import { selectorsOverlap } from "./host-authentication";
+import { matchesLabels, selectorsOverlap } from "../../controllers/istio/waypoint-utils";
+import { Direction, Mode, RemoteProtocol } from "../generated/package-v1alpha1";
 
-export function protectedServiceError(expose: Expose, service?: kind.Service) {
+export function protectedServiceError(pkg: UDSPackage, expose: Expose, service?: kind.Service) {
   const selector = service?.spec?.selector;
   if (service?.spec?.type === "ExternalName" || !selector || !Object.keys(selector).length)
     return `Host authentication requires a selector-backed Service for ${expose.service}`;
@@ -20,6 +21,18 @@ export function protectedServiceError(expose: Expose, service?: kind.Service) {
   const targetPort = port.targetPort ?? port.port;
   if (typeof targetPort !== "number" || targetPort !== (expose.targetPort ?? expose.port))
     return `Service ${expose.service} target port must be numeric and match the Package exposure`;
+
+  if (pkg.spec?.network?.serviceMesh?.mode !== Mode.Sidecar) {
+    const incompatible = (pkg.spec?.network?.allow ?? []).findIndex(
+      rule =>
+        rule.direction === Direction.Ingress &&
+        rule.remoteProtocol !== RemoteProtocol.UDP &&
+        selectorsOverlap(selector, rule.selector ?? {}) &&
+        !matchesLabels(selector, rule.selector ?? {}),
+    );
+    if (incompatible >= 0)
+      return `Ambient host authentication requires network.allow[${incompatible}].selector to cover the full selector of Service ${expose.service}`;
+  }
 }
 
 async function hasPreviousRoute(pkg: UDSPackage, namespace: string, name: string) {
@@ -77,7 +90,7 @@ export async function validateHostService(req: PeprValidateRequest<kind.Service>
       return req.Deny(`Wait for the Package to withdraw the protected route to Service ${name}`);
     if (deleting) continue;
     if (target) {
-      const error = protectedServiceError(target, service);
+      const error = protectedServiceError(pkg, target, service);
       if (error) return req.Deny(error);
       const client = clients.find(client => client.authservice!.host!.exposeHost === target.host)!;
       const previousSelector = old

@@ -4,14 +4,10 @@
  */
 import { Gateway, Sso, UDSPackage } from "..";
 import { getEffectiveRedirectUris, getFqdn } from "../../controllers/domain-utils";
-import { getWaypointName } from "../../controllers/istio/waypoint-utils";
+import { getWaypointName, selectorsOverlap } from "../../controllers/istio/waypoint-utils";
 import { validateNativeAuthExceptions } from "../../controllers/keycloak/authservice/native-auth";
 import { Mode } from "../generated/package-v1alpha1";
 import { isHostProbePath } from "../../controllers/keycloak/authservice/host-probe-paths";
-
-export function selectorsOverlap(a: Record<string, string>, b: Record<string, string>) {
-  return Object.entries(a).every(([key, value]) => !Object.hasOwn(b, key) || b[key] === value);
-}
 
 function callbackConflict(client: Sso, callback: URL) {
   const routes = [...(client.redirectUris ?? [])];

@@ -108,15 +108,27 @@ it.each([Mode.Ambient, Mode.Sidecar])(
   },
 );
 
-it.each([Mode.Ambient, Mode.Sidecar])(
-  "still authenticates tenant requests to configured metrics in %s",
-  mode => {
+it.each(
+  [Mode.Ambient, Mode.Sidecar].flatMap(mode =>
+    [false, true].map(overlapping => ({ mode, overlapping })),
+  ),
+)(
+  "still authenticates tenant requests to configured metrics in $mode (overlapping=$overlapping)",
+  ({ mode, overlapping }) => {
     const pkg: UDSPackage = makePackage(mode);
-    pkg.spec!.monitor = [{ selector: expose.selector, portName: "http", targetPort: 80 }];
-    const manifests = hostManifests(pkg, expose, browser, "namespace-uid");
+    const target = { ...expose, selector: { ...expose.selector, release: "blue" } };
+    pkg.spec!.network!.expose = [target];
+    pkg.spec!.monitor = [
+      {
+        selector: overlapping ? { ...expose.selector, metrics: "enabled" } : expose.selector,
+        portName: "http",
+        targetPort: 80,
+      },
+    ];
+    const manifests = hostManifests(pkg, target, browser, "namespace-uid");
     const authorization = manifests.filter(r => r.kind === "AuthorizationPolicy");
     const authentication = manifests.filter(r => r.kind === "RequestAuthentication");
-    const channelKey = `experimental.envoy.filters.http.lua[uds_native_${hostWorkloadPolicyPrefix(pkg, expose, browser)}]`;
+    const channelKey = `experimental.envoy.filters.http.lua[uds_native_${hostWorkloadPolicyPrefix(pkg, target, browser)}]`;
     const request = {
       "source.principal": "cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway",
       hosts: "app.uds.dev",

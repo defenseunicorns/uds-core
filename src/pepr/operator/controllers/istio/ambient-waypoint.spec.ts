@@ -672,10 +672,12 @@ describe("reconcileExistingResources", () => {
     mockLog.error.mockClear();
   });
 
-  it.each([false, true])(
-    "routes host Pod scrapes through the waypoint only when monitored (%s)",
-    async monitored => {
+  it.each(["none", "broader", "overlapping", "disjoint"])(
+    "routes host Pod scrapes through the waypoint for compatible monitor selectors (%s)",
+    async selection => {
+      const monitored = selection === "broader" || selection === "overlapping";
       const resolved = { ...selector, component: "server" };
+      const labels = { ...resolved, metrics: "enabled" };
       const client = {
         ...ssoClient,
         enableAuthserviceSelector: resolved,
@@ -685,15 +687,23 @@ describe("reconcileExistingResources", () => {
       pkg.spec!.network!.expose = [
         { host: "app", service: "test-svc", port: 80, selector: resolved },
       ];
-      if (monitored) pkg.spec!.monitor = [{ selector, portName: "http", targetPort: 80 }];
+      if (selection !== "none") {
+        const monitorSelector =
+          selection === "broader"
+            ? selector
+            : selection === "overlapping"
+              ? { ...selector, metrics: "enabled" }
+              : { ...selector, component: "other" };
+        pkg.spec!.monitor = [{ selector: monitorSelector, portName: "http", targetPort: 80 }];
+      }
       mockGet
         .mockResolvedValueOnce({ items: [createMockService(resolved)] })
-        .mockResolvedValueOnce({ items: [createMockPod(resolved)] });
+        .mockResolvedValueOnce({ items: [createMockPod(labels)] });
       await reconcileExistingResources(pkg, client, waypointName);
       expect(mockPatch).toHaveBeenCalledTimes(monitored ? 2 : 1);
 
       vi.mocked(PackageStore.getPackageByNamespace).mockReturnValue(pkg);
-      const pod = createMockPod(resolved);
+      const pod = createMockPod(labels);
       await reconcilePod(pod);
       expect(pod.metadata?.labels?.["istio.io/use-waypoint"]).toBe(
         monitored ? waypointName : undefined,

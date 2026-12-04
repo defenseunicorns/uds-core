@@ -95,7 +95,7 @@ export async function validator(req: PeprValidateRequest<UDSPackage>) {
           return undefined;
         });
       if (!service) continue;
-      const serviceError = protectedServiceError(expose, service);
+      const serviceError = protectedServiceError(pkg, expose, service);
       if (serviceError) return req.Deny(serviceError);
     }
   }

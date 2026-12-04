@@ -14,9 +14,13 @@ import {
 } from "../../crd/generated/istio/authorizationpolicy-v1";
 import { Mode } from "../../crd/generated/package-v1alpha1";
 import { RemoteProtocol } from "../../crd/generated/package-v1alpha1";
-import { selectorsOverlap } from "../../crd/validators/host-authentication";
 import { IstioState } from "../istio/namespace";
-import { getWaypointName, matchesLabels, shouldUseAmbientWaypoint } from "../istio/waypoint-utils";
+import {
+  getWaypointName,
+  matchesLabels,
+  selectorsOverlap,
+  shouldUseAmbientWaypoint,
+} from "../istio/waypoint-utils";
 import { monitorWaypoints } from "../monitoring/monitor-exemptions";
 import {
   PROMETHEUS_PRINCIPAL,

@@ -13,14 +13,12 @@ import {
 } from "../../../crd";
 import { TrafficExtension } from "../../../crd/generated/istio/trafficextension-v1alpha1";
 import { protectedServiceError } from "../../../crd/validators/host-service";
-import {
-  selectorsOverlap,
-  validateHostAuthentication,
-} from "../../../crd/validators/host-authentication";
+import { validateHostAuthentication } from "../../../crd/validators/host-authentication";
+import { selectorsOverlap } from "../../istio/waypoint-utils";
 import { getFqdn } from "../../domain-utils";
 import { Component, setupLogger } from "../../../../logger";
 import { deleteResourceIfUnchanged, getHostExposure, retryWithDelay } from "../../utils";
-import { waitForHostRouteRetirement } from "./host-readiness";
+import { waitForHostRouteRetirement } from "./host-routes";
 import { gatewayNamespace, hostManifests } from "./host-manifests";
 
 const log = setupLogger(Component.OPERATOR_AUTHSERVICE);
@@ -44,7 +42,7 @@ export async function resolveHostSelectors(pkg: UDSPackage): Promise<void> {
   const services = await K8s(kind.Service).InNamespace(pkg.metadata!.namespace!).Get();
   for (const expose of protectedExposures) {
     const service = services.items.find(s => s.metadata?.name === expose.service);
-    const serviceError = protectedServiceError(expose, service);
+    const serviceError = protectedServiceError(pkg, expose, service);
     if (serviceError) throw new Error(serviceError);
     const selector = service!.spec!.selector!;
 

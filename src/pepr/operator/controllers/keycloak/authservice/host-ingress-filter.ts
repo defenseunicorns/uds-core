@@ -52,7 +52,7 @@ export function buildIngressFilter(
     handle:streamInfo():dynamicMetadata():set("uds.host_auth", "host", ${JSON.stringify(host)})
 ${nativeClassifier(rules, metadataKey, false)}
     local activeRoute = handle:streamInfo():routeName() or ""
-    local currentRoute = activeRoute == ${JSON.stringify(routeName)} or activeRoute == ${JSON.stringify(routeName + "-blocked")}
+    local currentRoute = activeRoute == ${JSON.stringify(routeName)}
     local activeProtectedRoute = activeRoute:sub(1, 14) == "uds-host-auth-"
     if path:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} or decoded:sub(1, ${probePrefix.length}) == ${JSON.stringify(probePrefix)} or path:sub(1, ${routeProbePrefix.length}) == ${JSON.stringify(routeProbePrefix)} or decoded:sub(1, ${routeProbePrefix.length}) == ${JSON.stringify(routeProbePrefix)} then
       handle:respond({[":status"] = "403"}, "Reserved Core path")
