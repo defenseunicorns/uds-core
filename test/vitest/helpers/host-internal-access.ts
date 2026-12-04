@@ -246,17 +246,17 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
     ]);
     for (const client of [clients[0], clients[2]]) {
       expect((await query(client)).status).toBe(200);
-      // Wait for each caller to observe the test key before checking invalid tokens.
+      expect((await query(client, undefined, undefined, "alias")).status).toBe(204);
+      // The Service and alias listeners can observe the test key at different times.
       await vi.waitFor(
         async () => {
           const valid = await query(client, jwt());
           expect(valid.status, `${mode} ${client.name}: ${valid.detail ?? ""}`).toBe(200);
           expect(valid.platformToken).toBe(true);
+          expect((await query(client, jwt(), undefined, "alias")).status).toBe(204);
         },
         { timeout: 30000 },
       );
-      expect((await query(client, undefined, undefined, "alias")).status).toBe(204);
-      expect((await query(client, jwt(), undefined, "alias")).status).toBe(204);
       for (const token of [jwt({ azp: "another-app" }), jwt() + "corrupt", "unrecognized-format"]) {
         expect([401, 403]).toContain((await query(client, token, undefined, "alias")).status);
       }
