@@ -19,6 +19,7 @@ const ENVOY_OWNING_GATEWAY_LABEL = "gateway.envoyproxy.io/owning-gateway-name";
 
 const kc = new k8s.KubeConfig();
 kc.loadFromDefault();
+const apps = kc.makeApiClient(k8s.AppsV1Api);
 const customObjects = kc.makeApiClient(k8s.CustomObjectsApi);
 const core = kc.makeApiClient(k8s.CoreV1Api);
 const networking = kc.makeApiClient(k8s.NetworkingV1Api);
@@ -564,18 +565,6 @@ describe("Network Policy Validation", { retry: 2 }, () => {
       `curl -s -w " HTTP_CODE:%{http_code}" https://www.bing.com`,
     ];
 
-    const egress_ambient_wildcard_www_curl = [
-      "sh",
-      "-c",
-      `curl -s -w " HTTP_CODE:%{http_code}" https://www.wikipedia.org`,
-    ];
-
-    const egress_ambient_wildcard_en_curl = [
-      "sh",
-      "-c",
-      `curl -s -w " HTTP_CODE:%{http_code}" https://en.wikipedia.org`,
-    ];
-
     // Validate successful tls request when using Egress for egress-ambient-1
     const success_response_tls = await execInPod(
       "egress-ambient-1",
@@ -597,25 +586,6 @@ describe("Network Policy Validation", { retry: 2 }, () => {
     );
     const egressAmbientHttpDeniedDebug = `Egress Ambient HTTP denied response: stdout=${denied_response_http.stdout}, stderr=${denied_response_http.stderr}`;
     expect(isResponseError(denied_response_http), egressAmbientHttpDeniedDebug).toBe(true);
-
-    // One *.wikipedia.org rule covers both hosts through dynamic DNS
-    const success_response_wildcard_www = await execInPod(
-      "egress-ambient-1",
-      curlPodNameEgressAmbient1,
-      "curl",
-      egress_ambient_wildcard_www_curl,
-    );
-    const wildcardWwwDebug = `Wildcard www.wikipedia.org curl failed: stdout=${success_response_wildcard_www.stdout}, stderr=${success_response_wildcard_www.stderr}`;
-    expect(isResponseError(success_response_wildcard_www), wildcardWwwDebug).toBe(false);
-
-    const success_response_wildcard_en = await execInPod(
-      "egress-ambient-1",
-      curlPodNameEgressAmbient1,
-      "curl",
-      egress_ambient_wildcard_en_curl,
-    );
-    const wildcardEnDebug = `Wildcard en.wikipedia.org curl failed: stdout=${success_response_wildcard_en.stdout}, stderr=${success_response_wildcard_en.stderr}`;
-    expect(isResponseError(success_response_wildcard_en), wildcardEnDebug).toBe(false);
 
     // Validate denied request to Google when using Egress for egress-ambient-1
     const denied_google_response_1 = await execInPod(
@@ -650,6 +620,57 @@ describe("Network Policy Validation", { retry: 2 }, () => {
     expect(isResponseError(denied_response_google_tls), egressAmbientGoogleTlsDeniedDebug).toBe(
       true,
     );
+  });
+
+  test("Egress Ambient wildcard TLS", { concurrent: true, retry: 3 }, async () => {
+    const istiod = await apps.readNamespacedDeployment({
+      namespace: "istio-system",
+      name: "istiod",
+    });
+    const discovery = istiod.spec?.template.spec?.containers.find(
+      container => container.name === "discovery",
+    );
+    expect(discovery, "istiod discovery container").toBeDefined();
+    const wildcardTLSEnabled = discovery?.env?.some(
+      env => env.name === "ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS" && env.value === "true",
+    );
+
+    const serviceEntries = (await customObjects.listNamespacedCustomObject({
+      group: "networking.istio.io",
+      version: "v1",
+      namespace: "istio-egress-ambient",
+      plural: "serviceentries",
+    })) as { items: { spec: { hosts: string[]; resolution: string } }[] };
+    expect(serviceEntries.items).toContainEqual(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          hosts: ["*.wikipedia.org"],
+          resolution: "DYNAMIC_DNS",
+        }),
+      }),
+    );
+
+    for (const host of ["www.wikipedia.org", "en.wikipedia.org"]) {
+      const response = await execInPod("egress-ambient-1", curlPodNameEgressAmbient1, "curl", [
+        "curl",
+        "-sS",
+        "--max-time",
+        "10",
+        "-o",
+        "/dev/null",
+        "-w",
+        "HTTP_CODE:%{http_code}",
+        `https://${host}`,
+      ]);
+      const debug = `Wildcard TLS ${host}: stdout=${response.stdout}, stderr=${response.stderr}`;
+      if (wildcardTLSEnabled) {
+        expect(response.exitCode, debug).toBe(0);
+        expect(isResponseError(response), debug).toBe(false);
+      } else {
+        expect(response.exitCode, debug).not.toBe(0);
+        expect(response.stdout, debug).toBe("HTTP_CODE:000");
+      }
+    }
   });
 
   test.concurrent(
