@@ -24,7 +24,7 @@ package "uds_k3d_dev" {
 }
 
 package "init" {
-  source = "oci://ghcr.io/zarf-dev/packages/init:v1.0.1"
+  source = "oci://ghcr.io/zarf-dev/packages/init:v1.1.0"
   signature_verification {
     keyless {
       certificate_identity_regexp = "https://github\\.com/zarf-dev/zarf/\\.github/workflows/release\\.yml@refs/tags/v\\d+\\.\\d+\\.\\d+"

@@ -40,7 +40,7 @@ images:
   localPathProvisioner:
     repository: rancher/local-path-provisioner
     # renovate: datasource=docker depName=rancher/local-path-provisioner
-    tag: v0.0.37
+    tag: v0.0.38
 
 metallb:
   ipAddressPool: "###ZARF_VAR_BASE_IP###.200-###ZARF_VAR_BASE_IP###.215"
