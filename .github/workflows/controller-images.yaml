@@ -32,9 +32,6 @@ jobs:
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
           chainguardIdentity: ${{ matrix.flavor == 'unicorn' && secrets.CHAINGUARD_IDENTITY || '' }}
-      - name: Resolve the patched Unicorn compiler digest
-        if: github.event_name == 'pull_request' && matrix.flavor == 'unicorn' && matrix.architecture == 'amd64'
-        run: uds zarf tools registry digest cgr.dev/defenseunicorns.com/go-fips:1.27.4
       - name: Build, verify, and optionally publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

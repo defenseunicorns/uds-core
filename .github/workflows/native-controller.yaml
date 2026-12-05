@@ -68,16 +68,16 @@ jobs:
 
       - name: Install controller SDK and locked JavaScript dependencies
         run: |
-          mise install go@1.27.3
+          mise install go@1.27.4
           npm ci --ignore-scripts
 
       - name: Race tests and vet
         run: |
-          mise exec go@1.27.3 -- go -C src/go-controller test -race ./...
-          mise exec go@1.27.3 -- go -C src/go-controller vet ./...
+          mise exec go@1.27.4 -- go -C src/go-controller test -race ./...
+          mise exec go@1.27.4 -- go -C src/go-controller vet ./...
 
       - name: Check production vulnerabilities
-        run: mise exec go@1.27.3 -- go -C src/go-controller run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        run: mise exec go@1.27.4 -- go -C src/go-controller run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
       - name: Verify unchanged reference assertions and Go differential contract
         if: github.event_name == 'workflow_dispatch'
@@ -91,8 +91,8 @@ jobs:
 
       - name: Verify generated API and clients
         run: |
-          mise exec go@1.27.3 -- node src/go-controller/hack/generate-api.mjs
-          mise exec go@1.27.3 -- bash src/go-controller/hack/update-codegen.sh
+          mise exec go@1.27.4 -- node src/go-controller/hack/generate-api.mjs
+          mise exec go@1.27.4 -- bash src/go-controller/hack/update-codegen.sh
           git diff --exit-code -- src/go-controller/api src/go-controller/client
 
       - name: Test explicit pre-upgrade Falco remediation
@@ -105,7 +105,7 @@ jobs:
         run: |
           validation_dir=$(mktemp -d)
           trap 'rm -rf "$validation_dir"' EXIT
-          mise exec go@1.27.3 -- go -C src/go-controller build -o "$validation_dir/core-transition" ./cmd/core-transition
+          mise exec go@1.27.4 -- go -C src/go-controller build -o "$validation_dir/core-transition" ./cmd/core-transition
           "$validation_dir/core-transition" --zarf "$(command -v uds)" --uds --phase contract \
             --chart src/go-controller/chart --contract "$validation_dir/admission-contract.json"
           cmp "$validation_dir/admission-contract.json" src/go-controller/native-admission/admission-contract.json

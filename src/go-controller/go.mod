@@ -1,6 +1,6 @@
 module github.com/defenseunicorns/uds-core/src/go-controller
 
-go 1.27.3
+go 1.27.4
 
 require (
 	github.com/google/cel-go v0.26.0

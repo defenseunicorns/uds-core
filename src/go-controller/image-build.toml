@@ -12,6 +12,6 @@ goFIPS140 = "off"
 # renovate: datasource=docker depName=cgr.dev/chainguard/static
 base = "cgr.dev/chainguard/static:latest@sha256:fc42af33e643f20d08baf03cddcc1c02ba57052dfb02edb0d79f3fc47bcea8d9"
 # renovate: datasource=docker depName=cgr.dev/defenseunicorns.com/go-fips
-builder = "cgr.dev/defenseunicorns.com/go-fips:1.27.3@sha256:69d4fef1e5a0ec7bfa6418385e7c389a3fd72a218ce2d37aee9edcf53248417f"
+builder = "cgr.dev/defenseunicorns.com/go-fips:1.27.4@sha256:bb403a29f405b092bce34fef1255b03cd80d64908c7fc93eccaa53ca60c0ebb4"
 repository = "ghcr.io/defenseunicorns/packages/private/uds/controller"
 goFIPS140 = "v1.0.0"
