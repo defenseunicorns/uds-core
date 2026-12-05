@@ -31,7 +31,7 @@ components:
     images:
       - docker.io/grafana/loki:3.7.11
       - docker.io/nginxinc/nginx-unprivileged:1.31-alpine
-      - docker.io/memcached:1.6.45-alpine
+      - docker.io/memcached:1.6.46-alpine
       - docker.io/kiwigrid/k8s-sidecar:2.14.3
 
   - name: loki
