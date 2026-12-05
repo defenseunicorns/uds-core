@@ -4,5 +4,5 @@
 # renovate: datasource=docker depName=ghcr.io/defenseunicorns/uds-core/controller
 image:
   # x-release-please-start-version
-  reference: ghcr.io/defenseunicorns/uds-core/controller:1.16.0
+  reference: ghcr.io/defenseunicorns/uds-core/controller:1.18.0
   # x-release-please-end

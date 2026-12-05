@@ -7,8 +7,9 @@ metadata:
   name: k3d-core-slim-dev
   description: "Rehydratable UDS K3d + UDS Core Slim (Istio, UDS Operator and Keycloak) Checkpoint"
   authors: "Defense Unicorns - Product"
+  source: https://github.com/defenseunicorns/uds-core
   # x-release-please-start-version
-  version: "1.16.0"
+  version: "1.18.0"
   # x-release-please-end
 
 variables:

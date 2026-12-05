@@ -207,17 +207,42 @@ func clientMatchesDesired(existing, desired Client) bool {
 
 // --- Keycloak API Operations ---
 
-func getKeycloakClient(ctx context.Context, clientID string) (*Client, error) {
-	token, err := getToken(ctx)
-	if err != nil {
-		return nil, err
+func adminRequest(ctx context.Context, method, target string, body []byte) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		token, err := getToken(ctx)
+		if err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := managementHTTPClient.Do(req)
+		if err != nil || (resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden) {
+			return resp, err
+		}
+		// Another reconcile may already have replaced the token this request used.
+		tokenMu.Lock()
+		if cachedToken == token {
+			cachedToken = ""
+			tokenExpiry = time.Time{}
+		}
+		tokenMu.Unlock()
+		if attempt == 1 {
+			return resp, nil
+		}
+		resp.Body.Close()
+		slog.Warn("Keycloak Admin API rejected credentials, retrying once", "status", resp.StatusCode)
 	}
+}
 
+func getKeycloakClient(ctx context.Context, clientID string) (*Client, error) {
 	reqURL := fmt.Sprintf("%s/admin/realms/%s/clients?clientId=%s", keycloakBaseURL, keycloakRealm, url.QueryEscape(clientID))
-	req, _ := http.NewRequestWithContext(ctx, "GET", reqURL, nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-
-	resp, err := managementHTTPClient.Do(req)
+	resp, err := adminRequest(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("get client request: %w", err)
 	}
@@ -227,9 +252,6 @@ func getKeycloakClient(ctx context.Context, clientID string) (*Client, error) {
 		return nil, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			InvalidateToken()
-		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return nil, fmt.Errorf("get client failed (%d): %s", resp.StatusCode, string(body))
 	}
@@ -251,27 +273,15 @@ func getKeycloakClient(ctx context.Context, clientID string) (*Client, error) {
 }
 
 func createKeycloakClient(ctx context.Context, client Client) (Client, error) {
-	token, err := getToken(ctx)
-	if err != nil {
-		return Client{}, err
-	}
-
 	body, _ := json.Marshal(client)
 	reqURL := fmt.Sprintf("%s/admin/realms/%s/clients", keycloakBaseURL, keycloakRealm)
-	req, _ := http.NewRequestWithContext(ctx, "POST", reqURL, bytes.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := managementHTTPClient.Do(req)
+	resp, err := adminRequest(ctx, http.MethodPost, reqURL, body)
 	if err != nil {
 		return Client{}, fmt.Errorf("create client request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusCreated {
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			InvalidateToken()
-		}
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return Client{}, fmt.Errorf("create client failed (%d): %s", resp.StatusCode, string(respBody))
 	}
@@ -285,27 +295,15 @@ func createKeycloakClient(ctx context.Context, client Client) (Client, error) {
 }
 
 func updateKeycloakClient(ctx context.Context, client Client) error {
-	token, err := getToken(ctx)
-	if err != nil {
-		return err
-	}
-
 	body, _ := json.Marshal(client)
 	reqURL := fmt.Sprintf("%s/admin/realms/%s/clients/%s", keycloakBaseURL, keycloakRealm, url.PathEscape(client.ID))
-	req, _ := http.NewRequestWithContext(ctx, "PUT", reqURL, bytes.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := managementHTTPClient.Do(req)
+	resp, err := adminRequest(ctx, http.MethodPut, reqURL, body)
 	if err != nil {
 		return fmt.Errorf("update client request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			InvalidateToken()
-		}
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("update client failed (%d): %s", resp.StatusCode, string(respBody))
 	}
@@ -318,25 +316,14 @@ func deleteKeycloakClient(ctx context.Context, clientID string) error {
 		return err // Client doesn't exist, nothing to delete
 	}
 
-	token, err := getToken(ctx)
-	if err != nil {
-		return err
-	}
-
 	reqURL := fmt.Sprintf("%s/admin/realms/%s/clients/%s", keycloakBaseURL, keycloakRealm, url.PathEscape(client.ID))
-	req, _ := http.NewRequestWithContext(ctx, "DELETE", reqURL, nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-
-	resp, err := managementHTTPClient.Do(req)
+	resp, err := adminRequest(ctx, http.MethodDelete, reqURL, nil)
 	if err != nil {
 		return fmt.Errorf("delete client request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			InvalidateToken()
-		}
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("delete client failed (%d): %s", resp.StatusCode, string(respBody))
 	}

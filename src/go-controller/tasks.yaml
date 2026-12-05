@@ -5,7 +5,10 @@ tasks:
   - name: gen-crds
     description: Generate the canonical Core schemas, SDK types and Go clients
     actions:
-      - cmd: ISTIO_VERSION="1.31.2" npx tsx src/go-controller/hack/gen-istio-crd-sources.ts
+      - description: Generate VirtualService advancedHTTP schema from Istio
+        cmd: |
+          # renovate: datasource=github-tags depName=istio/istio versioning=semver
+          ISTIO_VERSION="1.32.0" npx tsx src/go-controller/hack/gen-istio-crd-sources.ts
       - cmd: npx tsx src/go-controller/hack/gen-crds.ts
       - cmd: npx kubernetes-fluent-client crd src/uds-api/chart/templates/packages.uds.dev.yaml
           src/uds-api/generated

@@ -24,8 +24,6 @@ global:
 nameOverride: loki
 # -- Overrides the chart's computed fullname
 fullnameOverride: loki
-# -- Overrides the chart's cluster label
-clusterLabelOverride: null
 
 chunksCache:
   enabled: false
@@ -134,9 +132,6 @@ loki:
       clients:
         prometheus:
           url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090/api/v1/write
-enterprise:
-  # Enable enterprise features, license must be provided
-  enabled: false
 # RBAC configuration
 rbac:
   # -- If pspEnabled true, a PodSecurityPolicy is created for K8s that use psp.
@@ -166,10 +161,6 @@ singleBinary:
     enabled: true
     # -- Size of persistent disk
     size: 12Gi
-
-minio:
-  # -- Enable minio instance support, must have minio-operator installed
-  enabled: false
 
 sidecar:
   enableUniqueFilenames: true
@@ -202,6 +193,8 @@ lokiCanary:
 
 gateway:
   enabled: true
+  # UDS packages the NGINX image for the Loki gateway.
+  type: nginx
   # Remove default anti-affinity to support single node
   affinity: null
 

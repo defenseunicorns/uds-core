@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
 includes:
-  - remote: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.32.2/tasks/lint.yaml
+  - remote: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.34.1/tasks/lint.yaml
 
 tasks:
   - name: fix
@@ -18,6 +18,7 @@ tasks:
   - name: check
     description: "Run linting checks"
     actions:
+      - task: velero-crd-version-check
       - description: Install locked source tooling
         cmd: npm ci
       - task: remote:renovate
@@ -37,6 +38,11 @@ tasks:
         task: license
       - description: Run helm unittest on all charts
         task: helm-unittest
+  - name: velero-crd-version-check
+    description: Check that the Velero server images match the CRD source release
+    actions:
+      - cmd: bash src/velero/check-crd-version.test.sh
+
   - name: values-lint
     description: "Lint each package that exposes Zarf values to catch mapping/schema regressions"
     inputs:

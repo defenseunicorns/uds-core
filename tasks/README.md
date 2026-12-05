@@ -10,6 +10,10 @@ Create tasks are used to create the core packages and bundles. See all available
 
 Deploy tasks are user to deploy the core packages and bundles. See all available tasks and descriptions with `uds run -f tasks/deploy.yaml --list`.
 
+## `generate.yaml`
+
+Run `uds run generate:all` from the repository root to regenerate CRDs and their derived types, schemas, and reference docs, as well as Zarf values schemas, CA certificate values, and Falco rules. The task installs Pepr dependencies and requires `addlicense`, Docker, and [yq](https://github.com/mikefarah/yq). CI runs the same command, then checks for uncommitted changes to generated files.
+
 ## `iac.yaml`
 
 IAC tasks are primarily used for nightly/weekly CI deployments to cloud provider infrastructure. See all available tasks and descriptions with `uds run -f tasks/iac.yaml --list`.

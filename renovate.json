@@ -40,7 +40,7 @@
       "customType": "regex",
       "managerFilePatterns": ["/^tasks\\/setup\\.yaml$/"],
       "matchStrings": [
-        "oci:\\/\\/defenseunicorns\\/uds-k3d:(?<currentValue>\\d+\\.\\d+\\.\\d+(?:-airgap)?)"
+        "oci:\\/\\/ghcr\\.io\\/defenseunicorns\\/packages\\/uds-k3d:(?<currentValue>\\d+\\.\\d+\\.\\d+(?:-airgap)?)"
       ],
       "depNameTemplate": "ghcr.io/defenseunicorns/packages/uds-k3d",
       "datasourceTemplate": "docker",
@@ -65,6 +65,12 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "Skip Zarf registry placeholders; image override comments track the real registries",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["/^###ZARF_REGISTRY###\\//"],
+      "enabled": false
+    },
     {
       "matchFileNames": ["src/authservice/**"],
       "groupName": "authservice",
@@ -218,6 +224,12 @@
       "matchPackageNames": ["opentofu"],
       "groupName": "iac-support-deps",
       "commitMessageTopic": "iac support dependencies"
+    },
+    {
+      "description": "Match the npm release-age policy for Playwright images",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mcr.microsoft.com/playwright"],
+      "minimumReleaseAge": "5 days"
     }
   ]
 }

@@ -75,22 +75,22 @@ components:
               writer handoff, recovery continues with Go; do not restart the Pepr watcher.' >&2
     files:
       # x-release-please-start-version
-      - source: https://github.com/defenseunicorns/uds-core/releases/download/v1.16.0/core-transition-linux-amd64
+      - source: https://github.com/defenseunicorns/uds-core/releases/download/v1.18.0/core-transition-linux-amd64
         # x-release-please-end
         target: "###ZARF_TEMP###/core-transition/linux-amd64"
         executable: true
       # x-release-please-start-version
-      - source: https://github.com/defenseunicorns/uds-core/releases/download/v1.16.0/core-transition-linux-arm64
+      - source: https://github.com/defenseunicorns/uds-core/releases/download/v1.18.0/core-transition-linux-arm64
         # x-release-please-end
         target: "###ZARF_TEMP###/core-transition/linux-arm64"
         executable: true
       # x-release-please-start-version
-      - source: https://github.com/defenseunicorns/uds-core/releases/download/v1.16.0/core-transition-darwin-amd64
+      - source: https://github.com/defenseunicorns/uds-core/releases/download/v1.18.0/core-transition-darwin-amd64
         # x-release-please-end
         target: "###ZARF_TEMP###/core-transition/darwin-amd64"
         executable: true
       # x-release-please-start-version
-      - source: https://github.com/defenseunicorns/uds-core/releases/download/v1.16.0/core-transition-darwin-arm64
+      - source: https://github.com/defenseunicorns/uds-core/releases/download/v1.18.0/core-transition-darwin-arm64
         # x-release-please-end
         target: "###ZARF_TEMP###/core-transition/darwin-arm64"
         executable: true
@@ -174,7 +174,7 @@ components:
           - values/upstream.yaml
     images:
       # x-release-please-start-version
-      - ghcr.io/defenseunicorns/uds-core/controller:1.16.0
+      - ghcr.io/defenseunicorns/uds-core/controller:1.18.0
     # x-release-please-end
     actions:
       onDeploy:
@@ -221,7 +221,7 @@ components:
           - values/upstream.yaml
     images:
       # x-release-please-start-version
-      - ghcr.io/defenseunicorns/uds-core/controller:1.16.0
+      - ghcr.io/defenseunicorns/uds-core/controller:1.18.0
     # x-release-please-end
     actions:
       onDeploy:
@@ -268,7 +268,7 @@ components:
           - values/unicorn.yaml
     images:
       # x-release-please-start-version
-      - ghcr.io/defenseunicorns/packages/private/uds/controller:1.16.0
+      - ghcr.io/defenseunicorns/packages/private/uds/controller:1.18.0
     # x-release-please-end
     actions:
       onDeploy:
@@ -315,7 +315,7 @@ components:
           - values/upstream.yaml
     images:
       # x-release-please-start-version
-      - ghcr.io/defenseunicorns/uds-core/controller:1.16.0
+      - ghcr.io/defenseunicorns/uds-core/controller:1.18.0
     # x-release-please-end
     actions:
       onDeploy:
@@ -363,7 +363,7 @@ components:
           - values/upstream.yaml
     images:
       # x-release-please-start-version
-      - ghcr.io/defenseunicorns/uds-core/controller:1.16.0
+      - ghcr.io/defenseunicorns/uds-core/controller:1.18.0
     # x-release-please-end
     actions:
       onDeploy:
@@ -411,7 +411,7 @@ components:
           - values/unicorn.yaml
     images:
       # x-release-please-start-version
-      - ghcr.io/defenseunicorns/packages/private/uds/controller:1.16.0
+      - ghcr.io/defenseunicorns/packages/private/uds/controller:1.18.0
     # x-release-please-end
     actions:
       onDeploy:

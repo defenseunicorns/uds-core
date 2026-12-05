@@ -92,6 +92,10 @@ uds run lint-check
 > [!TIP]
 > If your commit fails due to linting issues, you can generally fix them automatically with `uds run lint-fix` or `uds run -f tasks/lint.yaml fix-license` (for missing license headers).
 
+#### Regenerate files checked by CI
+
+If you change inputs to a generator or CI reports stale generated files, run `uds run generate:all` from the repository root. Review and commit the generated changes. See the [generation tasks](./tasks/README.md#generateyaml) for prerequisites and outputs.
+
 ### Testing Your Changes
 
 #### Local Testing
@@ -101,17 +105,17 @@ Make the changes to add the new feature, bug fix, or other change necessary. Kee
 When you are ready to test locally you can run the same tests as CI using the below UDS commands:
 
 ```console
-# Lightweight validations
+# Build, deploy, and validate the standard bundle
 uds run test-uds-core
 
-# Unit Tests
+# Unit tests
 uds run test:unit-tests
 
-# Full e2e tests (run in CI)
+# Full end-to-end tests (run in CI)
 uds run test:uds-core-e2e
 ```
 
-Each of these tasks will create a local k3d cluster, install UDS Core, and run a series of tests against it, the same tests that are run in CI.
+The bundle validation and end-to-end tasks create a local k3d cluster and deploy UDS Core. The unit tests do not require a cluster.
 
 If you want to run a subset of core for faster iterations against a specific package, you can use the `LAYER` variable with the below task (example for metrics-server):
 

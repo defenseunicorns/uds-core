@@ -6,7 +6,7 @@ alertmanager:
     image:
       registry: quay.io
       repository: prometheus/alertmanager
-      tag: v0.34.2
+      tag: v0.35.1
 kube-state-metrics:
   image:
     registry: registry.k8s.io
@@ -23,12 +23,12 @@ prometheus:
     image:
       registry: quay.io
       repository: prometheus/prometheus
-      tag: v3.15.1
+      tag: v3.16.0
 prometheus-node-exporter:
   image:
     registry: quay.io
     repository: prometheus/node-exporter
-    tag: v1.12.1
+    tag: v1.13.1
 prometheusOperator:
   admissionWebhooks:
     patch:
@@ -43,9 +43,9 @@ prometheusOperator:
   image:
     registry: quay.io
     repository: prometheus-operator/prometheus-operator
-    tag: v0.94.2
+    tag: v0.95.2
   prometheusConfigReloader:
     image:
       registry: quay.io
       repository: prometheus-operator/prometheus-config-reloader
-      tag: v0.94.2
+      tag: v0.95.2
