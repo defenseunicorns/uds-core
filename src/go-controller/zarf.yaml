@@ -169,6 +169,7 @@ components:
               - .uds-controller.uds-controller.nativeAdmission
         variables:
           - name: UDS_LOG_LEVEL
+            description: UDS Operator log level
             path: logLevel
         valuesFiles:
           - values/upstream.yaml
@@ -216,6 +217,7 @@ components:
               - .uds-controller.uds-controller.nativeAdmission
         variables:
           - name: UDS_LOG_LEVEL
+            description: UDS Operator log level
             path: logLevel
         valuesFiles:
           - values/upstream.yaml
@@ -263,6 +265,7 @@ components:
               - .uds-controller.uds-controller.nativeAdmission
         variables:
           - name: UDS_LOG_LEVEL
+            description: UDS Operator log level
             path: logLevel
         valuesFiles:
           - values/unicorn.yaml
@@ -310,6 +313,7 @@ components:
               - .uds-controller.uds-controller.nativeAdmission
         variables:
           - name: UDS_LOG_LEVEL
+            description: UDS Operator log level
             path: logLevel
         valuesFiles:
           - values/upstream.yaml
@@ -358,6 +362,7 @@ components:
               - .uds-controller.uds-controller.nativeAdmission
         variables:
           - name: UDS_LOG_LEVEL
+            description: UDS Operator log level
             path: logLevel
         valuesFiles:
           - values/upstream.yaml
@@ -406,6 +411,7 @@ components:
               - .uds-controller.uds-controller.nativeAdmission
         variables:
           - name: UDS_LOG_LEVEL
+            description: UDS Operator log level
             path: logLevel
         valuesFiles:
           - values/unicorn.yaml

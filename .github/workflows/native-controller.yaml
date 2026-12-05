@@ -39,6 +39,9 @@ permissions:
 
 jobs:
   images:
+    # PRs into supported branches run this matrix in Filter, where the registry
+    # check can depend on successful builds of this exact merge revision.
+    if: github.event_name != 'pull_request' || (github.base_ref != 'main' && !startsWith(github.base_ref, 'release/'))
     uses: ./.github/workflows/controller-images.yaml
     with:
       tag: pr-${{ github.sha }}
