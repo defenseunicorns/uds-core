@@ -17,7 +17,7 @@ import (
 func TestAuthserviceRolloutRetriesAfterSecretAlreadyConverged(t *testing.T) {
 	ctx := context.Background()
 	client := fake.NewClientset(&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "authservice", Namespace: authserviceNamespace}})
-	pkg := &udstypes.UDSPackage{Spec: udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "app", EnableAuthserviceSelector: map[string]string{"app": "demo"}}}}}
+	pkg := &udstypes.UDSPackage{Spec: &udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "app", EnableAuthserviceSelector: map[string]string{"app": "demo"}}}}}
 	clients := map[string]Client{"app": {ClientID: "app", Secret: "app-secret", RedirectUris: []string{"https://app.uds.dev/callback"}}}
 	fail := true
 	client.PrependReactor("patch", "deployments", func(ktesting.Action) (bool, runtime.Object, error) {

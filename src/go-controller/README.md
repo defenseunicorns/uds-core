@@ -39,7 +39,7 @@ Read the [admission contract](native-admission/README.md) for exemption union, R
 
 ## Installation and upgrade
 
-CI builds and signs flavor-specific controller images and publishes host helpers before release packages. Ordinary package creation consumes those published artifacts without invoking Go or Docker. Compiler receipts retain the actual source inputs, binary digest, and FIPS mode. The package contains the image and internal installation helpers for Linux and macOS deployment hosts. No Pepr build, Node controller, or TypeScript module participates in the deployed operator.
+CI builds flavor-specific controller images and host helpers before release packages. The release workflow verifies the signed multi-architecture digest, checks the helper checksums and packages those artifacts from the same run. Ordinary package creation consumes those published artifacts without invoking Go or Docker. Compiler receipts retain the actual source inputs, binary digest, and FIPS mode. The package contains the image and internal installation helpers for Linux and macOS deployment hosts. No Pepr build, Node controller, or TypeScript module participates in the deployed operator.
 
 Core performs its own ordered installation:
 

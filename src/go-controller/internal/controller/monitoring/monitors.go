@@ -36,9 +36,9 @@ func ReconcilePodMonitors(ctx context.Context, client dynamic.Interface, pkg *ud
 
 	slog.Debug("PodMonitor reconcile started",
 		"package", pkgName, "namespace", namespace,
-		"totalMonitors", len(pkg.Spec.Monitor))
+		"totalMonitors", len(pkg.GetSpec().Monitor))
 
-	for _, monitor := range pkg.Spec.Monitor {
+	for _, monitor := range pkg.GetSpec().Monitor {
 		if monitor.Kind == nil || *monitor.Kind != udstypes.PodMonitor {
 			continue
 		}
@@ -130,9 +130,9 @@ func ReconcileServiceMonitors(ctx context.Context, client dynamic.Interface, pkg
 
 	slog.Debug("ServiceMonitor reconcile started",
 		"package", pkgName, "namespace", namespace,
-		"totalMonitors", len(pkg.Spec.Monitor))
+		"totalMonitors", len(pkg.GetSpec().Monitor))
 
-	for _, monitor := range pkg.Spec.Monitor {
+	for _, monitor := range pkg.GetSpec().Monitor {
 		// ServiceMonitor is the default kind
 		if monitor.Kind != nil && *monitor.Kind == udstypes.PodMonitor {
 			continue

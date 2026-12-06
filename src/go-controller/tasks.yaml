@@ -45,7 +45,6 @@ tasks:
 
           uds zarf tools yq -i ''.definitions.ClusterConfig.additionalProperties = {}''
           schemas/clusterconfig-v1alpha1.schema.json'
-      - cmd: node src/go-controller/hack/generate-api.mjs
       - cmd: src/go-controller/hack/update-codegen.sh
       - description: Add license headers to generated API artifacts
         cmd: |

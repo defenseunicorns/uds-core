@@ -52,9 +52,9 @@ func ReconcileKeycloak(ctx context.Context, coreClient corev1client.CoreV1Interf
 
 	slog.Debug("Keycloak reconcile started",
 		"package", pkgName, "namespace", namespace,
-		"ssoClientCount", len(pkg.Spec.Sso), "generation", generation)
+		"ssoClientCount", len(pkg.GetSpec().Sso), "generation", generation)
 
-	for _, ssoSpec := range pkg.Spec.Sso {
+	for _, ssoSpec := range pkg.GetSpec().Sso {
 		client := convertSsoToClient(ssoSpec)
 		if err := addCoreAudienceOwner(&client, pkg); err != nil {
 			return nil, err
@@ -115,7 +115,7 @@ func ReconcileKeycloak(ctx context.Context, coreClient corev1client.CoreV1Interf
 
 // PurgeSSOClients removes Keycloak clients that are no longer referenced.
 func PurgeSSOClients(ctx context.Context, pkg *udstypes.UDSPackage, currentClients []string) error {
-	if pkg.Status.SsoClients == nil {
+	if pkg.GetStatus().SsoClients == nil {
 		return nil
 	}
 
@@ -125,7 +125,7 @@ func PurgeSSOClients(ctx context.Context, pkg *udstypes.UDSPackage, currentClien
 		currentSet[c] = true
 	}
 
-	for _, oldClient := range pkg.Status.SsoClients {
+	for _, oldClient := range pkg.GetStatus().SsoClients {
 		if !currentSet[oldClient] {
 			slog.Info("Purging orphaned SSO client", "clientId", oldClient)
 			if err := deleteKeycloakClient(ctx, oldClient); err != nil {

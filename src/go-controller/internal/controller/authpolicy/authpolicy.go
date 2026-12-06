@@ -44,7 +44,7 @@ func Reconcile(ctx context.Context, client dynamic.Interface, pkg *udstypes.UDSP
 		"package", pkgName, "namespace", namespace, "istioMode", istioMode,
 		"allowRules", len(pkg.Spec.GetAllow()),
 		"exposeRules", len(pkg.Spec.GetExpose()),
-		"monitors", len(pkg.Spec.Monitor))
+		"monitors", len(pkg.GetSpec().Monitor))
 
 	// Process allow rules (ingress only)
 	for _, allow := range pkg.Spec.GetAllow() {
@@ -125,7 +125,7 @@ func Reconcile(ctx context.Context, client dynamic.Interface, pkg *udstypes.UDSP
 	}
 
 	// Process monitor rules
-	for _, monitor := range pkg.Spec.Monitor {
+	for _, monitor := range pkg.GetSpec().Monitor {
 		monitorSelector := monitor.Selector
 		if monitor.PodSelector != nil {
 			monitorSelector = monitor.PodSelector
@@ -164,7 +164,7 @@ func Reconcile(ctx context.Context, client dynamic.Interface, pkg *udstypes.UDSP
 	// Ambient mode: deny all traffic to app pods except from their waypoint,
 	// enforced at the ztunnel L4 layer for each authservice-protected SSO client.
 	if istioMode == udstypes.Ambient {
-		for _, ssoSpec := range pkg.Spec.Sso {
+		for _, ssoSpec := range pkg.GetSpec().Sso {
 			if ssoSpec.EnableAuthserviceSelector == nil {
 				continue
 			}
@@ -410,8 +410,8 @@ func findMatchingSsoClient(pkg *udstypes.UDSPackage, selector map[string]string,
 	if istioMode != udstypes.Ambient || selector == nil {
 		return nil
 	}
-	for i := range pkg.Spec.Sso {
-		sso := &pkg.Spec.Sso[i]
+	for i := range pkg.GetSpec().Sso {
+		sso := &pkg.GetSpec().Sso[i]
 		if sso.EnableAuthserviceSelector == nil {
 			continue
 		}

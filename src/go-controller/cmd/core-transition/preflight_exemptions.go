@@ -16,6 +16,7 @@ import (
 // Check all namespaces before writer handoff. Pagination bounds each response.
 func (c cluster) preflightExemptions() error {
 	var failures []string
+	var stock *unstructured.Unstructured
 	continuation := ""
 	for {
 		path := "/apis/uds.dev/v1alpha1/exemptions?limit=500"
@@ -48,6 +49,10 @@ func (c cluster) preflightExemptions() error {
 					return err
 				}
 				if err := exemptions.ValidatePattern(pattern); err != nil {
+					if pattern == historicalFalcoMatcher && object.GetName() == "falco" && object.GetNamespace() == "uds-policy-exemptions" {
+						stock = &object
+						continue
+					}
 					failures = append(failures, fmt.Sprintf("%s/%s matcher[%d] pattern %q: %s", object.GetNamespace(), object.GetName(), index, pattern, err))
 				}
 			}
@@ -60,6 +65,9 @@ func (c cluster) preflightExemptions() error {
 	if len(failures) > 0 {
 		sort.Strings(failures)
 		return fmt.Errorf("Exemption patterns must use RE2 before upgrading; the existing operator has not been stopped:\n%s\nRepair these patterns and rerun; syntax: %s", strings.Join(failures, "\n"), exemptions.RE2Syntax)
+	}
+	if stock != nil {
+		return c.upgradeFalcoMatcher(stock)
 	}
 	return nil
 }

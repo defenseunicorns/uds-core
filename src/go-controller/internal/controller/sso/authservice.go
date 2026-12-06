@@ -39,7 +39,7 @@ func ReconcileAuthservice(ctx context.Context, kubeClient kubernetes.Interface, 
 	coreClient := kubeClient.CoreV1()
 	// Skip if no SSO clients with authservice selector
 	hasAuthserviceClients := false
-	for _, ssoSpec := range pkg.Spec.Sso {
+	for _, ssoSpec := range pkg.GetSpec().Sso {
 		if ssoSpec.EnableAuthserviceSelector != nil {
 			hasAuthserviceClients = true
 			break
@@ -62,7 +62,7 @@ func ReconcileAuthservice(ctx context.Context, kubeClient kubernetes.Interface, 
 	}
 
 	// Build new chains for this package's SSO clients
-	for _, ssoSpec := range pkg.Spec.Sso {
+	for _, ssoSpec := range pkg.GetSpec().Sso {
 		if ssoSpec.EnableAuthserviceSelector == nil {
 			continue
 		}
@@ -107,13 +107,13 @@ func PurgeAuthserviceClients(ctx context.Context, kubeClient kubernetes.Interfac
 	authConfigMu.Lock()
 	defer authConfigMu.Unlock()
 	coreClient := kubeClient.CoreV1()
-	if len(pkg.Status.AuthserviceClients) == 0 {
+	if len(pkg.GetStatus().AuthserviceClients) == 0 {
 		return nil
 	}
 
 	// Build set of current authservice client IDs
 	currentIDs := make(map[string]bool)
-	for _, sso := range pkg.Spec.Sso {
+	for _, sso := range pkg.GetSpec().Sso {
 		if pkg.DeletionTimestamp != nil {
 			break
 		}
@@ -128,7 +128,7 @@ func PurgeAuthserviceClients(ctx context.Context, kubeClient kubernetes.Interfac
 	}
 
 	changed := false
-	for _, old := range pkg.Status.AuthserviceClients {
+	for _, old := range pkg.GetStatus().AuthserviceClients {
 		if !currentIDs[old.ClientID] {
 			slog.Info("Purging authservice chain", "clientId", old.ClientID)
 			authConfig.Chains = removeChain(authConfig.Chains, old.ClientID)

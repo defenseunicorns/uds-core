@@ -14,12 +14,12 @@ import (
 // Journals retain authority through failed updates and finalization.
 func (c *PackageController) RequeueSSOClients(ids []string) {
 	c.requeueMatching(func(pkg *udstypes.UDSPackage) bool {
-		for _, id := range append(desiredSSOClients(pkg), pkg.Status.SsoClients...) {
+		for _, id := range append(desiredSSOClients(pkg), pkg.GetStatus().SsoClients...) {
 			if slices.Contains(ids, id) {
 				return true
 			}
 		}
-		for _, client := range pkg.Status.AuthserviceClients {
+		for _, client := range pkg.GetStatus().AuthserviceClients {
 			if slices.Contains(ids, client.ClientID) {
 				return true
 			}

@@ -84,7 +84,7 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 	// Preserve the last converged admission topology through retries. Stage the
 	// replacement until all side effects and Ready status have succeeded.
 	if c.flags.SSO {
-		c.logger.Info("Checking SSO configuration", "package", pkg.Name, "ssoCount", len(pkg.Spec.Sso))
+		c.logger.Info("Checking SSO configuration", "package", pkg.Name, "ssoCount", len(pkg.GetSpec().Sso))
 		if isIdentityDeployed(ctx, c.udsClient) {
 			// Ensure the operator secret exists before reconciling Keycloak clients.
 			// This handles the case where the Go controller started before the keycloak namespace existed.
@@ -122,7 +122,7 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 					return fmt.Errorf("authservice waypoints: %w", err)
 				}
 				// Populate the waypoint store so the mutating webhook can label new pods/services
-				for _, ssoSpec := range pkg.Spec.Sso {
+				for _, ssoSpec := range pkg.GetSpec().Sso {
 					if ssoSpec.EnableAuthserviceSelector == nil {
 						continue
 					}
@@ -136,7 +136,7 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 					return err
 				}
 			}
-		} else if len(pkg.Spec.Sso) > 0 {
+		} else if len(pkg.GetSpec().Sso) > 0 {
 			return fmt.Errorf("Identity & Authorization is not deployed, but the package has SSO configuration")
 		} else {
 			c.logger.Debug("No SSO configuration and identity not deployed, skipping", "package", pkg.Name)
@@ -239,9 +239,9 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 	authPolCountWithAuthservice := int64(authPolCount + len(authserviceClients)*2)
 	netPolCount64 := int64(netPolCount)
 
-	pkg.Status = udsv1alpha1.PackageStatus{
+	pkg.Status = &udsv1alpha1.PackageStatus{
 		Phase:                    ptr.To(udsv1alpha1.PhaseReady),
-		Conditions:               readinessConditions(true, pkg.Status.Conditions...),
+		Conditions:               readinessConditions(true, pkg.GetStatus().Conditions...),
 		ObservedGeneration:       &pkg.Generation,
 		MeshMode:                 &istioMode,
 		SsoClients:               ssoClientNames,
@@ -251,8 +251,8 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 		Probes:                   probeNames,
 		NetworkPolicyCount:       &netPolCount64,
 		AuthorizationPolicyCount: &authPolCountWithAuthservice,
-		RetryAttempt:             ptr.To(int64(0)),
 	}
+	pkg.Status.RetryAttempt.Set(0)
 	_, err := c.udsClient.UDSPackages(pkg.Namespace).UpdateStatus(ctx, pkg, metav1.UpdateOptions{})
 	if err == nil {
 		c.waypointStore.SetForPackage(namespace, string(pkg.UID), waypointEntries)

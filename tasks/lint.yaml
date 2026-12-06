@@ -19,6 +19,8 @@ tasks:
     description: "Run linting checks"
     actions:
       - task: velero-crd-version-check
+      - description: Check Falco exemption matching in JavaScript and Go
+        cmd: node --test src/falco/exemption-matcher.test.mjs
       - description: Install locked source tooling
         cmd: npm ci
       - task: remote:renovate

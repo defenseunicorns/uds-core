@@ -99,6 +99,8 @@ components:
         executable: true
         symlinks:
           - .uds-core-transition/run
+      - source: ../falco/chart/templates/uds-exemption.yaml
+        target: "###ZARF_TEMP###/core-transition/falco-exemption.yaml"
       - source: native-admission/admission-contract.json
         target: "###ZARF_TEMP###/core-transition/admission-contract.json"
   - name: uds-operator-config

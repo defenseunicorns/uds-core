@@ -109,8 +109,9 @@ func buildVirtualService(expose udstypes.Expose, pkgName, namespace, generation 
 		hostName = "root-domain"
 	}
 	matchNames := []string{}
-	if expose.AdvancedHTTP != nil {
-		for _, match := range expose.AdvancedHTTP.Match {
+	advanced := effectiveAdvancedHTTP(expose)
+	if advanced != nil {
+		for _, match := range advanced.Match {
 			if match.Name != nil {
 				matchNames = append(matchNames, *match.Name)
 			}
@@ -157,8 +158,8 @@ func buildVirtualService(expose udstypes.Expose, pkgName, namespace, generation 
 		}
 
 		// Apply advanced HTTP settings if present
-		if expose.AdvancedHTTP != nil {
-			applyAdvancedHTTP(httpRoute, expose.AdvancedHTTP)
+		if advanced != nil {
+			applyAdvancedHTTP(httpRoute, advanced)
 		}
 
 		spec["http"] = []interface{}{httpRoute}
@@ -253,6 +254,22 @@ func getPort(expose udstypes.Expose) int32 {
 		return int32(*expose.Port)
 	}
 	return 443
+}
+
+func effectiveAdvancedHTTP(expose udstypes.Expose) *udstypes.AdvancedHTTP {
+	if expose.Match == nil {
+		return expose.AdvancedHTTP
+	}
+	// Pepr gives a present legacy match precedence, including an explicit empty list.
+	var advanced udstypes.AdvancedHTTP
+	if expose.AdvancedHTTP != nil {
+		advanced = *expose.AdvancedHTTP
+	}
+	advanced.Match = make([]udstypes.AdvancedHTTPMatch, len(expose.Match))
+	for i, match := range expose.Match {
+		advanced.Match[i] = udstypes.AdvancedHTTPMatch(match)
+	}
+	return &advanced
 }
 
 func applyAdvancedHTTP(route map[string]interface{}, adv *udstypes.AdvancedHTTP) {

@@ -10,7 +10,7 @@ import (
 )
 
 func udpPackage(name, namespace string, port float64) *udstypes.UDSPackage {
-	return &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}, Spec: udstypes.Spec{Network: &udstypes.Network{Expose: []udstypes.Expose{{Protocol: ptr.To(udstypes.ExposeUDP), Port: &port, Service: ptr.To("echo")}}}}}
+	return &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}, Spec: &udstypes.Spec{Network: &udstypes.Network{Expose: []udstypes.Expose{{Protocol: ptr.To(udstypes.ExposeUDP), Port: &port, Service: ptr.To("echo")}}}}}
 }
 func TestDefaultListenersRebuildAcrossNamespaceAndRemoval(t *testing.T) {
 	a, b := udpPackage("a", "first", 7000), udpPackage("b", "second", 9000)

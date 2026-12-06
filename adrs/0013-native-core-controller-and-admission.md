@@ -44,13 +44,13 @@ The organization licenses Chainguard's go-fips compiler. Unicorn builds use the 
 
 Unicorn binaries inspect crypto/fips140.Enabled() before starting and refuse to run with FIPS disabled. Build receipts record the compiler image digest and version, module settings, static ELF checks, input hashes, runtime base digest, and runtime mode. The installer verifies the unicorn self-check in every running controller replica. Webhook TLS retains TLS 1.2 minimum and does not override Go's FIPS suite restrictions.
 
-Core retires the `registry1` flavor with this transition. The controller image and package workflows target `upstream` and `unicorn`. See the [flavor guide](../docs/concepts/platform/flavors.mdx) for the migration guidance.
+Registry1 retirement precedes the runtime switch. The controller image and package workflows target `upstream` and `unicorn`. See the [flavor guide](../docs/concepts/platform/flavors.mdx) for the migration guidance.
 
 CI builds each image flavor and architecture; tag and scheduled snapshot releases publish multi-architecture manifests. Images are signed keylessly with cosign using GitHub OIDC, following [ADR 0011](0011-keyless-sign-uds-core-packages.md). Architecture images carry signed SPDX SBOM attestations; the manifest index is signed too. Formal releases use tag provenance; scheduled snapshots use main-branch provenance, matching ADR 0011. The private GHCR namespace and GITHUB_TOKEN authentication match existing Core package publication. Licensed base pulls use CHAINGUARD_IDENTITY. Host helper binaries are release assets.
 
-Package creation references published images and helpers; it does not compile Go or invoke Docker/buildx. Development and integration CI can explicitly build source artifacts and provide CONTROLLER_IMAGE and CONTROLLER_TOOLS_DIR overrides. The wrapper applies overrides in a temporary source copy; image choice is not a deployment variable.
+Release package jobs consume the verified controller manifest digest and the matching host helpers from the same workflow run; it does not compile Go or invoke Docker/buildx. Development and integration CI can explicitly build source artifacts and provide CONTROLLER_IMAGE and CONTROLLER_TOOLS_DIR overrides. The wrapper applies overrides in a temporary source copy; image choice is not a deployment variable.
 
-The frozen Pepr oracle is historical evidence, run only by workflow_dispatch. Its original source remains pinned at 129d6e4a1928ce2b10ba6c5c8b5a0e7350f4053c. It retains unchanged source captures; intentional RE2 and diagnostic changes have their own unit and CEL differential tests. Go tests, race checks, generated-contract checks, and end-to-end installs/upgrades gate the replacement. Keep the oracle through initial migration qualification; remove it in a later reviewed change once retained evidence and current coverage are sufficient.
+The Pepr comparison workflow tests the historical 1.16 reference and the released 1.18.0 implementation in independent checkouts. It compares the original fixtures and the four additional Istio cases from 1.18, including the effective webhook registration scope. The Go race suite, generated-contract checks, live admission tests, and end-to-end installs and upgrades qualify the replacement. Keep both reference runs through initial migration qualification.
 
 ## Alternatives considered
 

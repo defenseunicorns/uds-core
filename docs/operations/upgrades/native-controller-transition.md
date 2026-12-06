@@ -43,22 +43,16 @@ Review patterns using these features:
 
 | Feature                            | Migration                                                                                                                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Lookahead or lookbehind            | Rewrite using separate matchers or a broader pattern. Matchers combine with OR; they cannot reproduce every negative lookaround. Review the resulting grant scope. |
+| Lookahead or lookbehind            | Replace with matchers that preserve the original grant scope. Matchers combine with OR and cannot reproduce every negative lookaround. |
 | Backreferences such as `(app)-\\1` | Spell out the repetition, for example `app-app`.                                                                                                                   |
 | `\\d`, `\\w`, `\\s`                | Supported.                                                                                                                                                         |
 | Named groups                       | Use `(?P<name>...)` for portable RE2 syntax. Go also accepts `(?<name>...)`; names do not affect exemption matching.                                               |
 
-### Remediate the bundled Falco exemption
+### Bundled Falco exemption
 
-Released Core versions include a Falco exemption with negative lookahead. From a checkout of the target Core version, run this explicit remediation before deploying the upgrade, while Pepr still runs:
+The preflight action recognizes the original Helm-owned Falco exemption from Core releases that used negative lookahead. It takes the replacement pattern from the chart in the offline package and patches the matcher while Pepr is running. It checks the namespace, Helm release, policy list, field owner, UID, and resource version. A repeated run leaves an already migrated matcher in place.
 
-```bash
-python3 src/go-controller/hack/migrate-falco-exemption.py --uds "$(command -v uds)"
-```
-
-The helper replaces only the historical matcher on the Helm-owned `uds-policy-exemptions/falco` object. It preserves the policy list, falcosidekick exclusion, and existing Helm field ownership. It uses UID and resource-version preconditions so concurrent changes fail safely. It refuses customized grants or foreign ownership. It uses your existing Kubernetes context and does not export credentials.
-
-The target Falco chart contains the same RE2 expression. Its configuration chart uses client-side apply across the Legacy/Next transition so managed-field ownership from the remediation does not block the upgrade. Upgrade tests perform this documented remediation before writer handoff; installer preflight still rejects any remaining incompatible matcher. Review and fix other incompatible patterns individually.
+If preflight reports a customized Falco grant, review its matcher and change it to an equivalent RE2 expression before retrying. If the object changed during the update, rerun the package to read the latest version. The target Falco chart carries the same matcher across Legacy and Next CLI upgrades.
 
 See the [RE2 syntax reference](https://github.com/google/re2/wiki/Syntax). Existing invalid patterns encountered after startup do not invalidate all exemptions: the compiler omits only the bad matcher and reports it in Warning Events, error logs, and the snapshot's `policy.uds.dev/invalid-matchers` annotation.
 

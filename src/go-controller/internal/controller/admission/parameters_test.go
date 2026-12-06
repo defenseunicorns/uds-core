@@ -31,7 +31,7 @@ func TestCompilerPublishesRevocationOnInvalidInput(t *testing.T) {
 		return true, &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "policy.uds.dev/v1alpha1", "kind": "AdmissionParameters"}}, nil
 	})
 	informer := cache.NewSharedIndexInformer(nil, &unstructured.Unstructured{}, 0, cache.Indexers{})
-	compiler := NewCompiler(client, informer)
+	compiler := NewCompiler(client, informer, func() bool { return false })
 	grant := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "uds.dev/v1alpha1", "kind": "Exemption", "metadata": map[string]interface{}{"name": "grant", "namespace": compiled.ProtectedNamespace, "uid": "grant-uid"}, "spec": map[string]interface{}{"exemptions": []interface{}{map[string]interface{}{"matcher": map[string]interface{}{"namespace": "app", "name": "^trusted-.*$", "kind": "pod"}, "policies": []interface{}{"DisallowPrivileged"}}}}}}
 	if err := informer.GetStore().Add(grant); err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestCompilerPublishesHealthyUnionAndWarningForInvalidMatcher(t *testing.T) 
 	if err := informer.GetStore().Add(object); err != nil {
 		t.Fatal(err)
 	}
-	compiler := NewCompiler(client, informer)
+	compiler := NewCompiler(client, informer, func() bool { return false })
 	for range 2 {
 		if err := compiler.Publish(context.Background()); err != nil {
 			t.Fatal(err)

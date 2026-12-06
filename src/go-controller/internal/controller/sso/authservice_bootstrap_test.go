@@ -76,7 +76,7 @@ func TestAuthserviceBootstrapAndLastRemovalRetainOriginalInactiveContract(t *tes
 	}
 	// Model a preexisting Go configuration containing one real client and no
 	// placeholder. Deletion must publish a valid non-authorizing configuration.
-	pkg := &udstypes.UDSPackage{Status: udstypes.PackageStatus{AuthserviceClients: []udstypes.AuthserviceClient{{ClientID: "last-real-client"}}}}
+	pkg := &udstypes.UDSPackage{Status: &udstypes.PackageStatus{AuthserviceClients: []udstypes.AuthserviceClient{{ClientID: "last-real-client"}}}}
 	got.Chains = []AuthserviceChain{buildChain(udstypes.Sso{}, Client{ClientID: "last-real-client", Secret: "test-only", RedirectUris: []string{"https://app.uds.dev/login"}}, "uds.dev")}
 	if _, err := updateAuthserviceConfig(ctx, client.CoreV1(), got); err != nil {
 		t.Fatal(err)

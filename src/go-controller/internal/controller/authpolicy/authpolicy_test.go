@@ -22,7 +22,7 @@ func TestGeneratedSourcesKeepExactCIDRsAndNamespaceIdentity(t *testing.T) {
 	if !reflect.DeepEqual(source["namespaces"], []interface{}{"apps"}) {
 		t.Fatal(source)
 	}
-	pkg := &udstypes.UDSPackage{Spec: udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "wide", EnableAuthserviceSelector: map[string]string{}}}}}
+	pkg := &udstypes.UDSPackage{Spec: &udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "wide", EnableAuthserviceSelector: map[string]string{}}}}}
 	if findMatchingSsoClient(pkg, map[string]string{"app": "demo"}, udstypes.Ambient) == nil {
 		t.Fatal("namespace-wide authservice selector not honored")
 	}

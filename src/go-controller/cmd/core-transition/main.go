@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -33,6 +34,7 @@ type cluster struct {
 	execute         func([]byte, ...string) ([]byte, error)
 	canaryNamespace string
 	requireFIPS     bool
+	falcoManifest   string
 	restConfig      *rest.Config
 	execPod         func(string) ([]byte, error)
 }
@@ -202,11 +204,12 @@ func Run(parent context.Context, args []string) error {
 	case "contract":
 		err = c.generateContract(chart, contract)
 	case "preflight":
+		c.falcoManifest = filepath.Join(filepath.Dir(contract), "falco-exemption.yaml")
 		err = c.preflight()
 	case "api":
 		err = c.adoptAPI()
 	case "drain":
-		err = c.drain()
+		err = c.prepareWriterHandoff()
 	case "snapshot":
 		err = c.snapshot()
 	case "verify":

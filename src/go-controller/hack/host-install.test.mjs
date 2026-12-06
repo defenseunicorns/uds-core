@@ -26,13 +26,45 @@ test(
     const scratch = await fs.mkdtemp(path.join(os.tmpdir(), "core-host-install-"));
     t.after(() => fs.rm(scratch, { recursive: true, force: true }));
     const requests = [];
+    const falcoSource = path.resolve(moduleDir, "../falco/chart/templates/uds-exemption.yaml");
+    const falco = yaml.load(await fs.readFile(falcoSource, "utf8"));
+    const expectedMatcher = falco.spec.exemptions[0].matcher.name;
+    const oldMatcher = "falco-(?!falcosidekick-).*";
+    falco.spec.exemptions[0].matcher.name = oldMatcher;
+    Object.assign(falco.metadata, {
+      uid: "falco-uid",
+      resourceVersion: "5",
+      annotations: {
+        "meta.helm.sh/release-name": "uds-falco-config",
+        "meta.helm.sh/release-namespace": "falco",
+      },
+      managedFields: [
+        { manager: "helm", fieldsType: "FieldsV1", fieldsV1: { "f:spec": { "f:exemptions": {} } } },
+      ],
+    });
     let reject = false;
-    const server = http.createServer((req, res) => {
+    const server = http.createServer(async (req, res) => {
       requests.push(`${req.method} ${req.url}`);
       res.setHeader("Content-Type", "application/json");
       if (reject) {
         res.writeHead(403);
         res.end(JSON.stringify({ message: "injected preflight failure" }));
+        return;
+      }
+      if (req.method === "PATCH") {
+        assert.equal(
+          req.url,
+          "/apis/uds.dev/v1alpha1/namespaces/uds-policy-exemptions/exemptions/falco?fieldManager=helm",
+        );
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        assert.deepEqual(JSON.parse(Buffer.concat(chunks)), [
+          { op: "test", path: "/metadata/uid", value: "falco-uid" },
+          { op: "test", path: "/metadata/resourceVersion", value: "5" },
+          { op: "replace", path: "/spec/exemptions/0/matcher/name", value: expectedMatcher },
+        ]);
+        falco.spec.exemptions[0].matcher.name = expectedMatcher;
+        res.end(JSON.stringify(falco));
         return;
       }
       assert.equal(req.method, "GET");
@@ -42,7 +74,7 @@ test(
       }
       if (req.url === "/apis/uds.dev/v1alpha1/exemptions?limit=500") {
         res.end(
-          JSON.stringify({ apiVersion: "uds.dev/v1alpha1", kind: "ExemptionList", items: [] }),
+          JSON.stringify({ apiVersion: "uds.dev/v1alpha1", kind: "ExemptionList", items: [falco] }),
         );
         return;
       }
@@ -77,7 +109,9 @@ test(
     const final = source.components.find(c => c.name === "uds-controller");
     const host = `${os.platform() === "darwin" ? "darwin" : "linux"}-${os.arch() === "x64" ? "amd64" : "arm64"}`;
     tools.files = tools.files.filter(f =>
-      [host, "run", "admission-contract.json"].includes(path.basename(f.target)),
+      [host, "run", "admission-contract.json", "falco-exemption.yaml"].includes(
+        path.basename(f.target),
+      ),
     );
     for (const file of tools.files) {
       const name = path.basename(file.target);
@@ -86,7 +120,9 @@ test(
           ? binary
           : name === "run"
             ? path.join(moduleDir, "hack/run-transition.sh")
-            : path.join(scratch, "contract.json");
+            : name === "falco-exemption.yaml"
+              ? falcoSource
+              : path.join(scratch, "contract.json");
     }
     await fs.writeFile(path.join(scratch, "contract.json"), "{}");
 
@@ -147,8 +183,10 @@ test(
         } catch (err) {
           failure = err;
         }
-        if (scenario === "success") assert.equal(failure, undefined, failure?.stderr);
-        else {
+        if (scenario === "success") {
+          assert.equal(failure, undefined, failure?.stderr);
+          assert.equal(falco.spec.exemptions[0].matcher.name, expectedMatcher);
+        } else {
           assert(failure, "injected failure must fail deployment");
           assert.match(failure.stdout + failure.stderr, /recovery continues with Go/);
         }
@@ -163,10 +201,11 @@ test(
       });
     }
     assert.equal(
-      requests.length,
+      requests.filter(request => request.startsWith("GET ")).length,
       7,
       "preflight did not use the inherited kubeconfig in each applicable deployment",
     );
+    assert.equal(requests.filter(request => request.startsWith("PATCH ")).length, 1);
   },
 );
 

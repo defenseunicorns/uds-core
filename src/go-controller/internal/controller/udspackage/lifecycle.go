@@ -32,7 +32,7 @@ import (
 )
 
 func (c *PackageController) shouldSkip(pkg *udsv1alpha1.UDSPackage) bool {
-	if c.recovery.dirty(pkg.UID) || pkg.Status.Phase == nil {
+	if c.recovery.dirty(pkg.UID) || pkg.Status == nil || pkg.Status.Phase == nil {
 		return false
 	}
 	terminal := *pkg.Status.Phase == udsv1alpha1.PhaseReady || *pkg.Status.Phase == udsv1alpha1.PhaseFailed
@@ -44,10 +44,8 @@ func (c *PackageController) handleFailure(ctx context.Context, pkg *udsv1alpha1.
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	retryAttempt := int64(0)
-	if pkg.Status.RetryAttempt != nil {
-		retryAttempt = *pkg.Status.RetryAttempt
-	}
+	ensurePackageStatus(pkg)
+	retryAttempt, _ := pkg.Status.RetryAttempt.Get()
 
 	if retryAttempt < 4 {
 		nextRetry := retryAttempt + 1
@@ -61,7 +59,7 @@ func (c *PackageController) handleFailure(ctx context.Context, pkg *udsv1alpha1.
 
 		pkg.Status.Phase = ptr.To(udsv1alpha1.PhaseRetrying)
 		pkg.Status.Conditions = readinessConditions(false, pkg.Status.Conditions...)
-		pkg.Status.RetryAttempt = &nextRetry
+		pkg.Status.RetryAttempt.Set(nextRetry)
 		_, err := c.udsClient.UDSPackages(pkg.Namespace).UpdateStatus(ctx, pkg, metav1.UpdateOptions{})
 		if err != nil {
 			return err
@@ -76,11 +74,10 @@ func (c *PackageController) handleFailure(ctx context.Context, pkg *udsv1alpha1.
 		"error", reconcileErr,
 	)
 	c.warningEvent(ctx, pkg, "ReconciliationFailed", fmt.Sprintf("Reconciliation failed after five attempts: %v", reconcileErr))
-	zero := int64(0)
 	pkg.Status.Phase = ptr.To(udsv1alpha1.PhaseFailed)
 	pkg.Status.Conditions = readinessConditions(false, pkg.Status.Conditions...)
 	pkg.Status.ObservedGeneration = &pkg.Generation
-	pkg.Status.RetryAttempt = &zero
+	pkg.Status.RetryAttempt.Set(0)
 	_, err := c.udsClient.UDSPackages(pkg.Namespace).UpdateStatus(ctx, pkg, metav1.UpdateOptions{})
 	if err == nil {
 		c.recovery.complete(pkg.UID, epoch)
@@ -95,6 +92,7 @@ func (c *PackageController) handleFinalizer(ctx context.Context, pkg *udsv1alpha
 	if !slices.Contains(pkg.Finalizers, packageFinalizer) && !slices.Contains(pkg.Finalizers, legacyPackageFinalizer) {
 		return nil
 	}
+	ensurePackageStatus(pkg)
 	pkg.Status.Phase = ptr.To(udsv1alpha1.PhaseRemoving)
 	updated, err := c.udsClient.UDSPackages(pkg.Namespace).UpdateStatus(ctx, pkg, metav1.UpdateOptions{})
 	if err != nil {
@@ -125,7 +123,9 @@ func (c *PackageController) cleanupPackage(ctx context.Context, pkg *udsv1alpha1
 	if c.flags.SSO {
 		journalSSOOwnership(pkg)
 		removed := pkg.DeepCopy()
-		removed.Spec.Sso = nil
+		if removed.Spec != nil {
+			removed.Spec.Sso = nil
+		}
 		if err := sso.PurgeAuthserviceClients(ctx, c.kubeClient, removed); err != nil {
 			return err
 		}
@@ -213,7 +213,7 @@ func readinessConditions(ready bool, prior ...udsv1alpha1.Condition) []udsv1alph
 		status = udsv1alpha1.ConditionTrue
 		message = "The package is ready for use."
 	}
-	transition := metav1.Now()
+	transition := time.Now().UTC().Format(time.RFC3339Nano)
 	for _, old := range prior {
 		if old.Type == "Ready" && old.Status == status {
 			transition = old.LastTransitionTime

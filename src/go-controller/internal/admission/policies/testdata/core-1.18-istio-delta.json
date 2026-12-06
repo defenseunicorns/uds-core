@@ -1,0 +1,143 @@
+{
+  "sourceRevision": "28bc4221ff6add733ae666196ef949124b727bd6",
+  "cases": [
+    {
+      "name": "checkIstioAmbientOverrides > should allow inbound bypass on Pepr admission pods only",
+      "function": "checkIstioAmbientOverrides",
+      "args": [
+        {
+          "metadata": {
+            "namespace": "pepr-system",
+            "labels": {
+              "app": "pepr-uds-core",
+              "pepr.dev/controller": "admission"
+            },
+            "annotations": {
+              "ambient.istio.io/bypass-inbound-capture": "true"
+            }
+          }
+        }
+      ],
+      "result": [],
+      "after": [
+        {
+          "metadata": {
+            "namespace": "pepr-system",
+            "labels": {
+              "app": "pepr-uds-core",
+              "pepr.dev/controller": "admission"
+            },
+            "annotations": {
+              "ambient.istio.io/bypass-inbound-capture": "true"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "checkIstioAmbientOverrides > should continue blocking inbound bypass on 'a different namespace'",
+      "function": "checkIstioAmbientOverrides",
+      "args": [
+        {
+          "metadata": {
+            "namespace": "default",
+            "labels": {
+              "app": "pepr-uds-core",
+              "pepr.dev/controller": "admission"
+            },
+            "annotations": {
+              "ambient.istio.io/bypass-inbound-capture": "true"
+            }
+          }
+        }
+      ],
+      "result": [
+        "ambient.istio.io/bypass-inbound-capture"
+      ],
+      "after": [
+        {
+          "metadata": {
+            "namespace": "default",
+            "labels": {
+              "app": "pepr-uds-core",
+              "pepr.dev/controller": "admission"
+            },
+            "annotations": {
+              "ambient.istio.io/bypass-inbound-capture": "true"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "checkIstioAmbientOverrides > should continue blocking inbound bypass on 'a Pepr watcher pod'",
+      "function": "checkIstioAmbientOverrides",
+      "args": [
+        {
+          "metadata": {
+            "namespace": "pepr-system",
+            "labels": {
+              "app": "pepr-uds-core",
+              "pepr.dev/controller": "watcher"
+            },
+            "annotations": {
+              "ambient.istio.io/bypass-inbound-capture": "true"
+            }
+          }
+        }
+      ],
+      "result": [
+        "ambient.istio.io/bypass-inbound-capture"
+      ],
+      "after": [
+        {
+          "metadata": {
+            "namespace": "pepr-system",
+            "labels": {
+              "app": "pepr-uds-core",
+              "pepr.dev/controller": "watcher"
+            },
+            "annotations": {
+              "ambient.istio.io/bypass-inbound-capture": "true"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "checkIstioAmbientOverrides > should continue blocking inbound bypass on 'a pod with a different app label'",
+      "function": "checkIstioAmbientOverrides",
+      "args": [
+        {
+          "metadata": {
+            "namespace": "pepr-system",
+            "labels": {
+              "app": "other-app",
+              "pepr.dev/controller": "admission"
+            },
+            "annotations": {
+              "ambient.istio.io/bypass-inbound-capture": "true"
+            }
+          }
+        }
+      ],
+      "result": [
+        "ambient.istio.io/bypass-inbound-capture"
+      ],
+      "after": [
+        {
+          "metadata": {
+            "namespace": "pepr-system",
+            "labels": {
+              "app": "other-app",
+              "pepr.dev/controller": "admission"
+            },
+            "annotations": {
+              "ambient.istio.io/bypass-inbound-capture": "true"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

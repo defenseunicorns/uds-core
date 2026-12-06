@@ -49,7 +49,7 @@ func ReconcileAuthservicePolicies(ctx context.Context, dynamicClient dynamic.Int
 	slog.Debug("Authservice policy reconcile started",
 		"package", pkgName, "namespace", namespace, "istioMode", istioMode)
 
-	for _, ssoSpec := range pkg.Spec.Sso {
+	for _, ssoSpec := range pkg.GetSpec().Sso {
 		if ssoSpec.EnableAuthserviceSelector == nil {
 			continue
 		}
@@ -261,7 +261,7 @@ func buildPolicyObject(name, namespace, pkgName, generation string, ownerRefs []
 func computeMonitorExemptions(pkg *udstypes.UDSPackage, labelSelector map[string]string, istioMode udstypes.Mode) []monitorExemption {
 	var exemptions []monitorExemption
 
-	for _, m := range pkg.Spec.Monitor {
+	for _, m := range pkg.GetSpec().Monitor {
 		sel := m.Selector
 		if m.PodSelector != nil {
 			sel = m.PodSelector

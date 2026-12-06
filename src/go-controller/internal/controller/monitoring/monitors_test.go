@@ -28,7 +28,7 @@ func TestMonitorKeepsOptionalCredentialsAndExplicitPodSelector(t *testing.T) {
 		return true, object, nil
 	})
 	monitor := udstypes.Monitor{Kind: ptr.To(udstypes.PodMonitor), PortName: "metrics", Selector: map[string]string{"app": "service"}, PodSelector: map[string]string{}, Authorization: &udstypes.Authorization{Credentials: udstypes.Credentials{Name: ptr.To("credentials"), Key: "token", Optional: ptr.To(true)}}}
-	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "package", Generation: 1}, Spec: udstypes.Spec{Monitor: []udstypes.Monitor{monitor}}}
+	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "package", Generation: 1}, Spec: &udstypes.Spec{Monitor: []udstypes.Monitor{monitor}}}
 	if _, err := ReconcilePodMonitors(context.Background(), client, pkg, "apps"); err != nil {
 		t.Fatal(err)
 	}

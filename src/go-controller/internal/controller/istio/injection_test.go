@@ -19,7 +19,7 @@ func TestMeshLabelsAndCleanupRecoverAfterPodDeleteFailure(t *testing.T) {
 	ctx := context.Background()
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "apps", Labels: map[string]string{ambientLabel: "ambient", "app-owner": "helm"}}}
 	client := fake.NewClientset(ns)
-	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps"}, Spec: udstypes.Spec{Network: &udstypes.Network{ServiceMesh: &udstypes.ServiceMesh{Mode: ptr.To(udstypes.Sidecar)}}}}
+	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps"}, Spec: &udstypes.Spec{Network: &udstypes.Network{ServiceMesh: &udstypes.ServiceMesh{Mode: ptr.To(udstypes.Sidecar)}}}}
 	if err := EnableIstio(ctx, client.CoreV1(), pkg); err != nil {
 		t.Fatal(err)
 	}

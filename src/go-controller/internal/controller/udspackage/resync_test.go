@@ -21,7 +21,7 @@ import (
 )
 
 func readyPackage(name string) *udstypes.UDSPackage {
-	return &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "apps", UID: types.UID(name), Generation: 1, Finalizers: []string{packageFinalizer}}, Status: udstypes.PackageStatus{Phase: ptr.To(udstypes.PhaseReady), ObservedGeneration: ptr.To(int64(1))}}
+	return &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "apps", UID: types.UID(name), Generation: 1, Finalizers: []string{packageFinalizer}}, Status: &udstypes.PackageStatus{Phase: ptr.To(udstypes.PhaseReady), ObservedGeneration: ptr.To(int64(1))}}
 }
 
 func resyncFixture(t *testing.T, count int) (*PackageController, *udsfake.Clientset, cache.Indexer) {
@@ -30,7 +30,7 @@ func resyncFixture(t *testing.T, count int) (*PackageController, *udsfake.Client
 	for i := range count {
 		objects = append(objects, readyPackage(fmt.Sprintf("stable-%02d", i)))
 	}
-	uds := udsfake.NewClientset(objects...)
+	uds := udsfake.NewSimpleClientset(objects...)
 	factory := udsinf.NewSharedInformerFactory(uds, 0)
 	informer := factory.Uds().V1alpha1().UDSPackages()
 	indexer := informer.Informer().GetIndexer()

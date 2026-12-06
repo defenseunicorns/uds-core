@@ -86,6 +86,8 @@ func TestCoreLifecycleExceptionCannotSkipApplicationOrExternalCleanup(t *testing
 	}
 	for _, change := range changes {
 		pkg := controlPlanePackage()
+		pkg.Spec = &udstypes.Spec{}
+		pkg.Status = &udstypes.PackageStatus{}
 		change(pkg)
 		ctrl, uds, _ := fixtureController(t, pkg, featureflags.Flags{})
 		if err := ctrl.ensureFinalizer(context.Background(), pkg.DeepCopy()); err != nil {

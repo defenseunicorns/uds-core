@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	compiled "github.com/defenseunicorns/uds-core/src/go-controller/internal/admission/exemptions"
-	"github.com/defenseunicorns/uds-core/src/go-controller/internal/config"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/workerqueue"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -24,13 +23,14 @@ import (
 var parameterGVR = schema.GroupVersionResource{Group: "policy.uds.dev", Version: "v1alpha1", Resource: "admissionparameters"}
 
 type Compiler struct {
-	client   dynamic.Interface
-	informer cache.SharedIndexInformer
-	queue    workqueue.TypedRateLimitingInterface[string]
+	allowAllNamespaces func() bool
+	client             dynamic.Interface
+	informer           cache.SharedIndexInformer
+	queue              workqueue.TypedRateLimitingInterface[string]
 }
 
-func NewCompiler(client dynamic.Interface, informer cache.SharedIndexInformer) *Compiler {
-	compiler := &Compiler{client: client, informer: informer, queue: workqueue.NewTypedRateLimitingQueue(workqueue.NewTypedItemExponentialFailureRateLimiter[string](time.Second, 30*time.Second))}
+func NewCompiler(client dynamic.Interface, informer cache.SharedIndexInformer, allowAllNamespaces func() bool) *Compiler {
+	compiler := &Compiler{client: client, informer: informer, allowAllNamespaces: allowAllNamespaces, queue: workqueue.NewTypedRateLimitingQueue(workqueue.NewTypedItemExponentialFailureRateLimiter[string](time.Second, 30*time.Second))}
 	informer.AddEventHandler(cache.ResourceEventHandlerFuncs{AddFunc: func(interface{}) { compiler.queue.Add("snapshot") }, UpdateFunc: func(interface{}, interface{}) { compiler.queue.Add("snapshot") }, DeleteFunc: func(interface{}) { compiler.queue.Add("snapshot") }})
 	return compiler
 }
@@ -58,8 +58,10 @@ func (c *Compiler) next(ctx context.Context) bool {
 		}
 	}()
 	if err := c.Publish(ctx); err != nil {
-		slog.Error("Native admission input compilation failed", "error", err)
-		c.queue.AddRateLimited(key)
+		if ctx.Err() == nil {
+			slog.Error("Native admission input compilation failed", "error", err)
+			c.queue.AddRateLimited(key)
+		}
 	} else {
 		c.queue.Forget(key)
 	}
@@ -73,13 +75,14 @@ func (c *Compiler) Publish(ctx context.Context) error {
 			objects = append(objects, value.DeepCopy())
 		}
 	}
-	parameters, err := compiled.Compile(objects, config.Get().AllowAllNSExemptions)
+	allowAll := c.allowAllNamespaces()
+	parameters, err := compiled.Compile(objects, allowAll)
 	compileErr := err
 	if compileErr != nil {
 		// Revoke stale authority even when a new input cannot be compiled.
 		// Bindings reject this explicitly invalid snapshot; an error must not
 		// leave an older exemption revision active indefinitely.
-		parameters = compiled.Parameters{NativeMatchers: []compiled.Matcher{}, Revision: "invalid-input", Valid: false, AllowAllNamespaces: config.Get().AllowAllNSExemptions}
+		parameters = compiled.Parameters{NativeMatchers: []compiled.Matcher{}, Revision: "invalid-input", Valid: false, AllowAllNamespaces: allowAll}
 	}
 	// Server-side apply replaces the entire union owned by this one compiler.
 	// Empty is a real enforcing snapshot; absence is never treated as a grant.

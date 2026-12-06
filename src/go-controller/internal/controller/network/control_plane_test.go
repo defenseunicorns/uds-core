@@ -20,7 +20,7 @@ import (
 
 func coreNetworkPackage() *udstypes.UDSPackage {
 	return &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "uds-controller", Namespace: "uds-system", UID: "core-owner", Generation: 1},
-		Spec: udstypes.Spec{Network: &udstypes.Network{Allow: []udstypes.Allow{{Direction: udstypes.Egress, Selector: map[string]string{"app": "uds-controller"}, RemoteGenerated: ptr.To(udstypes.KubeAPI), Description: ptr.To("Kubernetes API for controller reconciliation")}}}}}
+		Spec: &udstypes.Spec{Network: &udstypes.Network{Allow: []udstypes.Allow{{Direction: udstypes.Egress, Selector: map[string]string{"app": "uds-controller"}, RemoteGenerated: ptr.To(udstypes.KubeAPI), Description: ptr.To("Kubernetes API for controller reconciliation")}}}}}
 }
 
 func TestCoreWriterCannotIsolateItselfBeforeAPIEgressExists(t *testing.T) {

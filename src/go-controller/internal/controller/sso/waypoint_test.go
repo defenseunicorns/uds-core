@@ -80,7 +80,7 @@ func TestWaypointCleanupPropagatesReplacementConflict(t *testing.T) {
 }
 
 func cleanupFixture(t *testing.T, owner types.UID) (*udstypes.UDSPackage, *dynamicfake.FakeDynamicClient, *fake.Clientset) {
-	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "failed", Namespace: "apps", UID: "failed-package"}, Spec: udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "foo-bar", EnableAuthserviceSelector: map[string]string{"app": "demo"}}}}, Status: udstypes.PackageStatus{AuthserviceClients: []udstypes.AuthserviceClient{{ClientID: "foo-bar"}}}}
+	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "failed", Namespace: "apps", UID: "failed-package"}, Spec: &udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "foo-bar", EnableAuthserviceSelector: map[string]string{"app": "demo"}}}}, Status: &udstypes.PackageStatus{AuthserviceClients: []udstypes.AuthserviceClient{{ClientID: "foo-bar"}}}}
 	name := utils.WaypointName("foo.bar")
 	var owners []metav1.OwnerReference
 	if owner != "" {

@@ -21,7 +21,7 @@ import (
 
 func fixtureController(t *testing.T, pkg *udstypes.UDSPackage, flags featureflags.Flags) (*PackageController, *udsfake.Clientset, *fake.Clientset) {
 	t.Helper()
-	uds := udsfake.NewClientset(pkg)
+	uds := udsfake.NewSimpleClientset(pkg)
 	kube := fake.NewClientset()
 	factory := informer.NewSharedInformerFactory(uds, 0)
 	packages := factory.Uds().V1alpha1().UDSPackages()
@@ -34,7 +34,7 @@ func fixtureController(t *testing.T, pkg *udstypes.UDSPackage, flags featureflag
 }
 func TestRetryBudgetAndCleanupJournalSurvivePending(t *testing.T) {
 	ctx := context.Background()
-	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "package", Generation: 2}, Status: udstypes.PackageStatus{SsoClients: []string{"old-client"}, AuthserviceClients: []udstypes.AuthserviceClient{{ClientID: "old-client"}}}}
+	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "package", Generation: 2}, Status: &udstypes.PackageStatus{SsoClients: []string{"old-client"}, AuthserviceClients: []udstypes.AuthserviceClient{{ClientID: "old-client"}}}}
 	ctrl, uds, _ := fixtureController(t, pkg, featureflags.Flags{IstioInjection: true})
 	for attempt := 1; attempt <= 5; attempt++ {
 		current, _ := uds.UdsV1alpha1().UDSPackages("apps").Get(ctx, "app", metav1.GetOptions{})
@@ -46,7 +46,7 @@ func TestRetryBudgetAndCleanupJournalSurvivePending(t *testing.T) {
 		if len(got.Status.SsoClients) != 1 || len(got.Status.AuthserviceClients) != 1 {
 			t.Fatal("Pending/failure erased cleanup ownership")
 		}
-		if attempt < 5 && ptr.Deref(got.Status.RetryAttempt, 0) != int64(attempt) {
+		if value, ok := got.Status.RetryAttempt.Get(); attempt < 5 && (!ok || value != int64(attempt)) {
 			t.Fatalf("retry budget reset: %v", got.Status.RetryAttempt)
 		}
 		if attempt == 5 && ptr.Deref(got.Status.Phase, "") != udstypes.PhaseFailed {
@@ -55,7 +55,7 @@ func TestRetryBudgetAndCleanupJournalSurvivePending(t *testing.T) {
 	}
 }
 func TestExternalOwnershipJournaledBeforeIdentitySideEffects(t *testing.T) {
-	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "package", Generation: 1}, Spec: udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "new-client", EnableAuthserviceSelector: map[string]string{"app": "demo"}}}}, Status: udstypes.PackageStatus{SsoClients: []string{"old-client"}}}
+	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "package", Generation: 1}, Spec: &udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "new-client", EnableAuthserviceSelector: map[string]string{"app": "demo"}}}}, Status: &udstypes.PackageStatus{SsoClients: []string{"old-client"}}}
 	ctrl, uds, _ := fixtureController(t, pkg, featureflags.Flags{SSO: true})
 	if err := ctrl.reconcile(context.Background(), pkg.DeepCopy()); err == nil {
 		t.Fatal("missing identity dependency should fail")
@@ -68,7 +68,7 @@ func TestExternalOwnershipJournaledBeforeIdentitySideEffects(t *testing.T) {
 func TestFinalizerRetriesRemovingAndRemovalFailed(t *testing.T) {
 	ctx := context.Background()
 	now := metav1.Now()
-	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "package", DeletionTimestamp: &now, Finalizers: []string{packageFinalizer}}, Status: udstypes.PackageStatus{Phase: ptr.To(udstypes.PhaseRemoving), SsoClients: []string{"owned"}}}
+	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "package", DeletionTimestamp: &now, Finalizers: []string{packageFinalizer}}, Status: &udstypes.PackageStatus{Phase: ptr.To(udstypes.PhaseRemoving), SsoClients: []string{"owned"}}}
 	ctrl, uds, kube := fixtureController(t, pkg, featureflags.Flags{IstioInjection: true})
 	_, err := kube.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "apps", Labels: map[string]string{"istio.io/dataplane-mode": "ambient"}, Annotations: map[string]string{"uds.dev/pkg-app": "ambient", "uds.dev/original-istio-state": "none"}}}, metav1.CreateOptions{})
 	if err != nil {
@@ -111,5 +111,27 @@ func TestLegacyFinalizerCleanupPreservesUnrelatedOwners(t *testing.T) {
 		if err != nil || len(got.Finalizers) != 1 || got.Finalizers[0] != "other.example/cleanup" {
 			t.Fatal("legacy Package stalled or unrelated finalizer removed", got, err)
 		}
+	}
+}
+
+func TestFirstReconcilePreservesAbsentSpecAndCreatesStatus(t *testing.T) {
+	ctx := context.Background()
+	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "empty", Namespace: "apps", UID: "original", Generation: 1}}
+	ctrl, client, _ := fixtureController(t, pkg, featureflags.Flags{})
+	if err := ctrl.syncHandler(ctx, "apps/empty"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := client.UdsV1alpha1().UDSPackages("apps").Get(ctx, "empty", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Spec != nil || got.Status == nil || ptr.Deref(got.Status.Phase, "") != udstypes.PhaseReady {
+		t.Fatalf("metadata-only Package did not reach Ready with its original spec: %#v", got)
+	}
+	if retry, ok := got.Status.RetryAttempt.Get(); !ok || retry != 0 {
+		t.Fatalf("initial retry count: %v, %t", retry, ok)
+	}
+	if pkg.Spec != nil || pkg.Status != nil {
+		t.Fatal("reconciliation mutated its input object")
 	}
 }

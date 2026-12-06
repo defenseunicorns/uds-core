@@ -15,8 +15,8 @@ import (
 func convergedTopologyPackage() *udstypes.UDSPackage {
 	return &udstypes.UDSPackage{
 		ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "pkg", Generation: 1},
-		Spec:       udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "old", EnableAuthserviceSelector: map[string]string{"app": "old"}}}},
-		Status:     udstypes.PackageStatus{Phase: ptr.To(udstypes.PhaseReady), ObservedGeneration: ptr.To(int64(1))},
+		Spec:       &udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "old", EnableAuthserviceSelector: map[string]string{"app": "old"}}}},
+		Status:     &udstypes.PackageStatus{Phase: ptr.To(udstypes.PhaseReady), ObservedGeneration: ptr.To(int64(1))},
 	}
 }
 

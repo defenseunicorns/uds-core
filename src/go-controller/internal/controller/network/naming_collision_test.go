@@ -21,7 +21,7 @@ import (
 )
 
 func numericExposePackage() *udstypes.UDSPackage {
-	return &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "test-tenant-app", Namespace: "apps", UID: "pkg", Generation: 1}, Spec: udstypes.Spec{Network: &udstypes.Network{Expose: []udstypes.Expose{
+	return &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "test-tenant-app", Namespace: "apps", UID: "pkg", Generation: 1}, Spec: &udstypes.Spec{Network: &udstypes.Network{Expose: []udstypes.Expose{
 		{Host: ptr.To("demo-8080"), Gateway: ptr.To("tenant"), Port: ptr.To(float64(8080)), Selector: map[string]string{"app": "test-tenant-app"}},
 		{Host: ptr.To("demo-8081"), Gateway: ptr.To("tenant"), Port: ptr.To(float64(8081)), Selector: map[string]string{"app": "test-tenant-app"}},
 	}}}}

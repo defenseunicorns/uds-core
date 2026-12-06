@@ -152,11 +152,10 @@ func (c *ClusterConfigController) syncHandler(ctx context.Context, key string) e
 			return err
 		}
 	}
-	if cfg.Status.Phase != nil && *cfg.Status.Phase == udsv1alpha1.ConfigPhaseReady && cfg.Status.ObservedGeneration != nil && *cfg.Status.ObservedGeneration == cfg.Generation {
+	if cfg.Status != nil && cfg.Status.Phase != nil && *cfg.Status.Phase == udsv1alpha1.ConfigPhaseReady && cfg.Status.ObservedGeneration != nil && *cfg.Status.ObservedGeneration == cfg.Generation {
 		return nil
 	}
-	cfg.Status.Phase = ptr.To(udsv1alpha1.ConfigPhaseReady)
-	cfg.Status.ObservedGeneration = ptr.To(cfg.Generation)
+	cfg.Status = &udsv1alpha1.ClusterConfigStatus{Phase: ptr.To(udsv1alpha1.ConfigPhaseReady), ObservedGeneration: ptr.To(cfg.Generation)}
 	_, err = c.udsClient.ClusterConfig().UpdateStatus(ctx, cfg, metav1.UpdateOptions{})
 	return err
 }

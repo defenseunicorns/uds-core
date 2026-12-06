@@ -31,7 +31,7 @@ func TestCompilerRepairsParameterDriftWithoutAnExemptionChange(t *testing.T) {
 		published <- action.(ktesting.PatchAction).GetPatch()
 		return true, &unstructured.Unstructured{}, nil
 	})
-	compiler := NewCompiler(client, grantInformer)
+	compiler := NewCompiler(client, grantInformer, func() bool { return false })
 	compiler.WatchParameters(parameterInformer)
 	go grantInformer.Run(ctx.Done())
 	go parameterInformer.Run(ctx.Done())
@@ -70,7 +70,7 @@ func TestCompilerRepairsParameterDriftWithoutAnExemptionChange(t *testing.T) {
 }
 
 func TestParameterRecoveryIgnoresOtherObjectsAndHandlesTombstones(t *testing.T) {
-	compiler := NewCompiler(nil, cache.NewSharedIndexInformer(nil, &unstructured.Unstructured{}, 0, cache.Indexers{}))
+	compiler := NewCompiler(nil, cache.NewSharedIndexInformer(nil, &unstructured.Unstructured{}, 0, cache.Indexers{}), func() bool { return false })
 	t.Cleanup(compiler.queue.ShutDown)
 	object := &unstructured.Unstructured{}
 	object.SetName("uds-native-grants")

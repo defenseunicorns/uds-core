@@ -17,18 +17,25 @@ import (
 
 func desiredSSOClients(pkg *udstypes.UDSPackage) []string {
 	ids := probes.DesiredSSOClients(pkg)
-	for _, client := range pkg.Spec.Sso {
+	for _, client := range pkg.GetSpec().Sso {
 		ids = append(ids, client.ClientID)
 	}
 	sort.Strings(ids)
 	return slices.Compact(ids)
 }
 
+func ensurePackageStatus(pkg *udstypes.UDSPackage) {
+	if pkg.Status == nil {
+		pkg.Status = &udstypes.PackageStatus{}
+	}
+}
+
 func journalSSOOwnership(pkg *udstypes.UDSPackage) {
+	ensurePackageStatus(pkg)
 	pkg.Status.SsoClients = append(pkg.Status.SsoClients, desiredSSOClients(pkg)...)
 	sort.Strings(pkg.Status.SsoClients)
 	pkg.Status.SsoClients = slices.Compact(pkg.Status.SsoClients)
-	for _, client := range pkg.Spec.Sso {
+	for _, client := range pkg.GetSpec().Sso {
 		if client.EnableAuthserviceSelector == nil {
 			continue
 		}
@@ -60,7 +67,7 @@ func (c *PackageController) checkSSOOwnership(pkg *udstypes.UDSPackage) error {
 		if other.Namespace == pkg.Namespace && other.DeletionTimestamp == nil && other.Spec.GetServiceMeshMode() != pkg.Spec.GetServiceMeshMode() {
 			return fmt.Errorf("namespace %s already uses %s mesh mode in Package %s", pkg.Namespace, other.Spec.GetServiceMeshMode(), other.Name)
 		}
-		for _, id := range append(desiredSSOClients(other), other.Status.SsoClients...) {
+		for _, id := range append(desiredSSOClients(other), other.GetStatus().SsoClients...) {
 			if slices.Contains(desired, id) {
 				return fmt.Errorf("SSO client %q is owned by Package %s/%s", id, other.Namespace, other.Name)
 			}
@@ -100,7 +107,7 @@ func (c *PackageController) syncWaypointStore(pkg *udstypes.UDSPackage) {
 	// and Pending/Retrying ownership journals are not successful publications.
 	// Retain the prior map until this generation reaches Ready; a fresh replica
 	// has no converged entry and selected admission must fail closed until repair.
-	if pkg.Status.Phase == nil || *pkg.Status.Phase != udstypes.PhaseReady || pkg.Status.ObservedGeneration == nil || *pkg.Status.ObservedGeneration != pkg.Generation {
+	if pkg.Status == nil || pkg.Status.Phase == nil || *pkg.Status.Phase != udstypes.PhaseReady || pkg.Status.ObservedGeneration == nil || *pkg.Status.ObservedGeneration != pkg.Generation {
 		return
 	}
 	if pkg.Spec.GetServiceMeshMode() != udstypes.Ambient {
@@ -108,7 +115,7 @@ func (c *PackageController) syncWaypointStore(pkg *udstypes.UDSPackage) {
 		return
 	}
 	var entries []store.WaypointEntry
-	for _, entry := range pkg.Spec.Sso {
+	for _, entry := range pkg.GetSpec().Sso {
 		if entry.EnableAuthserviceSelector != nil {
 			entries = append(entries, store.WaypointEntry{Selector: entry.EnableAuthserviceSelector, WaypointName: utils.WaypointName(entry.ClientID)})
 		}

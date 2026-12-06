@@ -35,7 +35,7 @@ func ReconcileAuthserviceWaypoints(ctx context.Context, dynamicClient dynamic.In
 	generation := utils.PkgGeneration(pkg)
 	ownerRefs := utils.GetOwnerRef(pkg)
 
-	for _, ssoSpec := range pkg.Spec.Sso {
+	for _, ssoSpec := range pkg.GetSpec().Sso {
 		if ssoSpec.EnableAuthserviceSelector == nil {
 			continue
 		}
@@ -62,12 +62,12 @@ func ReconcileAuthserviceWaypoints(ctx context.Context, dynamicClient dynamic.In
 	}
 
 	desired := map[string]bool{}
-	for _, entry := range pkg.Spec.Sso {
+	for _, entry := range pkg.GetSpec().Sso {
 		if entry.EnableAuthserviceSelector != nil {
 			desired[utils.WaypointName(entry.ClientID)] = true
 		}
 	}
-	for _, old := range pkg.Status.AuthserviceClients {
+	for _, old := range pkg.GetStatus().AuthserviceClients {
 		name := utils.WaypointName(old.ClientID)
 		if !desired[name] {
 			if err := removeWaypointLabelsFromServices(ctx, clientset, namespace, name); err != nil {
@@ -90,12 +90,12 @@ func ReconcileAuthserviceWaypoints(ctx context.Context, dynamicClient dynamic.In
 // waypoint Gateways for a package being deleted.
 func PurgeAuthserviceWaypoints(ctx context.Context, dynamicClient dynamic.Interface, clientset kubernetes.Interface, pkg *udstypes.UDSPackage, namespace string) error {
 	names := map[string]bool{}
-	for _, entry := range pkg.Spec.Sso {
+	for _, entry := range pkg.GetSpec().Sso {
 		if entry.EnableAuthserviceSelector != nil {
 			names[utils.WaypointName(entry.ClientID)] = true
 		}
 	}
-	for _, entry := range pkg.Status.AuthserviceClients {
+	for _, entry := range pkg.GetStatus().AuthserviceClients {
 		names[utils.WaypointName(entry.ClientID)] = true
 	}
 	gateways, err := dynamicClient.Resource(gatewayGVR).Namespace(namespace).List(ctx, metav1.ListOptions{LabelSelector: "uds/package=" + pkg.Name + ",app.kubernetes.io/component=ambient-waypoint"})

@@ -23,7 +23,7 @@ import (
 )
 
 func numericIngressPackage() *udstypes.UDSPackage {
-	return &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "test-tenant-app", Namespace: "apps", UID: "pkg", Generation: 1}, Spec: udstypes.Spec{Network: &udstypes.Network{Expose: []udstypes.Expose{
+	return &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "test-tenant-app", Namespace: "apps", UID: "pkg", Generation: 1}, Spec: &udstypes.Spec{Network: &udstypes.Network{Expose: []udstypes.Expose{
 		{Host: ptr.To("demo-8080"), Gateway: ptr.To("tenant"), Service: ptr.To("app"), Port: ptr.To(float64(8080))},
 		{Host: ptr.To("demo-8081"), Gateway: ptr.To("tenant"), Service: ptr.To("app"), Port: ptr.To(float64(8081))},
 	}}}}
@@ -35,6 +35,58 @@ func TestIngressNamesPreserveFullDNSIdentity(t *testing.T) {
 		if one == two || len(one) > 250 || len(two) > 250 || one != ingressServiceEntryName("pkg", "tenant", hosts[0]) {
 			t.Fatalf("DNS identities collapse or vary: %s / %s", one, two)
 		}
+	}
+}
+
+func TestLegacyExposeMatchPreservesVirtualService(t *testing.T) {
+	pathMatch := udstypes.ExposeMatch{
+		Name: ptr.To("api"), URI: &udstypes.StringMatch{Prefix: ptr.To("/api")},
+	}
+	modern := []udstypes.AdvancedHTTPMatch{udstypes.AdvancedHTTPMatch(pathMatch)}
+	other := []udstypes.AdvancedHTTPMatch{
+		{Name: ptr.To("other"), URI: &udstypes.StringMatch{Exact: ptr.To("/other")}},
+	}
+	for _, tc := range []struct {
+		name   string
+		legacy []udstypes.ExposeMatch
+		config *udstypes.AdvancedHTTP
+		want   *udstypes.AdvancedHTTP
+	}{
+		{
+			name:   "legacy only",
+			legacy: []udstypes.ExposeMatch{pathMatch},
+			want:   &udstypes.AdvancedHTTP{Match: modern},
+		},
+		{
+			name:   "legacy overrides current match",
+			legacy: []udstypes.ExposeMatch{pathMatch},
+			config: &udstypes.AdvancedHTTP{Match: other, Timeout: ptr.To("7s")},
+			want:   &udstypes.AdvancedHTTP{Match: modern, Timeout: ptr.To("7s")},
+		},
+		{
+			name:   "empty legacy clears current match",
+			legacy: []udstypes.ExposeMatch{},
+			config: &udstypes.AdvancedHTTP{Match: other},
+			want:   &udstypes.AdvancedHTTP{Match: []udstypes.AdvancedHTTPMatch{}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expose := udstypes.Expose{Host: ptr.To("frontend"), Service: ptr.To("app"), Port: ptr.To(float64(8080))}
+			render := func(e udstypes.Expose) *unstructured.Unstructured {
+				return buildVirtualService(e, "pkg", "apps", "1", nil, "frontend.uds.dev")
+			}
+			expose.AdvancedHTTP = tc.want
+			want := render(expose)
+			expose.Match, expose.AdvancedHTTP = tc.legacy, tc.config
+			before := expose.DeepCopy()
+			got := render(expose)
+			if !reflect.DeepEqual(want.Object, got.Object) {
+				t.Errorf("legacy route differs from its current form:\nwant %#v\n got %#v", want.Object, got.Object)
+			}
+			if !reflect.DeepEqual(before, &expose) {
+				t.Error("rendering modified the input exposure")
+			}
+		})
 	}
 }
 

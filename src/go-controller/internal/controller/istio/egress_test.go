@@ -16,7 +16,7 @@ import (
 )
 
 func TestHostPortsHonorHTTPDefaultsAndPluralPrecedence(t *testing.T) {
-	pkg := &udstypes.UDSPackage{Spec: udstypes.Spec{Network: &udstypes.Network{Allow: []udstypes.Allow{{Direction: udstypes.Egress, RemoteHost: ptr.To("example.com"), RemoteProtocol: ptr.To(udstypes.HTTP)}}}}}
+	pkg := &udstypes.UDSPackage{Spec: &udstypes.Spec{Network: &udstypes.Network{Allow: []udstypes.Allow{{Direction: udstypes.Egress, RemoteHost: ptr.To("example.com"), RemoteProtocol: ptr.To(udstypes.HTTP)}}}}}
 	hosts, err := hostMapFor(pkg)
 	if err != nil || hosts["example.com"][0].Port != 80 {
 		t.Fatal("HTTP default was not 80", err)

@@ -12,7 +12,7 @@ import (
 func TestSharedDependenciesTargetCurrentUIDsAndDurableClientOwners(t *testing.T) {
 	ctrl, _, indexer := resyncFixture(t, 3)
 	current := readyPackage("stable-00")
-	current.Spec.Sso = []udstypes.Sso{{ClientID: "desired"}}
+	current.Spec = &udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "desired"}}}
 	historical := readyPackage("stable-01")
 	historical.Status.AuthserviceClients = []udstypes.AuthserviceClient{{ClientID: "historical"}}
 	for _, pkg := range []*udstypes.UDSPackage{current, historical} {

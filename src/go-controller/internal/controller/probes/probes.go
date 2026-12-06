@@ -53,7 +53,7 @@ func ReconcileWithClients(ctx context.Context, client dynamic.Interface, kubeCli
 			if entry.Uptime == nil || entry.Uptime.Checks == nil || len(entry.Uptime.Checks.Paths) == 0 {
 				continue
 			}
-			if auth := matchingSSO(entry, pkg.Spec.Sso); auth != nil {
+			if auth := matchingSSO(entry, pkg.GetSpec().Sso); auth != nil {
 				id := auth.ClientID + "-probe"
 				if _, exists := credentials[id]; !exists {
 					probeClient, err := sso.ReconcileProbeClient(ctx, *auth)
@@ -198,7 +198,7 @@ func DesiredSSOClients(pkg *udstypes.UDSPackage) []string {
 		if entry.Uptime == nil || entry.Uptime.Checks == nil || len(entry.Uptime.Checks.Paths) == 0 {
 			continue
 		}
-		if auth := matchingSSO(entry, pkg.Spec.Sso); auth != nil {
+		if auth := matchingSSO(entry, pkg.GetSpec().Sso); auth != nil {
 			ids = append(ids, auth.ClientID+"-probe")
 		}
 	}

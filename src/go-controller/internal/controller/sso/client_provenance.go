@@ -34,14 +34,14 @@ func CoreClientSpecDigest(spec uds.Sso) string {
 // Inject provenance only for a declared public-PKCE ID-token audience pair.
 // Ordinary and legacy clients retain their original serialized representation.
 func addCoreAudienceOwner(client *Client, pkg *uds.UDSPackage) error {
-	for _, spec := range pkg.Spec.Sso {
+	for _, spec := range pkg.GetSpec().Sso {
 		for key := range spec.Attributes {
 			if strings.HasPrefix(key, CoreOwnerPrefix) {
 				return fmt.Errorf("reserved native identity provenance cannot be declared by Package")
 			}
 		}
 	}
-	for _, source := range pkg.Spec.Sso {
+	for _, source := range pkg.GetSpec().Sso {
 		if !ptr.Deref(source.PublicClient, false) || source.Attributes["pkce.code.challenge.method"] != "S256" {
 			continue
 		}
@@ -53,7 +53,7 @@ func addCoreAudienceOwner(client *Client, pkg *uds.UDSPackage) error {
 			if client.ClientID != source.ClientID && client.ClientID != target {
 				continue
 			}
-			for _, spec := range pkg.Spec.Sso {
+			for _, spec := range pkg.GetSpec().Sso {
 				if spec.ClientID != client.ClientID {
 					continue
 				}

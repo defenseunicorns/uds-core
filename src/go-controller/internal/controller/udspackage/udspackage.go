@@ -229,20 +229,21 @@ func (c *PackageController) syncHandler(ctx context.Context, key string) error {
 func (c *PackageController) reconcile(ctx context.Context, pkg *udsv1alpha1.UDSPackage) error {
 	namespace := pkg.Namespace
 	name := pkg.Name
+	status := pkg.GetStatus()
 
 	c.logger.Info("Reconciling package",
 		"namespace", namespace,
 		"name", name,
-		"phase", pkg.Status.Phase,
-		"observedGeneration", pkg.Status.ObservedGeneration,
-		"retryAttempt", pkg.Status.RetryAttempt,
+		"phase", status.Phase,
+		"observedGeneration", status.ObservedGeneration,
+		"retryAttempt", status.RetryAttempt,
 	)
 
 	if c.shouldSkip(pkg) {
 		c.logger.Info("Skipping package reconciliation",
 			"namespace", namespace, "name", name,
-			"phase", pkg.Status.Phase,
-			"observedGeneration", pkg.Status.ObservedGeneration,
+			"phase", status.Phase,
+			"observedGeneration", status.ObservedGeneration,
 		)
 		return nil
 	}
@@ -251,8 +252,9 @@ func (c *PackageController) reconcile(ctx context.Context, pkg *udsv1alpha1.UDSP
 		return err
 	}
 	epoch := c.recovery.capture(pkg.UID)
+	ensurePackageStatus(pkg)
 	if pkg.Status.Phase != nil && (*pkg.Status.Phase == udsv1alpha1.PhaseReady || *pkg.Status.Phase == udsv1alpha1.PhaseFailed) && pkg.Status.ObservedGeneration != nil && *pkg.Status.ObservedGeneration != pkg.Generation {
-		pkg.Status.RetryAttempt = ptr.To(int64(0))
+		pkg.Status.RetryAttempt.Set(0)
 	}
 
 	pkg.Status.Phase = ptr.To(udsv1alpha1.PhasePending)

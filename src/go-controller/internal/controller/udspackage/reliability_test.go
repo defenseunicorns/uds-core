@@ -71,13 +71,13 @@ func TestRetryWindowAndEvents(t *testing.T) {
 }
 func TestReadyTransitionTimeOnlyChangesOnTransition(t *testing.T) {
 	old := readinessConditions(false)
-	old[0].LastTransitionTime = metav1.NewTime(time.Unix(10, 0))
+	old[0].LastTransitionTime = time.Unix(10, 123456789).UTC().Format(time.RFC3339Nano)
 	same := readinessConditions(false, old...)
-	if !same[0].LastTransitionTime.Equal(&old[0].LastTransitionTime) {
+	if same[0].LastTransitionTime != old[0].LastTransitionTime {
 		t.Fatal("status refresh changed transition time")
 	}
 	changed := readinessConditions(true, old...)
-	if changed[0].LastTransitionTime.Equal(&old[0].LastTransitionTime) {
+	if changed[0].LastTransitionTime == old[0].LastTransitionTime {
 		t.Fatal("transition time not advanced")
 	}
 }

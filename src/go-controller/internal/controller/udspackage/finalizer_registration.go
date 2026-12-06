@@ -46,8 +46,8 @@ func helmOwnedControlPlanePackage(pkg *udsv1alpha1.UDSPackage) bool {
 		pkg.Annotations["meta.helm.sh/release-name"] == "uds-controller" &&
 		pkg.Annotations["meta.helm.sh/release-namespace"] == "uds-system" &&
 		!slices.Contains(pkg.Finalizers, legacyPackageFinalizer) &&
-		len(pkg.Spec.Sso) == 0 && len(pkg.Spec.GetExpose()) == 0 &&
-		len(pkg.Status.SsoClients) == 0 && len(pkg.Status.AuthserviceClients) == 0 && len(pkg.Status.Endpoints) == 0
+		len(pkg.GetSpec().Sso) == 0 && len(pkg.Spec.GetExpose()) == 0 &&
+		len(pkg.GetStatus().SsoClients) == 0 && len(pkg.GetStatus().AuthserviceClients) == 0 && len(pkg.GetStatus().Endpoints) == 0
 }
 
 func (c *PackageController) releaseControlPlaneFinalizer(ctx context.Context, pkg *udsv1alpha1.UDSPackage) error {

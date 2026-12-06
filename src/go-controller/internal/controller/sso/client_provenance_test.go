@@ -13,7 +13,7 @@ import (
 )
 
 func TestOrdinaryClientBytesUnaffectedByAudienceProvenance(t *testing.T) {
-	pkg := &uds.UDSPackage{ObjectMeta: metav1.ObjectMeta{Namespace: "app", Name: "app", UID: "owned"}, Spec: uds.Spec{Sso: []uds.Sso{{ClientID: "ordinary", Name: "Ordinary", Attributes: map[string]string{"custom": "preserved"}}}}}
+	pkg := &uds.UDSPackage{ObjectMeta: metav1.ObjectMeta{Namespace: "app", Name: "app", UID: "owned"}, Spec: &uds.Spec{Sso: []uds.Sso{{ClientID: "ordinary", Name: "Ordinary", Attributes: map[string]string{"custom": "preserved"}}}}}
 	client := convertSsoToClient(pkg.Spec.Sso[0])
 	before, _ := json.Marshal(client)
 	if err := addCoreAudienceOwner(&client, pkg); err != nil {
@@ -25,7 +25,7 @@ func TestOrdinaryClientBytesUnaffectedByAudienceProvenance(t *testing.T) {
 	}
 }
 func TestOnlyDeclaredPairReceivesExactUIDAndSpecProvenance(t *testing.T) {
-	pkg := &uds.UDSPackage{ObjectMeta: metav1.ObjectMeta{Namespace: "app", Name: "app", UID: "owned"}, Spec: uds.Spec{Sso: []uds.Sso{
+	pkg := &uds.UDSPackage{ObjectMeta: metav1.ObjectMeta{Namespace: "app", Name: "app", UID: "owned"}, Spec: &uds.Spec{Sso: []uds.Sso{
 		{ClientID: "server", Name: "Server"}, {ClientID: "cli", Name: "CLI", PublicClient: ptr.To(true), Attributes: map[string]string{"pkce.code.challenge.method": "S256"}, ProtocolMappers: []uds.ProtocolMapper{{ProtocolMapper: "oidc-audience-mapper", Config: map[string]string{"id.token.claim": "true", "included.client.audience": "server"}}}}, {ClientID: "unrelated", Name: "Unrelated"},
 	}}}
 	for _, spec := range pkg.Spec.Sso {

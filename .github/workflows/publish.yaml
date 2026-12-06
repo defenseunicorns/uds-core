@@ -63,7 +63,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name controller-transition-tools --dir build/controller-tools
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" build/controller-tools/core-transition-* build/controller-tools/SHA256SUMS
+          cd build/controller-tools
+          sha256sum core-transition-{linux,darwin}-{amd64,arm64} | diff - SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" core-transition-{linux,darwin}-{amd64,arm64} SHA256SUMS
 
   publish-uds-core:
     needs: [controller-version, controller-images, controller-helper-release]
@@ -93,13 +95,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_FLAVOR: ${{ matrix.flavor }}
-          IMAGE_TAG: ${{ needs.controller-version.outputs.tag }}
-        run: |
-          repository=$(python3 -c 'import sys,tomllib; print(tomllib.load(open("src/go-controller/image-build.toml","rb"))[sys.argv[1]]["repository"])' "$IMAGE_FLAVOR")
-          echo "CONTROLLER_IMAGE=$repository:$IMAGE_TAG" >> "$GITHUB_ENV"
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name controller-transition-tools --dir build/controller-tools
-          chmod +x build/controller-tools/core-transition-*
-          echo "CONTROLLER_TOOLS_DIR=$GITHUB_WORKSPACE/build/controller-tools" >> "$GITHUB_ENV"
+        run: bash src/go-controller/hack/use-release-artifacts.sh "$IMAGE_FLAVOR"
 
       - name: (Snapshot) Get snapshot version using git commit short sha and date
         if: ${{ inputs.snapshot }}
@@ -216,13 +212,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_FLAVOR: ${{ matrix.flavor }}
-          IMAGE_TAG: ${{ needs.controller-version.outputs.tag }}
-        run: |
-          repository=$(python3 -c 'import sys,tomllib; print(tomllib.load(open("src/go-controller/image-build.toml","rb"))[sys.argv[1]]["repository"])' "$IMAGE_FLAVOR")
-          echo "CONTROLLER_IMAGE=$repository:$IMAGE_TAG" >> "$GITHUB_ENV"
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name controller-transition-tools --dir build/controller-tools
-          chmod +x build/controller-tools/core-transition-*
-          echo "CONTROLLER_TOOLS_DIR=$GITHUB_WORKSPACE/build/controller-tools" >> "$GITHUB_ENV"
+        run: bash src/go-controller/hack/use-release-artifacts.sh "$IMAGE_FLAVOR"
 
       - name: Test and Publish Core Package Layer
         run: uds run -f tasks/publish.yaml single-layer --set FLAVOR=${{ matrix.flavor }} --set LAYER=${{ matrix.layer }} --no-progress

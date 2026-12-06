@@ -71,7 +71,7 @@ func updateBlackboxConfig(ctx context.Context, client kubernetes.Interface, pkg 
 	old := owners[owner]
 	// Migrate modules installed by Pepr using the status journal, which remains
 	// durable even when the original expose/SSO entry has already been removed.
-	for _, id := range pkg.Status.SsoClients {
+	for _, id := range pkg.GetStatus().SsoClients {
 		if strings.HasSuffix(id, "-probe") {
 			old = append(old, moduleName(pkg.Namespace, id))
 		}

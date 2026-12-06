@@ -27,7 +27,7 @@ func seededTopology(t *testing.T, ctrl *PackageController, pkg *udstypes.UDSPack
 func TestFailedSSOReconcilePreservesConvergedAdmissionTopology(t *testing.T) {
 	for _, dependency := range []string{"identity-absent", "operator-secret-forbidden"} {
 		t.Run(dependency, func(t *testing.T) {
-			pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "pkg", Generation: 2}, Spec: udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "app", EnableAuthserviceSelector: map[string]string{"app": "replacement"}}}}}
+			pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps", UID: "pkg", Generation: 2}, Spec: &udstypes.Spec{Sso: []udstypes.Sso{{ClientID: "app", EnableAuthserviceSelector: map[string]string{"app": "replacement"}}}}}
 			ctrl, uds, kube := fixtureController(t, pkg, featureflags.Flags{SSO: true})
 			prior := seededTopology(t, ctrl, pkg)
 			denied := errors.New("operator credentials read forbidden")

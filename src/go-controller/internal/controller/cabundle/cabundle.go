@@ -31,8 +31,8 @@ func Reconcile(ctx context.Context, client corev1client.CoreV1Interface, pkg *ud
 	name, key := "uds-trust-bundle", "ca-bundle.pem"
 	labels := map[string]string{}
 	annotations := map[string]string{}
-	if pkg.Spec.CABundle != nil && pkg.Spec.CABundle.ConfigMap != nil {
-		cm := pkg.Spec.CABundle.ConfigMap
+	if pkg.GetSpec().CABundle != nil && pkg.GetSpec().CABundle.ConfigMap != nil {
+		cm := pkg.GetSpec().CABundle.ConfigMap
 		name = ptr.Deref(cm.Name, name)
 		key = ptr.Deref(cm.Key, key)
 		for k, v := range cm.Labels {

@@ -39,8 +39,8 @@ func Reconcile(ctx context.Context, netClient networkingv1client.NetworkingV1Int
 		"package", pkgName, "namespace", namespace, "istioMode", istioMode,
 		"allowRules", len(pkg.Spec.GetAllow()),
 		"exposeRules", len(pkg.Spec.GetExpose()),
-		"monitors", len(pkg.Spec.Monitor),
-		"ssoClients", len(pkg.Spec.Sso),
+		"monitors", len(pkg.GetSpec().Monitor),
+		"ssoClients", len(pkg.GetSpec().Sso),
 		"generation", generation)
 
 	var policies []*networkingv1.NetworkPolicy
@@ -113,7 +113,7 @@ func Reconcile(ctx context.Context, netClient networkingv1client.NetworkingV1Int
 	}
 
 	// 6. Monitor ingress policies
-	for _, monitor := range pkg.Spec.Monitor {
+	for _, monitor := range pkg.GetSpec().Monitor {
 		slog.Debug("Generating monitor ingress policy",
 			"package", pkgName, "portName", monitor.PortName,
 			"targetPort", monitor.TargetPort)
@@ -122,7 +122,7 @@ func Reconcile(ctx context.Context, netClient networkingv1client.NetworkingV1Int
 	}
 
 	// 7. SSO/Authservice policies
-	for _, sso := range pkg.Spec.Sso {
+	for _, sso := range pkg.GetSpec().Sso {
 		if sso.EnableAuthserviceSelector == nil {
 			continue
 		}

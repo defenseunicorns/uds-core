@@ -1,0 +1,67 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+name: Pepr parity
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/pepr-parity.yaml"
+      - ".github/actions/setup-tools/**"
+      - "mise.toml"
+      - "src/go-controller/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - baseline: frozen
+            node: 26.13.0
+          - baseline: 1.18.0
+            node: 26.13.1
+    env:
+      BASELINE: ${{ matrix.baseline }}
+      NODE_VERSION: ${{ matrix.node }}
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-tools
+      - name: Capture Pepr behavior at the pinned revision
+        run: |
+          mise install "node@$NODE_VERSION"
+          mise exec "node@$NODE_VERSION" -- python3 src/go-controller/hack/reference-tests.py \
+            --baseline "$BASELINE" --output "$RUNNER_TEMP/pepr-parity"
+      - name: Verify Go behavior and the released webhook scope
+        if: matrix.baseline == '1.18.0'
+        shell: bash
+        run: |
+          # Pepr emits its actual admission registrations without a cluster.
+          mise exec "node@$NODE_VERSION" -- bash -c 'cd "$RUNNER_TEMP/pepr-parity/reference" && npm exec --offline -- pepr build -z chart'
+          export UDS_PEPR_PARITY_MANIFEST="$RUNNER_TEMP/pepr-parity/reference/dist/pepr-module-uds-core.yaml"
+          go_version=$(awk '$1 == "go" { print $2 }' src/go-controller/go.mod)
+          mise install "go@$go_version"
+          mise exec "go@$go_version" -- go -C src/go-controller test -mod=readonly -count=1 -v \
+            -run '^(TestPinned|TestCore118|TestRE2PublishedMatcherDifferential|TestNativeDiagnostic)' \
+            ./internal/admission/policies ./internal/admission/resources ./internal/admission/exemptions ./webhook \
+            | tee "$RUNNER_TEMP/pepr-parity/go-parity.log"
+      - name: Keep the comparison evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pepr-parity-${{ matrix.baseline }}
+          path: |
+            ${{ runner.temp }}/pepr-parity/*.json
+            ${{ runner.temp }}/pepr-parity/*.log
+            ${{ runner.temp }}/pepr-parity/reference/src/go-controller/**/testdata/*parity.json
+          if-no-files-found: warn

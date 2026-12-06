@@ -221,7 +221,7 @@ func findMatchingWaypoint(pkg *udstypes.UDSPackage, selector map[string]string, 
 	if istioMode != udstypes.Ambient || selector == nil {
 		return ""
 	}
-	for _, sso := range pkg.Spec.Sso {
+	for _, sso := range pkg.GetSpec().Sso {
 		if sso.EnableAuthserviceSelector == nil {
 			continue
 		}

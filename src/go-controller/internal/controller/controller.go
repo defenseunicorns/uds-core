@@ -135,7 +135,7 @@ func (c *Controller) Run(ctx context.Context) error {
 	exemptions := webhook.NewExemptionStore()
 	exemptionGVR := schema.GroupVersionResource{Group: "uds.dev", Version: "v1alpha1", Resource: "exemptions"}
 	exemptionInformer := dynamicFactory.ForResource(exemptionGVR).Informer()
-	admissionCompiler := nativeadmission.NewCompiler(dynamicClient, exemptionInformer)
+	admissionCompiler := nativeadmission.NewCompiler(dynamicClient, exemptionInformer, func() bool { return config.Get().AllowAllNSExemptions })
 	rebuildExemptions := func() {
 		var objects []*unstructured.Unstructured
 		for _, obj := range exemptionInformer.GetStore().List() {
