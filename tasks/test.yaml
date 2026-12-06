@@ -71,7 +71,8 @@ tasks:
     # Validate the components installed by the standard Core distribution.
     actions:
       - cmd: |
-          for package in $(ls src); do
+          for manifest in src/*/zarf.yaml; do
+            package=$(basename "$(dirname "$manifest")")
             case "$package" in
               uds-api|dev-identity) continue ;;
             esac
