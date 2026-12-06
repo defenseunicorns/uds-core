@@ -21,7 +21,7 @@ check
 version=$(uds zarf tools yq -er '.variables[] | select(.name == "VELERO_CRD_VERSION") | .default' "$fixture/tasks.yaml")
 patch=${version##*.}
 other_version="${version%.*}.$((patch + 1))"
-for flavor in upstream unicorn registry1; do
+for flavor in upstream unicorn; do
   values_file="$fixture/values/$flavor-values.yaml"
   OTHER_VERSION="$other_version" uds zarf tools yq -i '.image.tag = strenv(OTHER_VERSION)' "$values_file"
   if output=$(check 2>&1); then

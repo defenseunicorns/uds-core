@@ -36,14 +36,13 @@ npx --no-install tsx compareImagesAndCharts.ts <old-extract-path> <new-extract-p
 This script will:
 1. Compare chart versions between old and new, detecting major updates
 2. Compare image versions between old and new, detecting major updates
-3. Identify if the PR is waiting on Ironbank or Rapidfort image updates
+3. Identify whether the PR is waiting for a Unicorn image update
 4. Output a list of changes and labels to apply to the PR
 
 ## Labels
 
 The scripts can apply the following labels to PRs:
 
-- `waiting on ironbank`: If a registry1 image is behind
 - `waiting on unicorn`: If a Unicorn image is behind
 - `helm-chart-only`: If a PR only contains a helm chart update
 - `needs-review`: If PR is NOT waiting on image updates

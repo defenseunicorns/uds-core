@@ -4,15 +4,12 @@
  */
 
 import { expect, test } from "@playwright/test";
-import { domain, flavor, fullCore } from "./uds.config";
+import { domain, fullCore } from "./uds.config";
 
 test.use({ baseURL: `https://portal.${domain}` });
 
 test("validate portal loads with app grid", async ({ page }) => {
-  test.skip(
-    !fullCore || flavor === "registry1",
-    "Portal is not present in registry1 flavor deploys",
-  );
+  test.skip(!fullCore, "Portal requires a full Core deployment");
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Your Apps" })).toBeVisible();
   // My Account is always injected by the portal API; verifies the grid rendered API data

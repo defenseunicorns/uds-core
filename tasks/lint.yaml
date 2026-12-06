@@ -195,7 +195,7 @@ tasks:
             echo "ERROR: Kubernetes test matrix contains duplicate minors"
             exit 1
           fi
-          if printf '%s\n' "$MATRIX_FLAVORS" | grep -Ev '^(upstream|registry1|unicorn)$' > /dev/null || [ "$(printf '%s\n' "$MATRIX_FLAVORS" | sort | uniq | wc -l | tr -d ' ')" -ne 3 ]; then
+          if [ "$(printf '%s\n' "$MATRIX_FLAVORS" | sort)" != "$(printf '%s\n' unicorn upstream)" ]; then
             echo "ERROR: Kubernetes test matrix must contain each supported flavor exactly once"
             exit 1
           fi
