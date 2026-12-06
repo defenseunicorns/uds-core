@@ -33,6 +33,8 @@ Review the controller chart values when migrating overrides. Pepr-specific field
 
 The host helper uses the same Kubernetes configuration as Zarf, including `KUBECONFIG` and credential plugins. It does not copy administrator credentials. Deployment hosts support Linux and macOS on amd64 and arm64, require a writable working directory, and must permit execution in Zarf's temporary directory. Use Zarf's `--tmpdir` option if the default temporary mount uses `noexec`.
 
+When you upgrade by functional layer, the base layer starts the new controller before the identity layer updates Keycloak’s admin access policy. SSO client reconciliation can receive HTTP 403 during this interval. After the identity layer finishes, check that affected `Package` resources reach `Ready` at their current generation. If HTTP 403 persists, check custom Keycloak authorization policies for the new controller principal.
+
 ## Migrate exemption patterns before writer handoff
 
 `Exemption.spec.exemptions[].matcher.name` now uses RE2. This is an intentional minor breaking change. The installer checks every existing `Exemption` before draining Pepr and reports the namespace, exemption name, matcher index, and incompatible pattern. Fix every reported pattern while Pepr still runs, then rerun the package.
