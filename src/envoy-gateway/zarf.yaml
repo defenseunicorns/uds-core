@@ -41,32 +41,6 @@ components:
   - name: envoy-gateway
     required: false
     only:
-      flavor: registry1
-    import:
-      path: common
-    charts:
-      - name: envoy-gateway
-        valuesFiles:
-          - "values/registry1-values.yaml"
-      - name: uds-envoy-gateway-config
-        namespace: envoy-gateway-system
-        version: 0.1.0
-        localPath: chart
-        valuesFiles:
-          - "values/registry1-values.yaml"
-        values:
-          - sourcePath: .envoy-gateway.uds-envoy-gateway-config
-            targetPath: .
-            excludePaths:
-              - .envoy-gateway.uds-envoy-gateway-config.global.images.envoyGateway.image
-              - .envoy-gateway.uds-envoy-gateway-config.global.images.envoyProxy.image
-    images:
-      - registry1.dso.mil/ironbank/opensource/envoy_proxy/community/gateway:v1.10.0
-      - registry1.dso.mil/ironbank/opensource/envoy_proxy/envoy-distroless:v1.40.2
-
-  - name: envoy-gateway
-    required: false
-    only:
       flavor: unicorn
     import:
       path: common

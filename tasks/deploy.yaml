@@ -50,9 +50,6 @@ tasks:
           fi
 
           PACKAGES="${{ .inputs.packages }}"
-          if [ "${FLAVOR}" = "registry1" ]; then
-            PACKAGES=$(echo "${PACKAGES}" | sed -E 's/(^|,)core_portal(,|$)/\1/' | sed -E 's/,+/,/g; s/^,//; s/,$//')
-          fi
           if [ -n "${PACKAGES}" ]; then
             set -- "$@" --packages "${PACKAGES}" --force
           fi
