@@ -49,6 +49,13 @@ func TestCore118IstioPolicyDelta(t *testing.T) {
 				// helper may reject this annotation because neither installation
 				// routes requests for pepr-system pods to those policy checks.
 				// TestCore118InstalledScope verifies the actual Helm selectors.
+				meta := obj(tc.Args[0]).Object("metadata")
+				labels := meta.Object("labels")
+				if tc.Function != "checkIstioAmbientOverrides" || meta.String("namespace") != "pepr-system" ||
+					labels.String("app") != "pepr-uds-core" || labels.String("pepr.dev/controller") != "admission" {
+					t.Fatal("the only scoped difference applies to the historical Pepr admission pod")
+				}
+				assertJSON(t, tc.Result, []string{}, "Core 1.18 expectation")
 				result, ok := actual.([]string)
 				if ok && slices.Equal(result, []string{"ambient.istio.io/bypass-inbound-capture"}) {
 					t.Log("unrouted native helper differs for the historical Pepr admission pod")
