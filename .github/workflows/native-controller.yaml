@@ -84,7 +84,7 @@ jobs:
           cmp "$validation_dir/admission-contract.json" src/go-controller/native-admission/admission-contract.json
           UDS_TRANSITION_TEST_CLI="$(command -v uds)" \
             UDS_TRANSITION_TEST_BINARY="$validation_dir/core-transition" \
-            node --test src/go-controller/hack/host-install.test.mjs src/go-controller/hack/api-adoption.test.mjs
+            node --test src/go-controller/hack/host-install.test.mjs
 
       - name: Verify chart and admission contracts
         run: |
@@ -108,7 +108,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [registration, renewal]
+        suite: [registration, renewal, adoption]
     env:
       GOWORK: "off"
       GOTOOLCHAIN: local
@@ -135,6 +135,14 @@ jobs:
         run: |
           export UDS_TRANSITION_TEST_CLI="$(command -v uds)"
           go -C src/go-controller test ./webhook -count=1 -run '^TestLiveHelmPreservesControllerRenewal$' -v
+      - name: Verify adoption and upgrade of the installed CRDs
+        if: matrix.suite == 'adoption'
+        env:
+          UDS_API_TEST_KUBECONFIG: ${{ runner.temp }}/helm-test.kubeconfig
+        run: |
+          npm ci --ignore-scripts
+          export UDS_TRANSITION_TEST_CLI="$(command -v uds)"
+          node --test src/go-controller/hack/api-adoption.test.mjs
       - name: Remove the test cluster
         if: always()
         run: |
