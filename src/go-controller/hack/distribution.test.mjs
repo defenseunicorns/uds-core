@@ -1,6 +1,7 @@
 // Copyright 2026 Defense Unicorns
 // SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -9,6 +10,19 @@ import yaml from "js-yaml";
 const root = path.resolve(import.meta.dirname, "../../..");
 const read = file => fs.readFileSync(path.join(root, file), "utf8");
 const load = file => yaml.load(read(file));
+
+test("package creation rejects unsupported flavors even for the flavor-neutral CRD layer", () => {
+  const wrapper = path.join(root, "src/go-controller/hack/package-create.sh");
+  for (const flags of [["--flavor", "unknown"], ["--flavor=unknown"], ["-f", "unknown"]]) {
+    const result = spawnSync("bash", [wrapper, "packages/crds", ...flags], {
+      cwd: root,
+      env: { ...process.env, UDS_CLI: "/bin/true", CONTROLLER_IMAGE: "", CONTROLLER_TOOLS_DIR: "" },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Unsupported Core flavor "unknown"/);
+  }
+});
 
 test("base and standard install the controller by default, without a Pepr component", () => {
   for (const pkg of ["base", "standard"]) {
@@ -76,7 +90,7 @@ test("Legacy and Next standard/slim bundles have no implementation selector", ()
 test("flavors select published images and require unicorn runtime FIPS", () => {
   const source = load("src/go-controller/zarf.yaml");
   assert(!source.variables.some(v => v.name === "UDS_CONTROLLER_IMAGE"));
-  for (const flavor of ["upstream", "registry1", "unicorn"]) {
+  for (const flavor of ["upstream", "unicorn"]) {
     for (const name of ["uds-controller-bootstrap", "uds-controller"]) {
       const component = source.components.find(c => c.name === name && c.only.flavor === flavor);
       assert(component);

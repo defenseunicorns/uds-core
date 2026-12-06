@@ -34,20 +34,6 @@ components:
     required: true
     description: "Deploy Vector"
     only:
-      flavor: registry1
-    import:
-      path: common
-    charts:
-      - name: vector
-        valuesFiles:
-          - values/registry1-values.yaml
-    images:
-      - registry1.dso.mil/ironbank/opensource/timberio/vector:0.61.0
-
-  - name: vector
-    required: true
-    description: "Deploy Vector"
-    only:
       flavor: unicorn
     import:
       path: common

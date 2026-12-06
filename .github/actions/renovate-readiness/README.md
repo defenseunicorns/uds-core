@@ -4,7 +4,7 @@ This GitHub Action automates the process of checking if Renovate PRs are ready f
 
 ## Overview
 
-UDS Core uses [Renovate](https://github.com/renovatebot/renovate) to track and automate dependency updates. Due to support for 3 flavors of core (upstream, registry1, and unicorn), most dependency updates are not ready when the PRs are first opened. This action automates the process of checking if a PR is ready for testing.
+The action compares dependency updates across the upstream and unicorn flavors to determine when a Renovate pull request is ready for CI.
 
 ## How It Works
 
@@ -22,7 +22,6 @@ The action performs the following steps:
    - It extracts images and charts from both branches using the `getImagesAndCharts.ts` script.
    - It compares the extracted data using the `compareImagesAndCharts.ts` script.
    - Based on the comparison, it applies appropriate labels to the PR:
-     - `waiting on ironbank`: If a registry1 image is behind
      - `waiting on unicorn`: If a Unicorn image is behind
      - `helm-chart-only`: If a PR only contains a helm chart update
      - `needs-review`: If PR is NOT waiting on image updates
@@ -62,7 +61,7 @@ The TypeScript scripts are thoroughly tested using Vitest:
 - **compareImagesAndCharts.spec.ts**: Tests the comparison of images and charts, including:
   - Helm chart updates (both regular and major)
   - Image updates (including major updates)
-  - Waiting conditions for Ironbank and Unicorn images
+  - Waiting conditions for Unicorn images
   - Missing or empty extract files
   - Invalid version formats
 

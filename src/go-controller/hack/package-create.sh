@@ -9,6 +9,27 @@ cli="${UDS_CLI:-$root/uds}"
 if [ ! -x "$cli" ]; then cli=$(command -v uds); fi
 package="$1"
 shift
+
+# A flavor-neutral layer can still be packaged under any flavor name by Zarf.
+# Validate explicit selections before forwarding the original arguments.
+check_flavor() {
+  local flavor
+  while (($#)); do
+    case "$1" in
+      -f|--flavor) shift; flavor="${1:-}" ;;
+      --flavor=*|-f=*) flavor="${1#*=}" ;;
+      -f?*) flavor="${1#-f}" ;;
+      --) return 0 ;;
+      *) shift; continue ;;
+    esac
+    case "$flavor" in
+      upstream|unicorn) ;;
+      *) printf 'Unsupported Core flavor "%s". Choose upstream or unicorn.\n' "$flavor" >&2; return 1 ;;
+    esac
+    shift
+  done
+}
+check_flavor "$@"
 if [ -z "${CONTROLLER_IMAGE:-}" ] && [ -z "${CONTROLLER_TOOLS_DIR:-}" ]; then
   exec "$cli" zarf package create "$package" "$@"
 fi

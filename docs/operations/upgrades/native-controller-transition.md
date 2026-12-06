@@ -16,6 +16,8 @@ Core replaces its Pepr module with Kubernetes CEL admission and a Go controller.
 
 Upgrade Kubernetes to **1.36 or newer** before installing this Core runtime. The installer checks the server version and native admission APIs before stopping the old writer. Helm also enforces the version floor. Kubernetes 1.35 is no longer supported.
 
+Check the flavor of your existing bundle. This release retires `registry1`. If your bundle uses it, plan and test the move to a supported flavor before starting the controller transition. See [Existing Registry1 deployments](/concepts/platform/flavors/#existing-registry1-deployments).
+
 Review these changes before deployment:
 
 | Previous setting or identity              | Replacement                                                                                  |

@@ -41,20 +41,6 @@ components:
   - name: keycloak
     required: true
     only:
-      flavor: registry1
-    import:
-      path: common
-    charts:
-      - name: keycloak
-        valuesFiles:
-          - "values/registry1-values.yaml"
-    images:
-      - registry1.dso.mil/ironbank/opensource/keycloak/keycloak-fips:26.8.2-fips
-      - registry1.dso.mil/ironbank/opensource/defenseunicorns/uds/uds-identity-config:0.33.0
-
-  - name: keycloak
-    required: true
-    only:
       flavor: unicorn
     import:
       path: common

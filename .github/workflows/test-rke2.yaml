@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flavor: [upstream, registry1, unicorn]
+        flavor: [upstream, unicorn]
     runs-on: ubuntu-latest
     name: test-rke2
     permissions:
@@ -28,7 +28,7 @@ jobs:
       pull-requests: write # Allows writing to pull requests (needed for renovate-readiness)
     env:
       SHA: ${{ github.sha }}
-      CORE_PACKAGES: pod-identity-webhook,init,core_crds,core_base,core_identity_authorization,core_logging,core_monitoring,core_runtime_security,core_backup_restore,core_metrics_server${{ matrix.flavor != 'registry1' && ',core_portal' || '' }}
+      CORE_PACKAGES: pod-identity-webhook,init,core_crds,core_base,core_identity_authorization,core_logging,core_monitoring,core_runtime_security,core_backup_restore,core_metrics_server,core_portal
       UDS_REGION: us-gov-west-1
       UDS_PERMISSIONS_BOUNDARY_ARN: ${{ secrets.GOV_PERMISSIONS_BOUNDARY_ARN }}
       UDS_PERMISSIONS_BOUNDARY_NAME: ${{ secrets.PERMISSIONS_BOUNDARY_NAME }}
@@ -69,8 +69,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
-          registry1Username: ${{ (matrix.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_USERNAME || '' }}
-          registry1Password: ${{ (matrix.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_PASSWORD || '' }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
 
       - name: Prepare source controller artifacts
@@ -90,10 +88,6 @@ jobs:
 
       - name: Create Core Bundle
         run: |
-          if [ "${{ matrix.flavor }}" = "registry1" ]; then
-            # Portal has no registry1 flavor; package upstream Portal but exclude it at deploy time.
-            ZARF_ARCHITECTURE=amd64 uds run -f tasks/create.yaml single-layer --with layer=portal --with create_options="--skip-sbom" --set FLAVOR=upstream --no-progress
-          fi
           CLI_FEATURES=NextMode=true uds bundle create ./.github/bundles/rke2 --architecture amd64 --unsigned
 
       - name: Create IAC
@@ -128,7 +122,6 @@ jobs:
                 .github/bundles/rke2/uds-bundle-uds-core-rke2-nightly-amd64-*.tar.zst \
                 --config .github/bundles/rke2/config.uds.hcl \
                 --packages "$CORE_PACKAGES" \
-                ${{ matrix.flavor == 'registry1' && '--force' || '' }} \
                 --skip-signature-verification; then
                 echo "CORE_ATTEMPTS=fail" >> "$GITHUB_ENV"
                 echo "Partial deployment removal failed; refusing to retry over the existing state."
@@ -142,7 +135,7 @@ jobs:
 
       - name: Test UDS Core
         id: test_uds_core
-        run: uds run -f tasks/test.yaml uds-core-non-k3d --set FLAVOR=${{ matrix.flavor }} --set EXCLUDED_PACKAGES="${{ matrix.flavor == 'registry1' && 'portal' || '' }}"
+        run: uds run -f tasks/test.yaml uds-core-non-k3d --set FLAVOR=${{ matrix.flavor }}
 
       - name: Debug Output
         if: ${{ always() }}
@@ -189,7 +182,6 @@ jobs:
             .github/bundles/rke2/uds-bundle-uds-core-rke2-nightly-amd64-*.tar.zst \
             --config .github/bundles/rke2/config.uds.hcl \
             --packages "$CORE_PACKAGES" \
-            ${{ matrix.flavor == 'registry1' && '--force' || '' }} \
             --skip-signature-verification
         timeout-minutes: 20
 

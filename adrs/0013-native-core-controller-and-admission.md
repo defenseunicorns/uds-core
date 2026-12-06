@@ -44,7 +44,7 @@ The organization licenses Chainguard's go-fips compiler. Unicorn builds use the 
 
 Unicorn binaries inspect crypto/fips140.Enabled() before starting and refuse to run with FIPS disabled. Build receipts record the compiler image digest and version, module settings, static ELF checks, input hashes, runtime base digest, and runtime mode. The installer verifies the unicorn self-check in every running controller replica. Webhook TLS retains TLS 1.2 minimum and does not override Go's FIPS suite restrictions.
 
-Registry1 is being retired. Until repository-wide removal lands, registry1 packages carry the upstream controller image and make no controller FIPS or Iron Bank claim.
+Core retires the `registry1` flavor with this transition. The controller image and package workflows target `upstream` and `unicorn`. See the [flavor guide](../docs/concepts/platform/flavors.mdx) for the migration guidance.
 
 CI builds each image flavor and architecture; tag and scheduled snapshot releases publish multi-architecture manifests. Images are signed keylessly with cosign using GitHub OIDC, following [ADR 0011](0011-keyless-sign-uds-core-packages.md). Architecture images carry signed SPDX SBOM attestations; the manifest index is signed too. Formal releases use tag provenance; scheduled snapshots use main-branch provenance, matching ADR 0011. The private GHCR namespace and GITHUB_TOKEN authentication match existing Core package publication. Licensed base pulls use CHAINGUARD_IDENTITY. Host helper binaries are release assets.
 
@@ -59,7 +59,7 @@ The frozen Pepr oracle is historical evidence, run only by workflow_dispatch. It
 - A Go-only webhook keeps avoidable API-server round trips for local policy decisions. CEL handles those decisions directly.
 - JavaScript regex compatibility adds runtime and resource costs for tenant patterns. RE2 is shared by Go and CEL and rejects unsupported syntax at write time and before upgrade.
 - Building images during package creation requires Docker and an exact compiler on every packaging host. Published artifacts restore the existing component packaging model.
-- One upstream image for all flavors does not satisfy the unicorn FIPS requirement. A registry1-specific controller is unnecessary during its retirement.
+- One upstream image for all flavors does not satisfy the unicorn FIPS requirement.
 - Google distroless remains a possible upstream-only fallback if the public Chainguard image becomes unavailable; it is not selected because the public static image resolved successfully.
 
 ## Consequences

@@ -75,32 +75,3 @@ tests:
           content:
             name: fix-volume-permissions
           any: true
-
-  - it: preserves the registry1 upgrade identity for every persistent volume
-    values:
-      - ../../values/registry1-values.yaml
-    release:
-      upgrade: true
-    set:
-      persistence:
-        data:
-          enabled: true
-        themes:
-          enabled: true
-        conf:
-          enabled: true
-        providers:
-          enabled: true
-    asserts:
-      - matchRegex:
-          path: spec.template.spec.initContainers[2].command[2]
-          pattern: chown -R 1000:1000 /opt/keycloak/data
-      - matchRegex:
-          path: spec.template.spec.initContainers[2].command[2]
-          pattern: chown -R 1000:1000 /opt/keycloak/themes
-      - matchRegex:
-          path: spec.template.spec.initContainers[2].command[2]
-          pattern: chown -R 1000:1000 /opt/keycloak/conf
-      - matchRegex:
-          path: spec.template.spec.initContainers[2].command[2]
-          pattern: chown -R 1000:1000 /opt/keycloak/providers

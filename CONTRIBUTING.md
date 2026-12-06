@@ -123,7 +123,7 @@ If you want to run a subset of core for faster iterations against a specific pac
 uds run test-single-layer --set LAYER=metrics-server
 ```
 
-Note you can also specify the `--set FLAVOR=<registry1/unicorn>` flag to test using with either the Iron Bank or Unicorn sourced images instead of the upstream ones.
+Local tests default to `upstream`. To test with the private Unicorn images, authenticate to the registry and pass `--set FLAVOR=unicorn`.
 
 Depending on the scope and focus of your changes you may find other specific types of testing valuable. You can review available tasks to assist with local testing in [`tasks.yaml`](./tasks.yaml) and the `tasks/` folder. If you are unsure of the best way to test a given change, feel free to ask in the issue that you are working.
 
@@ -179,7 +179,7 @@ When opening a pull request make sure to follow the below guidelines to ensure t
 
 ## Native controller images
 
-Ordinary Zarf package creation downloads the controller image and host transition helpers from published releases. It does not require Go, Docker, or buildx. Upstream uses the public Chainguard static image; unicorn requires organization registry access and a FIPS-enabled controller. Registry1 temporarily uses the upstream controller while that flavor is retired.
+Ordinary Zarf package creation downloads the controller image and host transition helpers from published releases. It does not require Go, Docker, or buildx. Upstream uses the public Chainguard static image; unicorn requires organization registry access and a FIPS-enabled controller.
 
 To develop the controller, use the Go version in mise.toml and go.mod, Python 3.11 or newer, Docker with buildx, and the pinned UDS CLI. Build explicitly before packaging:
 

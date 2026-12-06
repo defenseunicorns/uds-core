@@ -220,54 +220,6 @@ components:
             description: UDS Operator log level
             path: logLevel
         valuesFiles:
-          - values/upstream.yaml
-    images:
-      # x-release-please-start-version
-      - ghcr.io/defenseunicorns/uds-core/controller:1.18.0
-    # x-release-please-end
-    actions:
-      onDeploy:
-        before:
-          - description: Drain the previous Core writer before Go reconciliation starts
-            maxTotalSeconds: 300
-            cmd: '"${ZARF_VAR_UDS_CORE_TRANSITION_RUN:?}" drain'
-        after:
-          - description: Wait for Core controller caches and serving identity
-            maxTotalSeconds: 180
-            cmd: ./zarf tools kubectl -n uds-system rollout status deployment/uds-controller --timeout=150s
-          - description: Wait for Core networking and the compiler-owned admission snapshot
-            maxTotalSeconds: 300
-            cmd: '"${ZARF_VAR_UDS_CORE_TRANSITION_RUN:?}" snapshot'
-        onFailure:
-          - description: Explain forward recovery after a failed Core transition
-            cmd:
-              echo 'Core installation failed. Correct the reported error and rerun the package against the same cluster. After
-              writer handoff, recovery continues with Go; do not restart the Pepr watcher.' >&2
-    only:
-      flavor: registry1
-  - name: uds-controller-bootstrap
-    required: true
-    charts:
-      - name: uds-controller
-        releaseName: uds-controller
-        namespace: uds-system
-        version: 0.1.0
-        localPath: chart
-        templatedValuesFiles:
-          - packaging-bootstrap.yaml
-        values:
-          - sourcePath: .uds-controller.uds-controller
-            targetPath: .
-            excludePaths:
-              - .uds-controller.uds-controller.image
-              - .uds-controller.uds-controller.zarfRegistryAddress
-              - .uds-controller.uds-controller.admission
-              - .uds-controller.uds-controller.nativeAdmission
-        variables:
-          - name: UDS_LOG_LEVEL
-            description: UDS Operator log level
-            path: logLevel
-        valuesFiles:
           - values/unicorn.yaml
     images:
       # x-release-please-start-version
@@ -342,55 +294,6 @@ components:
               writer handoff, recovery continues with Go; do not restart the Pepr watcher.' >&2
     only:
       flavor: upstream
-  - name: uds-controller
-    required: true
-    charts:
-      - name: uds-controller
-        releaseName: uds-controller
-        namespace: uds-system
-        version: 0.1.0
-        localPath: chart
-        templatedValuesFiles:
-          - packaging-values.yaml
-        values:
-          - sourcePath: .uds-controller.uds-controller
-            targetPath: .
-            excludePaths:
-              - .uds-controller.uds-controller.image
-              - .uds-controller.uds-controller.zarfRegistryAddress
-              - .uds-controller.uds-controller.admission
-              - .uds-controller.uds-controller.nativeAdmission
-        variables:
-          - name: UDS_LOG_LEVEL
-            description: UDS Operator log level
-            path: logLevel
-        valuesFiles:
-          - values/upstream.yaml
-    images:
-      # x-release-please-start-version
-      - ghcr.io/defenseunicorns/uds-core/controller:1.18.0
-    # x-release-please-end
-    actions:
-      onDeploy:
-        after:
-          - description: Verify the deployed CEL contract and actual API canaries
-            maxTotalSeconds: 300
-            cmd: '"${ZARF_VAR_UDS_CORE_TRANSITION_RUN:?}" verify'
-          - description: Retire only the replaced Core Pepr module
-            maxTotalSeconds: 300
-            cmd: '"${ZARF_VAR_UDS_CORE_TRANSITION_RUN:?}" retire'
-        onSuccess:
-          - description: Remove Core helper files after verified retirement
-            cmd:
-              "case \"${ZARF_VAR_UDS_CORE_TRANSITION_RUN:-}\" in\n  /*/core-transition/run) rm -rf -- \"${ZARF_VAR_UDS_CORE_TRANSITION_RUN%/run}\"\
-              \ ;;\n  *) echo 'Unexpected Core helper path; refusing cleanup' >&2; exit 1 ;;\nesac\n"
-        onFailure:
-          - description: Explain forward recovery after a failed Core transition
-            cmd:
-              echo 'Core installation failed. Correct the reported error and rerun the package against the same cluster. After
-              writer handoff, recovery continues with Go; do not restart the Pepr watcher.' >&2
-    only:
-      flavor: registry1
   - name: uds-controller
     required: true
     charts:

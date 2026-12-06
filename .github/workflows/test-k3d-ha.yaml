@@ -36,7 +36,7 @@ jobs:
       # Retain independent flavor results when one image or installation fails.
       fail-fast: false
       matrix:
-        flavor: [upstream, registry1, unicorn]
+        flavor: [upstream, unicorn]
         test-type: [install, upgrade]
 
     steps:
@@ -53,8 +53,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
-          registry1Username: ${{ (matrix.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_USERNAME || '' }}
-          registry1Password: ${{ (matrix.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_PASSWORD || '' }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
 
       - name: Prepare source controller artifacts
@@ -64,11 +62,11 @@ jobs:
 
       - name: Run UDS Core Install HA Test
         if: ${{ matrix.test-type == 'install' }}
-        run: uds run test-uds-core-ha --set FLAVOR=${{ matrix.flavor }} --set EXCLUDED_PACKAGES=${{ matrix.flavor == 'registry1' && 'portal' || '' }} --no-progress
+        run: uds run test-uds-core-ha --set FLAVOR=${{ matrix.flavor }} --no-progress
 
       - name: Run UDS Core Upgrade HA Test
         if: ${{ matrix.test-type == 'upgrade' }}
-        run: uds run test-uds-core-ha-upgrade --set FLAVOR=${{ matrix.flavor }} --set EXCLUDED_PACKAGES=${{ matrix.flavor == 'registry1' && 'portal' || '' }} --no-progress
+        run: uds run test-uds-core-ha-upgrade --set FLAVOR=${{ matrix.flavor }} --no-progress
 
       - name: Verify embedded etcd HA datastore
         run: docker exec k3d-uds-server-0 test -d /var/lib/rancher/k3s/server/db/etcd/member
