@@ -162,7 +162,7 @@ def run(uds, bundle, config, packages):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--uds", default="./uds")
+    parser.add_argument("--uds", default="uds", help="UDS CLI executable (defaults to uds on PATH)")
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--packages", required=True)
