@@ -19,17 +19,67 @@ on:
         type: boolean
 
 jobs:
+  controller-version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        env:
+          SNAPSHOT: ${{ inputs.snapshot }}
+        run: |
+          if [ "$SNAPSHOT" = true ]; then
+            echo "tag=$(date -u +%F)-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
+
+  controller-images:
+    needs: controller-version
+    permissions:
+      contents: write
+      packages: write
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/controller-images.yaml
+    with:
+      tag: ${{ needs.controller-version.outputs.tag }}
+      publish: true
+    secrets: inherit
+
+  controller-helper-release:
+    needs: controller-images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Attach verified host helpers to the formal release
+        if: inputs.snapshot == false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name controller-transition-tools --dir build/controller-tools
+          cd build/controller-tools
+          sha256sum core-transition-{linux,darwin}-{amd64,arm64} | diff - SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" core-transition-{linux,darwin}-{amd64,arm64} SHA256SUMS
+
   publish-uds-core:
+    needs: [controller-version, controller-images, controller-helper-release]
     strategy:
       fail-fast: false
       matrix:
-        flavor: [upstream, registry1, unicorn]
+        flavor: [upstream, unicorn]
     runs-on: "uds-ubuntu-big-boy-8-core"
     name: Publish packages
 
     permissions:
       contents: read
       packages: write
+      actions: read
       id-token: write # This is needed for OIDC federation.
 
     steps:
@@ -39,9 +89,13 @@ jobs:
         uses: ./.github/actions/setup
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
-          registry1Username: ${{ (matrix.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_USERNAME || '' }}
-          registry1Password: ${{ (matrix.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_PASSWORD || '' }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
+
+      - name: Use verified release controller artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_FLAVOR: ${{ matrix.flavor }}
+        run: bash src/go-controller/hack/use-release-artifacts.sh "$IMAGE_FLAVOR"
 
       - name: (Snapshot) Get snapshot version using git commit short sha and date
         if: ${{ inputs.snapshot }}
@@ -95,7 +149,7 @@ jobs:
         if: ${{ !inputs.snapshot }}
         run: |
           uds run -f tasks/deploy.yaml k3d-standard-bundle-next --set FLAVOR=${{ matrix.flavor }} --with configFile=bundles/k3d-standard-next/config-test.uds.hcl --no-progress
-          uds run -f tasks/test.yaml validate-packages --set EXCLUDED_PACKAGES=${{ matrix.flavor == 'registry1' && 'portal' || '' }} --no-progress
+          uds run -f tasks/test.yaml validate-packages --no-progress
 
       - name: Debug Output
         if: ${{ always() && !inputs.snapshot }}
@@ -117,11 +171,12 @@ jobs:
           suffix: -${{ matrix.flavor }}
 
   publish-uds-core-layers:
+    needs: [controller-version, controller-images, controller-helper-release]
     if: ${{ !inputs.snapshot }}
     strategy:
       fail-fast: false
       matrix:
-        flavor: [upstream, registry1, unicorn]
+        flavor: [upstream, unicorn]
         layer:
           [
             crds,
@@ -135,15 +190,13 @@ jobs:
             portal,
           ]
         arch: [amd64, arm64]
-        exclude:
-          - flavor: registry1
-            layer: portal
     runs-on: ${{ matrix.arch == 'arm64' && 'uds-ubuntu-24-arm64-4-core' || 'uds-ubuntu-big-boy-4-core' }}
     name: Publish package layers
 
     permissions:
       contents: read
       packages: write
+      actions: read
       id-token: write # This is needed for OIDC federation.
 
     steps:
@@ -153,9 +206,13 @@ jobs:
         uses: ./.github/actions/setup
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
-          registry1Username: ${{ (matrix.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_USERNAME || '' }}
-          registry1Password: ${{ (matrix.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_PASSWORD || '' }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
+
+      - name: Use verified release controller artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_FLAVOR: ${{ matrix.flavor }}
+        run: bash src/go-controller/hack/use-release-artifacts.sh "$IMAGE_FLAVOR"
 
       - name: Test and Publish Core Package Layer
         run: uds run -f tasks/publish.yaml single-layer --set FLAVOR=${{ matrix.flavor }} --set LAYER=${{ matrix.layer }} --no-progress

@@ -51,17 +51,6 @@ tests:
             name: JAVA_OPTS_APPEND
             value: "-XX:-UseBASE64Intrinsics"
 
-  - it: should mitigate Java4Shell for the Iron Bank image
-    set:
-      image.repository: registry1.dso.mil/ironbank/opensource/keycloak/keycloak-fips
-    template: statefulset.yaml
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: JAVA_OPTS_APPEND
-            value: "-XX:-UseBASE64Intrinsics"
-
   - it: should preserve upstream user JVM options and templating
     set:
       image.repository: quay.io/keycloak/keycloak
@@ -89,20 +78,6 @@ tests:
           content:
             name: OTHER_OPTION
             value: "unchanged"
-
-  - it: should preserve Iron Bank JVM options
-    set:
-      image.repository: registry1.dso.mil/ironbank/opensource/keycloak/keycloak-fips
-      env:
-        - name: JAVA_OPTS_APPEND
-          value: "-Xmx512m -Dcustom=true"
-    template: statefulset.yaml
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: JAVA_OPTS_APPEND
-            value: "-Xmx512m -Dcustom=true -XX:-UseBASE64Intrinsics"
 
   - it: should append the mitigation to JVM options from a Secret
     set:

@@ -16,6 +16,7 @@ on:
 jobs:
   publish-snapshot-release:
     permissions:
+      actions: read # Download the verified artifacts from this workflow run.
       contents: write
       packages: write
       id-token: write

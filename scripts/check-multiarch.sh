@@ -7,6 +7,27 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_DIR="${1:-$SCRIPT_DIR/../src}"
 
+# Release images are first published after merge. Only a PR with successful
+# native builds can substitute that evidence for the two exact packaged refs.
+candidate_images=()
+if [[ "${CONTROLLER_BUILDS_VERIFIED:-false}" == true ]]; then
+    if [[ "${GITHUB_EVENT_NAME:-}" != pull_request ]]; then
+        echo "Controller candidate builds can only be used for a pull request" >&2
+        exit 1
+    fi
+    repo_root="$SCRIPT_DIR/.."
+    core_version=$(jq -er '.["."] | select(type == "string" and length > 0)' "$repo_root/.release-please-manifest.json")
+    for flavor in upstream unicorn; do
+        repository=$(uds zarf tools yq -er -oy ".${flavor}.repository" "$repo_root/src/go-controller/image-build.toml")
+        packaged=$(uds zarf tools yq -er '.image.reference' "$repo_root/src/go-controller/values/$flavor.yaml")
+        if [[ "$packaged" != "$repository:$core_version" ]]; then
+            echo "Controller $flavor package reference must match the build repository and Core version" >&2
+            exit 1
+        fi
+        candidate_images+=("$packaged")
+    done
+fi
+
 # Retry crane manifest against transient registry failures.
 MAX_ATTEMPTS="${CRANE_MAX_ATTEMPTS:-2}"
 RETRY_DELAY="${CRANE_RETRY_DELAY:-3}"
@@ -66,6 +87,11 @@ COUNT=0
 cat "$TEMP_IMAGES" | while read -r IMAGE; do
     COUNT=$((COUNT + 1))
     echo "[$COUNT/$TOTAL] $IMAGE"
+
+    if [[ ${#candidate_images[@]} -eq 2 ]] && [[ "$IMAGE" == "${candidate_images[0]}" || "$IMAGE" == "${candidate_images[1]}" ]]; then
+        echo "  Verified by the PR controller builds for linux/amd64 and linux/arm64"
+        continue
+    fi
 
     MANIFEST=$(fetch_manifest "$IMAGE" || echo "")
 

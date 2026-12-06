@@ -51,7 +51,6 @@ export async function compareImagesAndCharts(
 
     // If no waiting labels were added, add needs-review
     if (
-      !result.labels.includes("waiting on ironbank") &&
       !result.labels.includes("waiting on unicorn") &&
       !result.labels.includes("helm-chart-only")
     ) {
@@ -249,15 +248,7 @@ function compareImages(
             continue;
           }
 
-          if (missingImg.includes("registry1.dso.mil")) {
-            // Only add the label once, but add a message for each missing image
-            if (!result.labels.includes("waiting on ironbank")) {
-              result.labels.push("waiting on ironbank");
-            }
-            result.changes.push(
-              `Waiting on Ironbank to update ${imgName} to version ${newVersion}`,
-            );
-          } else if (missingImg.startsWith("cgr.dev/defenseunicorns.com")) {
+          if (missingImg.startsWith("cgr.dev/defenseunicorns.com")) {
             // Only add the label once, but add a message for each missing image
             if (!result.labels.includes("waiting on unicorn")) {
               result.labels.push("waiting on unicorn");

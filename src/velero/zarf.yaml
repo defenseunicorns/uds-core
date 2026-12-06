@@ -32,21 +32,6 @@ components:
   - name: velero
     required: true
     only:
-      flavor: registry1
-    import:
-      path: common
-    charts:
-      - name: velero
-        valuesFiles:
-          - values/registry1-values.yaml
-    images:
-      - registry1.dso.mil/ironbank/opensource/velero/velero:v1.19.0
-      - registry1.dso.mil/ironbank/opensource/velero/velero-plugin-for-aws:v1.15.0
-      - registry1.dso.mil/ironbank/opensource/velero/velero-plugin-for-microsoft-azure:v1.15.0
-
-  - name: velero
-    required: true
-    only:
       flavor: unicorn
     import:
       path: common

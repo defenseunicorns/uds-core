@@ -5,9 +5,11 @@ sidebar:
   order: 2.000
 ---
 
-import { Steps, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Steps, CardGrid, LinkCard } from "@astrojs/starlight/components";
 
 This guide covers the general procedures, checklists, and strategies for upgrading UDS Core. For version-specific breaking changes, notable features, and upgrade considerations, see the [Release Notes](/operations/release-notes/overview/).
+
+For the Pepr-to-Go runtime change, follow the [native controller transition guide](/operations/upgrades/native-controller-transition/), including its Kubernetes 1.36 minimum and forward-recovery procedure.
 
 ## Why upgrades matter
 
@@ -104,7 +106,7 @@ Jumping multiple minor versions (e.g., 0.58.0 → 0.63.0) is **not directly test
    ```
 
    > [!TIP]
-   > Avoid other concurrent package upgrades (e.g., zarf init or other UDS packages) or larger changes like switching flavors. Perform upgrades independently to simplify troubleshooting.
+   > Upgrade Core separately from Zarf init and other UDS packages. If your current bundle uses the retired `registry1` flavor, plan the flavor change before upgrading. See [Existing Registry1 deployments](/concepts/platform/flavors/#existing-registry1-deployments).
 
 2. **Update configurations**
 

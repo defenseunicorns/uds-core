@@ -13,6 +13,9 @@ on:
       - "release/**"
     paths:
       - ".github/workflows/test-kubernetes-matrix.yaml"
+      - "src/go-controller/**"
+      - "src/uds-api/**"
+      - "packages/base/**"
 
 concurrency:
   group: test-kubernetes-matrix-${{ github.ref }}
@@ -31,11 +34,9 @@ jobs:
       fail-fast: false
       matrix:
         k3s_version:
-          - v1.35.10+k3s1
           - v1.36.6+k3s1
         flavor:
           - upstream
-          - registry1
           - unicorn
     uses: ./.github/workflows/test.yaml
     with:
@@ -44,8 +45,6 @@ jobs:
       test_type: values
       k3s_version: ${{ matrix.k3s_version }}
     secrets:
-      IRON_BANK_ROBOT_USERNAME: ${{ secrets.IRON_BANK_ROBOT_USERNAME }}
-      IRON_BANK_ROBOT_PASSWORD: ${{ secrets.IRON_BANK_ROBOT_PASSWORD }}
       CHAINGUARD_IDENTITY: ${{ secrets.CHAINGUARD_IDENTITY }}
 
   k8s-version-check:

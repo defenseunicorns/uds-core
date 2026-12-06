@@ -35,19 +35,6 @@ components:
   - name: authservice
     required: true
     only:
-      flavor: registry1
-    import:
-      path: common
-    charts:
-      - name: authservice
-        valuesFiles:
-          - values/registry1-values.yaml
-    images:
-      - registry1.dso.mil/ironbank/istio-ecosystem/authservice:1.1.11-fips
-
-  - name: authservice
-    required: true
-    only:
       flavor: unicorn
     import:
       path: common

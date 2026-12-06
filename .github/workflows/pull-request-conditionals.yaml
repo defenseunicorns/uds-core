@@ -85,6 +85,7 @@ jobs:
     runs-on: ubuntu-latest
     name: Select Jobs
     outputs:
+      controller_images: ${{ steps.controller-paths.outputs.images }}
       combined: ${{ steps.combine-path-filters.outputs.combined }}
       distros: ${{ steps.path-filter-iac.outputs.changes }}
       run_full_tests: ${{ steps.test-routing.outputs.run_full_tests }}
@@ -117,6 +118,27 @@ jobs:
               - "!.github/test-infra/**"
               - "!tasks/iac.yaml"
 
+      - name: Select controller candidate image builds
+        id: controller-paths
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            images:
+              - 'src/go-controller/**'
+              - 'src/uds-api/**'
+              - 'mise.toml'
+              - '.release-please-manifest.json'
+              - '.github/actions/build-controller/**'
+              - '.github/actions/check-multiarch/**'
+              - '.github/actions/setup/**'
+              - '.github/actions/setup-tools/**'
+              - '.github/workflows/controller-images.yaml'
+              - '.github/workflows/native-controller.yaml'
+              - '.github/workflows/pull-request-conditionals.yaml'
+              - 'scripts/check-multiarch.sh'
+              - 'packages/base/zarf.yaml'
+              - 'packages/standard/zarf.yaml'
+
       # Uses a custom action to filter paths for source packages.
       - name: Check src paths - packages
         id: path-filter
@@ -141,10 +163,30 @@ jobs:
           base_ref: ${{ github.base_ref }}
           head_ref: ${{ github.head_ref }}
 
+  controller-images:
+    needs: check-paths
+    if: needs.check-paths.outputs.controller_images == 'true'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/controller-images.yaml
+    with:
+      tag: pr-${{ github.sha }}
+      publish: false
+    secrets: inherit
+
   check-multiarch:
+    needs: [check-paths, controller-images]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     name: Check multi-arch images
     steps:
+      - name: Require the selected controller builds
+        if: >-
+          needs.check-paths.result != 'success' ||
+          (needs.check-paths.outputs.controller_images == 'true' && needs.controller-images.result != 'success')
+        run: exit 1
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -152,12 +194,12 @@ jobs:
         uses: ./.github/actions/setup
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
-          registry1Username: ${{ secrets.IRON_BANK_ROBOT_USERNAME }}
-          registry1Password: ${{ secrets.IRON_BANK_ROBOT_PASSWORD }}
           chainguardIdentity: ${{ secrets.CHAINGUARD_IDENTITY }}
 
       - name: Check multi-arch images
         uses: ./.github/actions/check-multiarch
+        env:
+          CONTROLLER_BUILDS_VERIFIED: ${{ needs.controller-images.result == 'success' }}
 
   # @lulaStart 11948466-9230-4498-be44-dbac784d86d1
   # This job triggers a separate workflow for each changed source package, if any.
@@ -166,25 +208,20 @@ jobs:
     if: ${{ needs.check-paths.outputs.run_full_tests == 'true' && needs.check-paths.outputs.combined != '' && needs.check-paths.outputs.combined != '[]' }}
     name: Schedule
     strategy:
+      # Retain independent flavor results when one image or installation fails.
+      fail-fast: false
       matrix:
         package: ${{ fromJson(needs.check-paths.outputs.combined) }}
-        flavor: [upstream, registry1, unicorn]
+        flavor: [upstream, unicorn]
         test_type: [install]
         # Upgrade tests are included for all flavors, but ONLY for `all` package tests
         include:
-          - package: all
-            flavor: registry1
-            test_type: upgrade
           - package: all
             flavor: upstream
             test_type: upgrade
           - package: all
             flavor: unicorn
             test_type: upgrade
-        # Portal is not available in registry1; skip single-layer tests for that flavor
-        exclude:
-          - package: portal
-            flavor: registry1
     uses: ./.github/workflows/test.yaml
     with:
       package: ${{ matrix.package }}
@@ -199,9 +236,11 @@ jobs:
     if: ${{ needs.check-paths.outputs.run_full_tests != 'true' && startsWith(github.base_ref, 'release/') }}
     name: Schedule
     strategy:
+      # Retain independent flavor results when one image or installation fails.
+      fail-fast: false
       matrix:
         package: [all]
-        flavor: [upstream, registry1, unicorn]
+        flavor: [upstream, unicorn]
         test_type: [install, upgrade]
     uses: ./.github/workflows/test-shim.yaml
     with:

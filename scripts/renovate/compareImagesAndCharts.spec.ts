@@ -72,12 +72,10 @@ describe("compareImagesAndCharts", () => {
         return {
           "1.21.6": [
             "docker.io/library/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
           ],
           "8.12.1": [
             "docker.io/curlimages/curl:8.12.1",
-            "registry1.dso.mil/ironbank/curl:8.12.1",
             "cgr.dev/defenseunicorns.com/curl-fips:8.12.1",
           ],
         };
@@ -86,12 +84,10 @@ describe("compareImagesAndCharts", () => {
         return {
           "1.25.3": [
             "docker.io/library/nginx:1.25.3",
-            "registry1.dso.mil/ironbank/nginx:1.25.3",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.25.3",
           ],
           "8.12.1": [
             "docker.io/curlimages/curl:8.12.1",
-            "registry1.dso.mil/ironbank/curl:8.12.1",
             "cgr.dev/defenseunicorns.com/curl-fips:8.12.1",
           ],
         };
@@ -144,12 +140,10 @@ describe("compareImagesAndCharts", () => {
         return {
           "1.21.6": [
             "docker.io/library/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
           ],
           "8.12.1": [
             "docker.io/curlimages/curl:8.12.1",
-            "registry1.dso.mil/ironbank/curl:8.12.1",
             "cgr.dev/defenseunicorns.com/curl-fips:8.12.1",
           ],
         };
@@ -158,12 +152,10 @@ describe("compareImagesAndCharts", () => {
         return {
           "2.0.0": [
             "docker.io/library/nginx:2.0.0",
-            "registry1.dso.mil/ironbank/nginx:2.0.0",
             "cgr.dev/defenseunicorns.com/nginx-fips:2.0.0",
           ],
           "8.12.1": [
             "docker.io/curlimages/curl:8.12.1",
-            "registry1.dso.mil/ironbank/curl:8.12.1",
             "cgr.dev/defenseunicorns.com/curl-fips:8.12.1",
           ],
         };
@@ -216,7 +208,6 @@ describe("compareImagesAndCharts", () => {
         return {
           "1.21.6": [
             "docker.io/library/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
           ],
         };
@@ -225,7 +216,6 @@ describe("compareImagesAndCharts", () => {
         return {
           "1.21.6": [
             "docker.io/library/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
           ],
         };
@@ -279,7 +269,6 @@ describe("compareImagesAndCharts", () => {
         return {
           "1.21.6": [
             "docker.io/library/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
           ],
         };
@@ -288,7 +277,6 @@ describe("compareImagesAndCharts", () => {
         return {
           "1.21.6": [
             "docker.io/library/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
           ],
         };
@@ -302,68 +290,6 @@ describe("compareImagesAndCharts", () => {
     expect(result.changes).toContain("Chart chart2 updated from 2.0.0 to 3.0.0");
     expect(result.changes).toContain("Major helm chart update detected for chart2");
     expect(result.changes).toContain("PR contains only helm chart updates");
-  });
-
-  it("should detect waiting on ironbank", async () => {
-    // Mock fs.readFileSync to return different content based on the file path
-    (fs.readFileSync as Mock).mockImplementation(filePath => {
-      if (filePath === "old/charts.yaml") {
-        return "charts-old";
-      }
-      if (filePath === "new/charts.yaml") {
-        return "charts-new";
-      }
-      if (filePath === "old/images.yaml") {
-        return "images-old";
-      }
-      if (filePath === "new/images.yaml") {
-        return "images-new";
-      }
-      return "";
-    });
-
-    // Mock fs.existsSync to return true for all files
-    (fs.existsSync as Mock).mockReturnValue(true);
-
-    // Mock yaml.parse to return different content based on the input
-    (yaml.parse as Mock).mockImplementation(content => {
-      if (content === "charts-old") {
-        return {
-          chart1: "1.0.0",
-        };
-      }
-      if (content === "charts-new") {
-        return {
-          chart1: "1.0.0",
-        };
-      }
-      if (content === "images-old") {
-        return {
-          "1.21.6": [
-            "docker.io/library/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
-            "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
-          ],
-        };
-      }
-      if (content === "images-new") {
-        return {
-          "1.25.3": [
-            "docker.io/library/nginx:1.25.3",
-            "cgr.dev/defenseunicorns.com/nginx-fips:1.25.3",
-          ],
-          "1.22.6": ["registry1.dso.mil/ironbank/nginx:1.22.6"],
-        };
-      }
-      return {};
-    });
-
-    const result = await compareImagesAndCharts("old", "new");
-
-    expect(result.labels).toEqual(["waiting on ironbank"]);
-    expect(result.changes).toContain(
-      "Waiting on Ironbank to update registry1.dso.mil/ironbank/nginx to version 1.25.3",
-    );
   });
 
   it("should detect multiple waiting on messages for multiple missing images", async () => {
@@ -404,8 +330,6 @@ describe("compareImagesAndCharts", () => {
           "1.21.6": [
             "docker.io/library/nginx:1.25.3",
             "docker.io/library/curl:1.25.3",
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/curl:1.21.6",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
             "cgr.dev/defenseunicorns.com/curl-fips:1.21.6",
           ],
@@ -415,8 +339,6 @@ describe("compareImagesAndCharts", () => {
         return {
           "1.25.3": ["docker.io/library/nginx:1.25.3", "docker.io/library/curl:1.25.3"],
           "1.21.6": [
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/curl:1.21.6",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
             "cgr.dev/defenseunicorns.com/curl-fips:1.21.6",
           ],
@@ -427,16 +349,7 @@ describe("compareImagesAndCharts", () => {
 
     const result = await compareImagesAndCharts("old", "new");
 
-    expect(result.labels).toContain("waiting on ironbank");
-    expect(result.labels).toContain("waiting on unicorn");
-
-    // Check for multiple Ironbank messages
-    expect(result.changes).toContain(
-      "Waiting on Ironbank to update registry1.dso.mil/ironbank/nginx to version 1.25.3",
-    );
-    expect(result.changes).toContain(
-      "Waiting on Ironbank to update registry1.dso.mil/ironbank/curl to version 1.25.3",
-    );
+    expect(result.labels).toEqual(["waiting on unicorn"]);
 
     // Check for multiple Unicorn messages
     expect(result.changes).toContain(
@@ -484,14 +397,13 @@ describe("compareImagesAndCharts", () => {
         return {
           "1.21.6": [
             "docker.io/library/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
           ],
         };
       }
       if (content === "images-new") {
         return {
-          "1.25.3": ["docker.io/library/nginx:1.25.3", "registry1.dso.mil/ironbank/nginx:1.25.3"],
+          "1.25.3": ["docker.io/library/nginx:1.25.3"],
           "1.21.6": ["cgr.dev/defenseunicorns.com/nginx-fips:1.21.6"],
         };
       }
@@ -543,12 +455,10 @@ describe("compareImagesAndCharts", () => {
         return {
           "1.21.6": [
             "docker.io/library/nginx:1.21.6",
-            "registry1.dso.mil/ironbank/nginx:1.21.6",
             "cgr.dev/defenseunicorns.com/nginx-fips:1.21.6",
           ],
           "8.12.1": [
             "docker.io/curlimages/curl:8.12.1",
-            "registry1.dso.mil/ironbank/curl:8.12.1",
             "cgr.dev/defenseunicorns.com/curl-fips:8.12.1",
           ],
         };
@@ -556,11 +466,9 @@ describe("compareImagesAndCharts", () => {
       if (content === "images-new") {
         return {
           "1.25.3": ["docker.io/library/nginx:1.25.3"],
-          "1.22.6": ["registry1.dso.mil/ironbank/nginx:1.22.6"],
           "1.21.6": ["cgr.dev/defenseunicorns.com/nginx-fips:1.21.6"],
           "8.12.1": [
             "docker.io/curlimages/curl:8.12.1",
-            "registry1.dso.mil/ironbank/curl:8.12.1",
             "cgr.dev/defenseunicorns.com/curl-fips:8.12.1",
           ],
         };
@@ -570,10 +478,7 @@ describe("compareImagesAndCharts", () => {
 
     const result = await compareImagesAndCharts("old", "new");
 
-    expect(result.labels).toEqual(["waiting on ironbank", "waiting on unicorn"]);
-    expect(result.changes).toContain(
-      "Waiting on Ironbank to update registry1.dso.mil/ironbank/nginx to version 1.25.3",
-    );
+    expect(result.labels).toEqual(["waiting on unicorn"]);
     expect(result.changes).toContain(
       "Waiting on Unicorn to update cgr.dev/defenseunicorns.com/nginx-fips to version 1.25.3",
     );
@@ -931,18 +836,12 @@ describe("compareImagesAndCharts", () => {
       }
       if (content === "images-old") {
         return {
-          "3.4.3": [
-            "docker.io/grafana/loki:3.4.3",
-            "registry1.dso.mil/ironbank/opensource/grafana/loki:3.4.3",
-            "cgr.dev/defenseunicorns.com/loki-fips:3.4.3",
-          ],
+          "3.4.3": ["docker.io/grafana/loki:3.4.3", "cgr.dev/defenseunicorns.com/loki-fips:3.4.3"],
           "1.6.38": [
             "docker.io/memcached:1.6.38-alpine",
-            "registry1.dso.mil/ironbank/opensource/memcached/memcached:1.6.38",
             "cgr.dev/defenseunicorns.com/memcached-fips:1.6.38",
           ],
           "1.27": ["docker.io/nginxinc/nginx-unprivileged:1.27-alpine"],
-          "1.26.3": ["registry1.dso.mil/ironbank/opensource/nginx/nginx-alpine:1.26.3"],
           "1.27.5": ["cgr.dev/defenseunicorns.com/nginx-fips:1.27.5"],
         };
       }
@@ -952,15 +851,10 @@ describe("compareImagesAndCharts", () => {
           "3.4.3": ["cgr.dev/defenseunicorns.com/loki-fips:3.4.3"],
           "1.6.38": [
             "docker.io/memcached:1.6.38-alpine",
-            "registry1.dso.mil/ironbank/opensource/memcached/memcached:1.6.38",
             "cgr.dev/defenseunicorns.com/memcached-fips:1.6.38",
           ],
-          "1.26.3": ["registry1.dso.mil/ironbank/opensource/nginx/nginx-alpine:1.26.3"],
           "1.27.5": ["cgr.dev/defenseunicorns.com/nginx-fips:1.27.5"],
-          "3.5.0": [
-            "docker.io/grafana/loki:3.5.0",
-            "registry1.dso.mil/ironbank/opensource/grafana/loki:3.5.0",
-          ],
+          "3.5.0": ["docker.io/grafana/loki:3.5.0"],
         };
       }
       return {};

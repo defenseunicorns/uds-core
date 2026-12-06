@@ -11,8 +11,25 @@ variables:
     default: "false"
 
 tasks:
+  - name: prepare-node-test-dependencies
+    description: Install locked API test tooling independently of the Core runtime build
+    actions:
+      - cmd: npm ci
+      - cmd: npm ci
+        dir: test/vitest
+
+  - name: validate-flavor
+    actions:
+      - description: Check the requested Core image flavor
+        cmd: |
+          case "${FLAVOR}" in
+            upstream|unicorn) ;;
+            *) echo "Unsupported Core flavor '${FLAVOR}'. Choose upstream or unicorn." >&2; exit 1 ;;
+          esac
+
   - name: determine-repo
     actions:
+      - task: validate-flavor
       - description: "Determine repository for the given flavor/type of release"
         cmd: |
           repo="${BASE_REPO}"
@@ -175,7 +192,7 @@ tasks:
           done
 
   - name: check-multiarch-images
-    description: "Script to check if/what Unicorn and Registry1 images are missing from registry."
+    description: "Check that package images support amd64 and arm64."
     actions:
-      - description: Check Unicorn and Registry1 Multi-Arch images
+      - description: Check package image architectures
         cmd: ./scripts/check-multiarch.sh

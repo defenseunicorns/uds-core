@@ -5,7 +5,7 @@ name: K0s Testing
 
 on:
   schedule:
-    - cron: "0 0 * * *"  # Every day at midnight UTC
+    - cron: "0 0 * * *" # Every day at midnight UTC
   pull_request:
     # Milestoning triggers release-please PRs, which GitHub Actions does not trigger on creation.
     types: [milestoned, labeled, opened, reopened, synchronize]
@@ -23,7 +23,8 @@ on:
       - "packages/runtime-security/**"
       - "src/istio/**"
       - "src/envoy-gateway/**"
-      - "src/pepr/**"
+      - "src/go-controller/**"
+      - "src/uds-api/**"
       - "src/velero/**"
       - "src/falco/**"
       - ".release-please-manifest.json"
@@ -44,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flavor: [upstream, registry1, unicorn]
+        flavor: [upstream, unicorn]
     runs-on: uds-ubuntu-big-boy-8-core
     timeout-minutes: 60
     name: test-k0s
@@ -64,9 +65,12 @@ jobs:
         uses: ./.github/actions/setup
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
-          registry1Username: ${{ (matrix.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_USERNAME || '' }}
-          registry1Password: ${{ (matrix.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_PASSWORD || '' }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
+
+      - name: Prepare source controller artifacts
+        uses: ./.github/actions/build-controller
+        with:
+          flavor: ${{ matrix.flavor }}
 
       - name: Setup K0s
         run: uds run -f tasks/setup.yaml k0s-test-cluster --no-progress
@@ -77,7 +81,7 @@ jobs:
         timeout-minutes: 30
 
       - name: Test UDS Core
-        run: uds run -f tasks/test.yaml uds-core-non-k3d --set FLAVOR=${{ matrix.flavor }} --set EXCLUDED_PACKAGES=${{ matrix.flavor == 'registry1' && 'portal' || '' }} --with setup_hosts=false
+        run: uds run -f tasks/test.yaml uds-core-non-k3d --set FLAVOR=${{ matrix.flavor }} --with setup_hosts=false
 
       - name: Collect K0s node logs
         if: always()

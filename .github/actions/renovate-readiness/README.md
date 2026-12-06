@@ -4,7 +4,7 @@ This GitHub Action automates the process of checking if Renovate PRs are ready f
 
 ## Overview
 
-UDS Core uses [Renovate](https://github.com/renovatebot/renovate) to track and automate dependency updates. Due to support for 3 flavors of core (upstream, registry1, and unicorn), most dependency updates are not ready when the PRs are first opened. This action automates the process of checking if a PR is ready for testing.
+The action compares dependency updates across the upstream and unicorn flavors to determine when a Renovate pull request is ready for CI.
 
 ## How It Works
 
@@ -15,16 +15,6 @@ The action performs the following steps:
 2. **Branch Name Processing**: The action extracts the package name from the branch name by removing the `renovate/` prefix.
 
 3. **Special Case Handling**:
-   - **Pepr Updates**: For Pepr updates, the action validates that all three Pepr versions are in sync:
-     - `package.json` dependency version
-     - `REGISTRY1_PEPR_IMAGE` in `tasks/create.yaml`
-     - `UNICORN_PEPR_IMAGE` in `tasks/create.yaml`
-
-     The action applies specific labels based on which versions are out of sync:
-     - `waiting on upstream`: If package.json version is behind both/either image versions (indicates a Pepr release issue)
-     - `waiting on ironbank`: If Ironbank image is behind package.json
-     - `waiting on unicorn`: If Unicorn image is behind package.json
-     - Multiple `waiting on` labels can be applied if multiple images are behind
    - **Support Dependencies**: For support dependency updates, the action adds the `needs-review` label and sets `should_process` to `false` to prevent excessive IAC runs.
 
 4. **Regular Package Updates**:
@@ -32,7 +22,6 @@ The action performs the following steps:
    - It extracts images and charts from both branches using the `getImagesAndCharts.ts` script.
    - It compares the extracted data using the `compareImagesAndCharts.ts` script.
    - Based on the comparison, it applies appropriate labels to the PR:
-     - `waiting on ironbank`: If a registry1 image is behind
      - `waiting on unicorn`: If a Unicorn image is behind
      - `helm-chart-only`: If a PR only contains a helm chart update
      - `needs-review`: If PR is NOT waiting on image updates
@@ -57,7 +46,7 @@ If you want to force a PR to run CI regardless of its readiness status, add the 
 - **Workflow Integration**: The action is integrated into the slim-dev-test.yaml workflow, which is triggered for all PRs.
 - **Output Variables**:
   - `should_process`: Indicates whether the PR should proceed with CI. Set to `false` if the PR has the `renovate-ready` label or if it's waiting on image updates.
-  - `needs_comparison`: Indicates whether the PR needs to run the comparison scripts. Set to `false` for special cases like Pepr updates.
+  - `needs_comparison`: Indicates whether the PR needs to run the comparison scripts. Set to `false` for support dependency updates.
 
 ## Testing
 
@@ -72,7 +61,7 @@ The TypeScript scripts are thoroughly tested using Vitest:
 - **compareImagesAndCharts.spec.ts**: Tests the comparison of images and charts, including:
   - Helm chart updates (both regular and major)
   - Image updates (including major updates)
-  - Waiting conditions for Ironbank and Unicorn images
+  - Waiting conditions for Unicorn images
   - Missing or empty extract files
   - Invalid version formats
 

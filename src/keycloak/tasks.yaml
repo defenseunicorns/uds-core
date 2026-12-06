@@ -37,8 +37,8 @@ tasks:
           tls:
             cacert: "$(docker run --rm --entrypoint sh ghcr.io/defenseunicorns/uds/identity-config:${IMAGE_TAG} -c 'cat /home/nonroot/authorized_certs.pem | base64 -w 0')"
           EOF
-          yq eval '.tls.cacert = load("tls_cacert.yaml").tls.cacert' -i src/istio/values/config-admin.yaml
-          yq eval '.tls.cacert = load("tls_cacert.yaml").tls.cacert' -i src/istio/values/config-tenant.yaml
+          uds zarf tools yq eval '.tls.cacert = load("tls_cacert.yaml").tls.cacert' -i src/istio/values/config-admin.yaml
+          uds zarf tools yq eval '.tls.cacert = load("tls_cacert.yaml").tls.cacert' -i src/istio/values/config-tenant.yaml
           rm tls_cacert.yaml
 
   - name: debug-istio-traffic
