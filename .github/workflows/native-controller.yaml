@@ -118,7 +118,8 @@ jobs:
       - uses: ./.github/actions/setup-tools
       - name: Create an empty cluster for this Helm lifecycle test
         run: |
-          k3d cluster create helm-test --image rancher/k3s:v1.37.1-k3s1 --no-lb --wait
+          k3d cluster create helm-test --image rancher/k3s:v1.37.1-k3s1 --no-lb --wait \
+            --k3s-arg '--node-label=uds.dev/disposable-status-test=true@server:0'
           umask 077
           k3d kubeconfig get helm-test > "$RUNNER_TEMP/helm-test.kubeconfig"
       - name: Verify registration repair, Helm upgrade, and teardown
@@ -135,11 +136,12 @@ jobs:
         run: |
           export UDS_TRANSITION_TEST_CLI="$(command -v uds)"
           go -C src/go-controller test ./webhook -count=1 -run '^TestLiveHelmPreservesControllerRenewal$' -v
-      - name: Verify adoption and upgrade of the installed CRDs
+      - name: Verify stored Package migration and CRD adoption
         if: matrix.suite == 'adoption'
         env:
           UDS_API_TEST_KUBECONFIG: ${{ runner.temp }}/helm-test.kubeconfig
         run: |
+          go -C src/go-controller test -mod=readonly ./cmd/core-transition -run '^TestLiveStoredPackageStatusBeforeDrain$' -count=1 -v
           npm ci --ignore-scripts
           export UDS_TRANSITION_TEST_CLI="$(command -v uds)"
           node --test src/go-controller/hack/api-adoption.test.mjs
