@@ -101,7 +101,7 @@ test(
       await kubectl(
         "wait",
         "crd/" + crd.metadata.name,
-        "--for=condition=Established",
+        '--for=jsonpath={.status.conditions[?(@.type=="Established")].status}=True',
         "--timeout=30s",
       );
     }

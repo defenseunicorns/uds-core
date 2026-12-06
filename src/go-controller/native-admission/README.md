@@ -75,7 +75,7 @@ The chart publishes a registration plan from the same templates as its five webh
 
 `render.py` owns the generated policy manifests and chart policy files. The canonical AdmissionParameters CRD lives in `src/uds-api/chart/templates/` and upgrades with the API chart. `bootstrap.py` owns the shared authenticated recovery expressions. `routing.py` owns the static callback routing expressions and generated chart helper. Run the renderer after changing these sources.
 
-The frozen upstream suite is a manually dispatched historical oracle. It captures the original behavior without making intentionally changed regex and diagnostic semantics a merge gate. Go unit, race, RE2-versus-CEL differential tests, and end-to-end tests qualify the replacement. The small RE2 corpus retains JavaScript search results for compatible patterns; ECMAScript-only patterns are explicitly rejected.
+The Pepr comparison workflow replays the frozen 1.16 fixtures and the released 1.18.0 suite on pull requests that change policy inputs. It verifies the four additional 1.18 Istio cases against the actual webhook scope. Separate tests cover the documented RE2 and mutation-diagnostic behavior.
 
 The API qualification must verify CEL types and actual mutation behavior. Mutating admission policies do not expose the same type-checking status as validating admission policies. Dry-run Pod, ephemeral container update, monitor, Service, revocation, malformed snapshot, and missing parameter cases provide behavioral evidence. Positive controller recreation and negative forged ownership tests must accompany recovery changes.
 
