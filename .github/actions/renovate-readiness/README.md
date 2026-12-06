@@ -15,7 +15,6 @@ The action performs the following steps:
 2. **Branch Name Processing**: The action extracts the package name from the branch name by removing the `renovate/` prefix.
 
 3. **Special Case Handling**:
-   - **Pepr updates.** The action compares the Pepr dependency in `package.json` with the `UNICORN_PEPR_IMAGE` tag in `tasks/create.yaml`. If one version trails the other, it labels the PR `waiting on upstream` or `waiting on unicorn` and stops CI. When the versions match, it clears both waiting labels and applies `needs-review`.
    - **Support Dependencies**: For support dependency updates, the action adds the `needs-review` label and sets `should_process` to `false` to prevent excessive IAC runs.
 
 4. **Regular Package Updates**:
@@ -47,7 +46,7 @@ If you want to force a PR to run CI regardless of its readiness status, add the 
 - **Workflow Integration**: The action is integrated into the slim-dev-test.yaml workflow, which is triggered for all PRs.
 - **Output Variables**:
   - `should_process`: Indicates whether the PR should proceed with CI. Set to `false` if the PR has the `renovate-ready` label or if it's waiting on image updates.
-  - `needs_comparison`: Indicates whether the PR needs to run the comparison scripts. Set to `false` for special cases like Pepr updates.
+  - `needs_comparison`: Indicates whether the PR needs to run the comparison scripts. Set to `false` for support dependency updates.
 
 ## Testing
 

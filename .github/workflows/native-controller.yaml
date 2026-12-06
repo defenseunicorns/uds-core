@@ -23,14 +23,17 @@ on:
 
 permissions:
   contents: read
-  packages: read
+  packages: write
   id-token: write
 
 jobs:
   images:
+    # Filter owns the candidate image matrix on pull requests into main/releases.
+    if: github.event_name != 'pull_request' || (github.base_ref != 'main' && !startsWith(github.base_ref, 'release/'))
     uses: ./.github/workflows/controller-images.yaml
     with:
       tag: pr-${{ github.sha }}
+      publish: false
     secrets: inherit
 
   validate:
@@ -66,7 +69,12 @@ jobs:
           python3 src/go-controller/native-admission/render.py
           git diff --exit-code -- src/go-controller/native-admission src/go-controller/chart/files/native-admission
 
-      - name: Verify the host helper and admission definitions agree
+      - name: Verify production defaults and signed release handoff
+        run: |
+          node --test src/go-controller/hack/distribution.test.mjs
+          python3 -m unittest discover -s src/go-controller/hack -p test_release_artifacts.py
+
+      - name: Verify host installer packaging and credential inheritance
         run: |
           validation_dir=$(mktemp -d)
           trap 'rm -rf "$validation_dir"' EXIT
@@ -74,6 +82,9 @@ jobs:
           "$validation_dir/core-transition" --zarf "$(command -v uds)" --uds --phase contract \
             --chart src/go-controller/chart --contract "$validation_dir/admission-contract.json"
           cmp "$validation_dir/admission-contract.json" src/go-controller/native-admission/admission-contract.json
+          UDS_TRANSITION_TEST_CLI="$(command -v uds)" \
+            UDS_TRANSITION_TEST_BINARY="$validation_dir/core-transition" \
+            node --test src/go-controller/hack/host-install.test.mjs src/go-controller/hack/api-adoption.test.mjs
 
       - name: Verify chart and admission contracts
         run: |

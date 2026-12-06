@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
 variables:
+  - name: NEXT_UPGRADE_PACKAGES
+    description: Core layers to upgrade on the existing Next bundle cluster
+    default: core_crds,core_base,core_identity_authorization,core_logging,core_monitoring,core_runtime_security,core_backup_restore,core_portal,core_metrics_server
+
   - name: EXCLUDED_PACKAGES
     description: A comma separated string of packages to be excluded from validation and e2e tests.
     default: ""
@@ -23,7 +27,6 @@ tasks:
   - name: base
     description: "Build and test the base layer"
     actions:
-      - task: create:pepr-build
       - task: setup:k3d-test-cluster
       - cmd: ./uds run -f tasks/test.yaml single-layer --set FLAVOR=${FLAVOR} --set=layer=base
 
@@ -65,10 +68,13 @@ tasks:
       validate_passthrough:
         description: Whether to validate the passthrough gateway.
         default: "true"
-    # loop through each src/* package and run the validate.yaml task
+    # Validate the components installed by the standard Core distribution.
     actions:
       - cmd: |
           for package in $(ls src); do
+            case "$package" in
+              uds-api|dev-identity) continue ;;
+            esac
             if [ ! $(echo ${EXCLUDED_PACKAGES} | grep ${package}) ]; then
               if [ ${package} = "istio" ]; then
                 ./uds run -f src/${package}/tasks.yaml validate --no-progress --with validate_passthrough=${{ .inputs.validate_passthrough }}
@@ -111,6 +117,7 @@ tasks:
         default: "false"
     # Run each e2e test type from the e2e folder
     actions:
+      - task: util:prepare-node-test-dependencies
       - description: "Setup the Doug User for testing"
         task: common-setup:keycloak-user
         with:
@@ -153,6 +160,7 @@ tasks:
     description: "Run uds-core source unit tests"
     actions:
       - cmd: |
+          python3 -B -m unittest discover -s test/helpers -p '*_test.py'
           npm ci
           npm run test:unit
 
@@ -161,7 +169,6 @@ tasks:
     actions:
       - cmd: |
           npm ci
-          npx pepr build -z chart
           npx vitest run test/values/ --hookTimeout=350000
 
   - name: uds-core
@@ -327,6 +334,9 @@ tasks:
       configFile:
         description: "UDS CLI Next config file to use for the upgrade deployment"
         default: "bundles/k3d-standard-next/config-upgrade.uds.hcl"
+      exercise_interruption:
+        description: "Interrupt a disposable Pepr cluster upgrade at watcher handoff and retry the same bundle"
+        default: "false"
     description: "Upgrade phase only: builds and deploys current branch over an existing installation with UDS CLI Next. Run deploy:latest-bundle-release and deploy:latest-release-test-resources first."
     actions:
       - task: create:k3d-standard-bundle-next
@@ -334,10 +344,18 @@ tasks:
           create_options: "--skip-sbom"
       - task: test-resources:cleanup-udp-expose
       # Note: we want to deploy from the bundle since we need overrides, but we don't want to redeploy k3d/zarf init so we pass `--packages` here
+      - description: "Exercise an interrupted Pepr writer handoff with the built bundle"
+        if: ${{ eq .inputs.exercise_interruption "true" }}
+        cmd: |
+          python3 test/helpers/interrupted_upgrade.py \
+            --bundle bundles/k3d-standard-next/uds-bundle-k3d-core-demo-next-${UDS_ARCH}-*.tar.zst \
+            --config "${{ .inputs.configFile }}" \
+            --packages "${NEXT_UPGRADE_PACKAGES}"
       - task: deploy:k3d-standard-bundle-next
+        if: ${{ ne .inputs.exercise_interruption "true" }}
         with:
           configFile: ${{ .inputs.configFile }}
-          packages: core_crds,core_base,core_identity_authorization,core_logging,core_monitoring,core_runtime_security,core_backup_restore,core_portal,core_metrics_server
+          packages: ${NEXT_UPGRADE_PACKAGES}
       - task: velero:check-upgraded-crd
       - task: validate-packages
       - task: e2e-tests
@@ -400,10 +418,10 @@ tasks:
           ./uds zarf tools kubectl patch serviceaccount uds-core-ambient-httpbin-waypoint -n authservice-ambient-test-app -p '{"imagePullSecrets": [{"name": "private-registry"}]}'
           ./uds zarf tools kubectl patch serviceaccount uds-core-ambient2-httpbin-waypoint -n authservice-ambient-test-app -p '{"imagePullSecrets": [{"name": "private-registry"}]}'
           ./uds zarf tools kubectl apply -f src/test/app-ambient-authservice-tenant-package.yaml
+          ./uds zarf tools kubectl wait package ambient-httpbin -n authservice-ambient-test-app --for=condition=Ready --timeout=300s
           ./uds zarf tools kubectl apply -f src/test/app-ambient-authservice-tenant.yaml
           ./uds zarf tools kubectl rollout status deployment httpbin -n authservice-ambient-test-app --timeout=60s
           ./uds zarf tools kubectl rollout status deployment httpbin2 -n authservice-ambient-test-app --timeout=60s
-          ./uds zarf tools kubectl wait package ambient-httpbin -n authservice-ambient-test-app --for=condition=Ready --timeout=300s
       - task: private-pki:private-pki-tests
       - task: trust-bundle:trust-bundle-tests
 
