@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,31 @@ import interrupted_upgrade as upgrade
 
 
 class RehearsalTests(unittest.TestCase):
+    def test_cli_entrypoint_finds_installed_uds_outside_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cwd = Path(directory)
+            bindir = cwd / "installed tools"
+            bindir.mkdir()
+            cli = bindir / "uds"
+            cli.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$UDS_CALLS"\n')
+            cli.chmod(0o755)
+            bundle = cwd / "candidate bundle.tar.zst"
+            config = cwd / "test config.uds.hcl"
+            bundle.touch()
+            config.touch()
+            calls = cwd / "calls"
+            result = subprocess.run(
+                [sys.executable, str(Path(upgrade.__file__).resolve()), "--bundle", str(bundle),
+                 "--config", str(config), "--packages", "core_base"],
+                cwd=cwd, capture_output=True, text=True,
+                env={**os.environ, "PATH": str(bindir), "UDS_CALLS": str(calls)},
+            )
+            # A successful CLI lookup reaches the Pepr precondition; this fake
+            # returns no watcher or admission deployment, exactly like an empty cluster.
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Expected a released Core cluster", result.stderr)
+            self.assertIn(upgrade.WATCHER, calls.read_text().splitlines())
+
     def test_interrupted_process_group_retries_identical_bundle_and_checks_credentials(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
