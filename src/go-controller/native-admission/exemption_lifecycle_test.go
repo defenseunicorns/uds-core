@@ -4,22 +4,25 @@
 package nativeadmission
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/admission/exemptions"
-	"github.com/defenseunicorns/uds-core/src/go-controller/internal/admission/policies"
-	"github.com/defenseunicorns/uds-core/src/go-controller/internal/admission/resources"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/admission"
 	"github.com/defenseunicorns/uds-core/src/go-controller/webhook"
+	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -89,19 +92,13 @@ func testExemptionLifecycle(t *testing.T, ctx context.Context, kube kubernetes.I
 					ObjectMeta: metav1.ObjectMeta{Name: serviceName, Namespace: "native-live"},
 					Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeNodePort, Ports: []corev1.ServicePort{{Port: 8080}}},
 				}
-				request, err := json.Marshal(svc)
-				if err != nil {
-					return err
-				}
-				object, err := resources.Decode(request)
-				if err != nil {
-					return err
-				}
 				for i, view := range views {
-					grant, seen, ready := view.MetadataSnapshot(object.Object("metadata"))
-					goAllows := grant(policy) || policies.Validate(policy, object) == ""
-					if !ready || seen != revision || goAllows != (serviceName == allowed) {
-						return fmt.Errorf("Go replica %d: ready=%t revision=%s service=%s allowed=%t", i, ready, seen, serviceName, goAllows)
+					_, seen, ready := view.MetadataSnapshot(nil)
+					if !ready || seen != revision {
+						return fmt.Errorf("Go replica %d: ready=%t revision=%s, expected %s", i, ready, seen, revision)
+					}
+					if err := checkGoService(view, svc, serviceName == allowed); err != nil {
+						return fmt.Errorf("Go replica %d: %w", i, err)
 					}
 				}
 				admitted, err := kube.CoreV1().Services(svc.Namespace).Create(ctx, svc, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}})
@@ -150,6 +147,44 @@ func testExemptionLifecycle(t *testing.T, ctx context.Context, kube kubernetes.I
 		t.Fatal(err)
 	}
 	check("", "")
+}
+
+// Invoke the same AdmissionReview handler as a serving replica, without opening
+// a listener or registering a webhook in the cluster being used for CEL checks.
+func checkGoService(view *webhook.ExemptionStore, service *corev1.Service, wantAllowed bool) error {
+	object, err := json.Marshal(service)
+	if err != nil {
+		return err
+	}
+	req := &admissionv1.AdmissionRequest{
+		UID:       types.UID(service.Name),
+		Kind:      metav1.GroupVersionKind{Version: "v1", Kind: "Service"},
+		Resource:  metav1.GroupVersionResource{Version: "v1", Resource: "services"},
+		Namespace: service.Namespace, Name: service.Name, Operation: admissionv1.Create,
+		Object: runtime.RawExtension{Raw: object},
+	}
+	review := admissionv1.AdmissionReview{TypeMeta: metav1.TypeMeta{APIVersion: "admission.k8s.io/v1", Kind: "AdmissionReview"}, Request: req}
+	raw, err := json.Marshal(review)
+	if err != nil {
+		return err
+	}
+	rec := httptest.NewRecorder()
+	webhook.ValidatePod(view).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(raw)))
+	if rec.Code != http.StatusOK {
+		return fmt.Errorf("admission handler returned HTTP %d", rec.Code)
+	}
+	var result admissionv1.AdmissionReview
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		return err
+	}
+	reply := result.Response
+	if reply == nil || reply.UID != req.UID || reply.Allowed != wantAllowed {
+		return fmt.Errorf("service %s: expected allowed=%t, got %+v", service.Name, wantAllowed, reply)
+	}
+	if !wantAllowed && (reply.Result == nil || reply.Result.Message != "NodePort services are not allowed.") {
+		return fmt.Errorf("unexpected Service denial: %+v", reply.Result)
+	}
+	return nil
 }
 
 func watchGrantView(t *testing.T, ctx context.Context, client dynamic.Interface) *webhook.ExemptionStore {
