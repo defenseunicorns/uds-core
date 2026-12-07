@@ -1,31 +1,46 @@
 ---
 title: Flavors (Core Variants)
-description: Compare the upstream and unicorn image sources and choose a supported UDS Core flavor for your bundle.
+description: How the two UDS Core flavors (upstream, unicorn) differ in image source, hardening posture, and availability.
 sidebar:
   order: 3.005
 ---
 
-UDS Core publishes two **flavors**, `upstream` and `unicorn`. They provide the same application APIs and functional layers, including the Portal. Your choice determines the container image sources and registry access your bundle needs.
+import { Card } from '@astrojs/starlight/components';
+
+UDS Core is published in multiple **flavors**. A flavor determines the container image source registry and hardening posture for every component in the platform. All flavors expose the same configuration surface and the same components.
+
+> [!WARNING]
+> New releases and snapshots provide only `upstream` and `unicorn` packages. If your bundle uses `registry1`, see [Existing Registry1 deployments](#existing-registry1-deployments) before upgrading.
 
 ## Available flavors
 
-Choose a flavor based on your environment and hardening requirements.
+| Flavor | Image Source | Hardening | Availability | Typical Use |
+|--------|-------------|-----------|-------------|-------------|
+| **`unicorn`** | Defense Unicorns curated registry | FIPS-validated, near-zero CVE posture | Private | Production deployments with Defense Unicorns support agreement |
+| **`upstream`** | Default chart sources (Docker Hub, GHCR, Quay) | Community-maintained | Public | Local development, CI, demos |
 
-| Flavor | Image sources | Typical use |
-| --- | --- | --- |
-| `upstream` | Public upstream registries such as Docker Hub, GHCR, and Quay | Local development, demos, and CI |
-| `unicorn` | Private, Defense Unicorns-curated images | Production deployments with a Defense Unicorns support agreement |
+> [!WARNING]
+> Do not use the `upstream` flavor in production. Its community-maintained images may not meet the hardening or CVE-scanning requirements of regulated environments.
 
-Defense Unicorns supports `unicorn` for production. These images receive additional hardening and vulnerability remediation. A support agreement provides access to your organization's private packages in the [UDS Registry](https://registry.defenseunicorns.com).
+<Card title="Unicorn flavor" icon="star">
+The `unicorn` flavor is the Defense Unicorns supported option for production. Its images are FIPS-validated and undergo additional patching and curation, giving it a near-zero CVE posture.
+
+**Compare CVE counts:** You can view current CVE counts for the `upstream` flavor on the [UDS Registry Core Package](https://registry.defenseunicorns.com/repo/airgap-store/core/versions). The `unicorn` flavor undergoes additional patching and curation by Defense Unicorns, resulting in significantly fewer CVEs.
+
+The `unicorn` flavor is only available in a private organization on the [UDS Registry](https://registry.defenseunicorns.com). It requires a Defense Unicorns support agreement. [Contact Defense Unicorns](https://www.defenseunicorns.com/contact) for access.
+</Card>
 
 ## Flavors and bundles
 
-Use the same flavor for the Core packages in a bundle. The package tag combines the release version and the flavor, such as `<version>-unicorn`. See [Build your bundle](/getting-started/production/build-your-bundle/) for an example.
+You select a flavor when building a UDS Bundle. All Core packages within a bundle should use the **same flavor** to ensure image consistency.
 
-The published demo bundles (`k3d-core-demo`, `k3d-core-demo-next`, `k3d-core-slim-dev`, and `k3d-core-slim-dev-next`) use `upstream`. The `-next` bundles use the UDS CLI Next bundle format.
+- **Production users** create their own bundles, selecting `unicorn` packages.
+- **Demo bundles** (`k3d-core-demo`, `k3d-core-demo-next`, `k3d-core-slim-dev`, `k3d-core-slim-dev-next`) are published from `upstream` only. The `-next` bundles use the UDS CLI Next bundle format.
+
+Both flavors expose the same CRDs and configuration options.
 
 ## Existing Registry1 deployments
 
-UDS Core has retired the `registry1` flavor. New releases and snapshots publish `upstream` and `unicorn` packages. If your bundle references `<version>-registry1`, choose the target flavor and confirm that you can pull its packages before planning an upgrade.
+If your bundle references `<version>-registry1`, choose a supported flavor before upgrading. For production, arrange access to `unicorn` with your support team and verify that you can pull the target packages.
 
-For production, arrange access to `unicorn` with Defense Unicorns. Review your bundle's image overrides and registry mirrors, then test a bundle with the target flavor in a separate environment. The Core upgrade tests cover upgrades within a flavor. If you need to move an existing installation between flavors, review the migration plan with your support team. [Contact Defense Unicorns](https://www.defenseunicorns.com/contact).
+Review your bundle's image overrides and registry mirrors for Registry1 references. Update the Core package references and test the bundle in a separate environment that uses the same overrides and mirrors as production. Core CI tests upgrades within each flavor. Review the results with your support team before switching an existing installation.
