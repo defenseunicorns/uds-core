@@ -13,6 +13,7 @@ data "aws_ami" "eks_bottlerocket_ami" {
   filter {
     name = "name"
     values = [
+      # TODO(https://github.com/defenseunicorns/uds-core/issues/2490): Restore the FIPS AMI and ami_type.
       "bottlerocket-aws-k8s-${var.kubernetes_version}-x86_64-${local.bottlerocket_ami_version}-*"
     ]
   }

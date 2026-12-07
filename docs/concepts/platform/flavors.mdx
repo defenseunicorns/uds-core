@@ -41,6 +41,6 @@ Both flavors expose the same CRDs and configuration options.
 
 ## Existing Registry1 deployments
 
-If your bundle references `<version>-registry1`, choose a supported flavor before upgrading. For production, arrange access to `unicorn` with your support team and verify that you can pull the target packages.
+New UDS Core releases and snapshots no longer publish Registry1 packages. If your bundle references `<version>-registry1`, choose a supported flavor before upgrading. For production, arrange access to `unicorn` with your support team and verify that you can pull the target packages.
 
 Review your bundle's image overrides and registry mirrors for Registry1 references. Update the Core package references and test the bundle in a separate environment that uses the same overrides and mirrors as production. Core CI tests upgrades within each flavor. Review the results with your support team before switching an existing installation.
