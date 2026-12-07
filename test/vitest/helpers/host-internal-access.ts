@@ -241,15 +241,20 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
       "Bearer " + identity.token(changes, unsigned);
     delete jwtRule.jwksUri;
     jwtRule.jwks = identity.jwks;
-    await fixture.patch("requestauthentication", authentication!.metadata.name, [
-      { op: "replace", path: "/spec/jwtRules", value: [jwtRule] },
-    ]);
     for (const client of [clients[0], clients[2]]) {
       expect((await query(client)).status).toBe(200);
       expect((await query(client, undefined, undefined, "alias")).status).toBe(204);
       // The Service and alias listeners can observe the test key at different times.
       await vi.waitFor(
         async () => {
+          // Reconciliation after a watcher restart restores the managed Keycloak keys.
+          const current = await fixture.read(
+            `requestauthentication/${authentication!.metadata.name}`,
+          );
+          if (current.spec.jwtRules[0].jwks !== identity.jwks)
+            await fixture.patch("requestauthentication", authentication!.metadata.name, [
+              { op: "replace", path: "/spec/jwtRules", value: [jwtRule] },
+            ]);
           const valid = await query(client, jwt());
           expect(valid.status, `${mode} ${client.name}: ${valid.detail ?? ""}`).toBe(200);
           expect(valid.platformToken).toBe(true);
