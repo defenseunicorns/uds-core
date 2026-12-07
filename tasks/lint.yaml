@@ -196,7 +196,7 @@ tasks:
             exit 1
           fi
           if [ "$(printf '%s\n' "$MATRIX_FLAVORS" | sort)" != "$(printf '%s\n' unicorn upstream)" ]; then
-            echo "ERROR: Kubernetes test matrix must contain each supported flavor exactly once"
+            echo "ERROR: Kubernetes test matrix must contain upstream and unicorn exactly once"
             exit 1
           fi
 

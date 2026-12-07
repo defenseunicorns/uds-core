@@ -148,6 +148,7 @@ tasks:
   - name: single-layer
     description: "Test and Publish UDS Core layer"
     actions:
+      - task: utils:determine-repo
       - task: test:layer-dependencies
       - task: create:single-layer
         with:
@@ -158,7 +159,6 @@ tasks:
       - task: test:validate-package
         with:
           layer: ${LAYER}
-      - task: utils:determine-repo
       - description: "Sign, verify, and publish build of layer"
         shell:
           darwin: bash
