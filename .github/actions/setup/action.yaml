@@ -9,14 +9,6 @@ inputs:
     description: "GITHUB_TOKEN"
     required: false
     default: ''
-  registry1Username:
-    description: "IRON_BANK_ROBOT_USERNAME"
-    required: false
-    default: ''
-  registry1Password:
-    description: "IRON_BANK_ROBOT_PASSWORD"
-    required: false
-    default: ''
   chainguardIdentity:
     description: "ID for Chainguard Identity"
     required: false
@@ -27,14 +19,6 @@ runs:
   steps:
     - name: Setup Tools
       uses: ./.github/actions/setup-tools
-
-    - name: Iron Bank Login
-      if: ${{ inputs.registry1Username != '' && inputs.registry1Password != '' }}
-      env:
-        REGISTRY_USERNAME: ${{ inputs.registry1Username }}
-        REGISTRY_PASSWORD: ${{ inputs.registry1Password }}
-      run: echo "${{ env.REGISTRY_PASSWORD }}" | uds zarf tools registry login -u "${{ env.REGISTRY_USERNAME }}" --password-stdin registry1.dso.mil
-      shell: bash
 
     - name: GHCR Login
       if: ${{ inputs.ghToken != '' }}

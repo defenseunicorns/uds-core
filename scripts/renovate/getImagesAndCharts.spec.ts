@@ -91,21 +91,6 @@ components:
   - name: grafana
     required: true
     only:
-      flavor: registry1
-    import:
-      path: common
-    charts:
-      - name: grafana
-        valuesFiles:
-          - values/registry1-values.yaml
-    images:
-      - registry1.dso.mil/ironbank/opensource/grafana/grafana:11.6.0
-      - registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal:9.5
-      - registry1.dso.mil/ironbank/kiwigrid/k8s-sidecar:1.30.3
-
-  - name: grafana
-    required: true
-    only:
       flavor: unicorn
     import:
       path: common
@@ -187,10 +172,7 @@ components:
 
     // Verify images content - note that we expect normalized versions
     expect(images).toEqual({
-      "11.6.0": [
-        "docker.io/grafana/grafana:v11.6.0",
-        "registry1.dso.mil/ironbank/opensource/grafana/grafana:11.6.0",
-      ],
+      "11.6.0": ["docker.io/grafana/grafana:v11.6.0"],
       "8.12.1": [
         "docker.io/curlimages/curl:8.12.1",
         "cgr.dev/defenseunicorns.com/curl-fips:8.12.1",
@@ -198,11 +180,9 @@ components:
       "1.37.0": ["docker.io/library/busybox:1.37.0", "cgr.dev/defenseunicorns.com/busybox:1.37.0"],
       "1.30.3": [
         "ghcr.io/kiwigrid/k8s-sidecar:1.30.3",
-        "registry1.dso.mil/ironbank/kiwigrid/k8s-sidecar:1.30.3",
         "cgr.dev/defenseunicorns.com/k8s-sidecar-fips:1.30.3",
       ],
       "11.5.3": ["cgr.dev/defenseunicorns.com/grafana-fips:11.5.3"],
-      "9.5": ["registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal:9.5"],
     });
   });
 
@@ -224,14 +204,6 @@ components:
     images:
       - docker.io/library/nginx:1.25.3
       - docker.io/library/postgres:15.4.0
-
-  - name: test-component
-    required: true
-    only:
-      flavor: registry1
-    images:
-      - registry1.dso.mil/ironbank/opensource/nginx/nginx:1.25.3
-      - registry1.dso.mil/ironbank/opensource/postgres/postgresql:15.4.0
 
   - name: test-component
     required: true
@@ -268,14 +240,9 @@ metadata:
 
     // Verify images are correctly grouped by version across different flavors
     expect(images).toEqual({
-      "1.25.3": [
-        "docker.io/library/nginx:1.25.3",
-        "registry1.dso.mil/ironbank/opensource/nginx/nginx:1.25.3",
-        "cgr.dev/defenseunicorns.com/nginx-fips:1.25.3",
-      ],
+      "1.25.3": ["docker.io/library/nginx:1.25.3", "cgr.dev/defenseunicorns.com/nginx-fips:1.25.3"],
       "15.4.0": [
         "docker.io/library/postgres:15.4.0",
-        "registry1.dso.mil/ironbank/opensource/postgres/postgresql:15.4.0",
         "cgr.dev/defenseunicorns.com/postgresql-fips:15.4.0",
       ],
     });
@@ -352,7 +319,6 @@ metadata:
 components:
   - name: component1
     images:
-      - registry1.dso.mil/ironbank/postgres:15.2.0
       - cgr.dev/defenseunicorns.com/postgresql-fips:15.2.0
       - docker.io/library/postgres:15.2.0-beta.2
 `;
@@ -384,7 +350,6 @@ metadata:
     // Verify beta/rc versions are normalized correctly
     expect(images).toEqual({
       "15.2.0": [
-        "registry1.dso.mil/ironbank/postgres:15.2.0",
         "cgr.dev/defenseunicorns.com/postgresql-fips:15.2.0",
         "docker.io/library/postgres:15.2.0-beta.2",
       ],
@@ -403,7 +368,6 @@ components:
     images:
       - docker.io/envoyproxy/gateway:v1.8.0
       - docker.io/envoyproxy/envoy:distroless-v1.38.0
-      - registry1.dso.mil/ironbank/opensource/envoy_proxy/envoy-distroless:v1.38.0
       - cgr.dev/defenseunicorns.com/envoy-fips:distroless-v1.38.0
 `;
       }
@@ -432,7 +396,6 @@ components:
       "1.8.0": ["docker.io/envoyproxy/gateway:v1.8.0"],
       "1.38.0": [
         "docker.io/envoyproxy/envoy:distroless-v1.38.0",
-        "registry1.dso.mil/ironbank/opensource/envoy_proxy/envoy-distroless:v1.38.0",
         "cgr.dev/defenseunicorns.com/envoy-fips:distroless-v1.38.0",
       ],
     });

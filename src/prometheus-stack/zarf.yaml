@@ -51,26 +51,6 @@ components:
     required: true
     description: "Install kube-prometheus-stack using the helm chart https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack"
     only:
-      flavor: registry1
-    import:
-      path: common
-    charts:
-      - name: kube-prometheus-stack
-        valuesFiles:
-          - "values/registry1/kube-prometheus-stack.yaml"
-    images:
-      - "registry1.dso.mil/ironbank/opensource/prometheus/node-exporter:v1.13.1"
-      - "registry1.dso.mil/ironbank/opensource/prometheus-operator/prometheus-operator:v0.95.2"
-      - "registry1.dso.mil/ironbank/opensource/kubernetes/kube-state-metrics:v2.20.0"
-      - "registry1.dso.mil/ironbank/opensource/prometheus/alertmanager:v0.35.1"
-      - "registry1.dso.mil/ironbank/opensource/prometheus-operator/prometheus-config-reloader:v0.95.2"
-      - "registry1.dso.mil/ironbank/opensource/prometheus/prometheus:v3.16.0"
-      - "registry1.dso.mil/ironbank/opensource/ingress-nginx/kube-webhook-certgen:v1.6.9"
-
-  - name: kube-prometheus-stack
-    required: true
-    description: "Install kube-prometheus-stack using the helm chart https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack"
-    only:
       flavor: unicorn
     import:
       path: common
@@ -101,21 +81,6 @@ components:
     images:
       - "quay.io/prometheus/blackbox-exporter:v0.29.1"
       - "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2"
-
-  - name: prometheus-blackbox-exporter
-    required: true
-    description: "UDS Core Prometheus Blackbox Exporter"
-    only:
-      flavor: registry1
-    import:
-      path: common
-    charts:
-      - name: prometheus-blackbox-exporter
-        valuesFiles:
-          - "values/registry1/blackbox-exporter.yaml"
-    images:
-      - "registry1.dso.mil/ironbank/opensource/prometheus/blackbox_exporter:v0.29.1"
-      - "registry1.dso.mil/ironbank/opensource/prometheus-operator/prometheus-config-reloader:v0.95.2"
 
   - name: prometheus-blackbox-exporter
     required: true

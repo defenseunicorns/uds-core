@@ -5,7 +5,7 @@
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { domain, flavor, fullCore } from "./uds.config";
+import { domain, fullCore } from "./uds.config";
 
 // Asserts the classification-banner EnvoyFilter injected its default viewport frame.
 // The Lua filter previously called response_handle:body() on bodyless 3xx redirects, which
@@ -128,10 +128,7 @@ test("grafana selects the host classification banner without a footer", async ({
 });
 
 test("portal displays the host CSS-only banner", async ({ page }) => {
-  test.skip(
-    !fullCore || flavor === "registry1",
-    "Portal is not present in registry1 flavor deploys",
-  );
+  test.skip(!fullCore, "Portal requires a full Core deployment");
   await page.goto(`https://portal.${domain}/`);
   await expect(page.getByRole("heading", { name: "Your Apps" })).toBeVisible();
   await expectCssOnlyBanner(page, "UNCLASSIFIED");

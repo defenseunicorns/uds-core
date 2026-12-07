@@ -16,20 +16,13 @@ A [UDS Bundle](/concepts/configuration-and-packaging/bundles/) is a single deplo
 
 ## Choose a Core flavor
 
-UDS Core is published in multiple flavors that differ in the source registry for container images:
+Choose `unicorn` for production. Its curated images require access to your organization's private registry. Use `upstream` for development or evaluation with public upstream images. See [Core flavors](/concepts/platform/flavors/) for access requirements and guidance for existing Registry1 deployments.
 
-| Flavor      | Image Source                                          | Use Case                                                                |
-| ----------- | ----------------------------------------------------- | ----------------------------------------------------------------------- |
-| `upstream`  | Public registries (Docker Hub, GHCR)                  | Default; utilizes common upstream container images                      |
-| `registry1` | [IronBank / Registry One](https://registry1.dso.mil/) | DoD environments requiring hardened, Iron Bank-sourced images           |
-| `unicorn`   | Defense Unicorns private registry                     | FIPS-compliant hardened images; reserved for Defense Unicorns customers |
-
-Choose the flavor that matches your environment's registry access and compliance requirements. The bundle `ref` encodes the flavor:
+Use the release version and flavor in each Core package's `ref`:
 
 ```text title="Bundle ref format"
-0.X.Y-upstream    # upstream flavor
-0.X.Y-registry1   # registry1 flavor
-0.X.Y-unicorn     # unicorn flavor
+<version>-unicorn
+<version>-upstream
 ```
 
 ## Base bundle structure

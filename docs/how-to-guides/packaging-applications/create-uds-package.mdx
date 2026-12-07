@@ -125,7 +125,7 @@ The template repository provides the standard directory structure:
    The `images` list must include every container image the application needs. Zarf pulls these images during package creation and pushes them to the in-cluster registry during deployment.
 
    > [!TIP]
-   > Start with a single `upstream` flavor. Add other flavors later, such as `registry1` or `unicorn`. Each flavor uses different image references and may need its own values overrides. If you only have a single image variant for your application you can use the `upstream` flavor and remove all references to `registry1` and `unicorn`.
+   > Start with an `upstream` flavor. If you also distribute curated images, add a `unicorn` flavor with its image references and any required values overrides.
 
    > [!TIP]
    > Not sure which images your Helm chart uses? Run `uds zarf dev find-images` from your package directory. It renders the chart and extracts every image reference:

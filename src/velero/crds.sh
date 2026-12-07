@@ -13,7 +13,7 @@ fi
 
 check_version() {
   local flavor values_file tag digest failed=0
-  for flavor in upstream unicorn registry1; do
+  for flavor in upstream unicorn; do
     if ! values_file=$(FLAVOR="$flavor" uds zarf tools yq -er '
       .components[] | select(.only.flavor == strenv(FLAVOR)) |
       .charts[] | select(.name == "velero") | .valuesFiles | select(length == 1) | .[0]
@@ -38,7 +38,7 @@ check_version() {
   if (( failed )); then
     return 1
   fi
-  echo "Velero server image tags match CRD release $version (upstream, unicorn, registry1)"
+  echo "Velero server image tags match CRD release $version (upstream, unicorn)"
 }
 
 update_crds() {
