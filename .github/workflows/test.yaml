@@ -12,7 +12,8 @@ on:
         description: "The name of the source package to test"
         required: true
       flavor:
-        type: string
+        type: choice
+        options: [upstream, unicorn]
         description: "Flavor of the source package to test"
         required: true
       test_type:
@@ -40,10 +41,6 @@ on:
         required: false
         default: ""
     secrets:
-      IRON_BANK_ROBOT_USERNAME:
-        required: false
-      IRON_BANK_ROBOT_PASSWORD:
-        required: false
       CHAINGUARD_IDENTITY:
         required: false
 
@@ -70,26 +67,23 @@ jobs:
         uses: ./.github/actions/setup
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
-          registry1Username: ${{ (inputs.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_USERNAME || '' }}
-          registry1Password: ${{ (inputs.flavor == 'registry1') && secrets.IRON_BANK_ROBOT_PASSWORD || '' }}
           chainguardIdentity: ${{ (inputs.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
 
       - name: Test a single layer package
-        # Guard against portal+registry1 since workflow_dispatch and workflow_call triggers bypass matrix excludes
-        if: ${{ inputs.package != 'all' && inputs.test_type == 'install' && !(inputs.package == 'portal' && inputs.flavor == 'registry1') }}
+        if: ${{ inputs.package != 'all' && inputs.test_type == 'install' }}
         run: uds run test-single-layer --set FLAVOR=${{ inputs.flavor }} --set LAYER=${{ inputs.package }} --no-progress
 
       - name: Test UDS Core Install
         if: ${{ inputs.package == 'all' && inputs.test_type == 'install' }}
-        run: uds run test:uds-core-e2e --set FLAVOR=${{ inputs.flavor }} --set EXCLUDED_PACKAGES=${{ inputs.flavor == 'registry1' && 'portal' || '' }} --no-progress
+        run: uds run test:uds-core-e2e --set FLAVOR=${{ inputs.flavor }} --no-progress
 
       - name: Test UDS Core Upgrade
         if: ${{ inputs.package == 'all' && inputs.test_type == 'upgrade' }}
-        run: uds run test-uds-core-upgrade --set FLAVOR=${{ inputs.flavor }} --set EXCLUDED_PACKAGES=${{ inputs.flavor == 'registry1' && 'portal' || '' }} --no-progress
+        run: uds run test-uds-core-upgrade --set FLAVOR=${{ inputs.flavor }} --no-progress
 
       - name: Test UDS Core values deploy equivalency
         if: ${{ inputs.package == 'all' && inputs.test_type == 'values' }}
-        run: uds run test:uds-core-values-e2e --set FLAVOR=${{ inputs.flavor }} --set EXCLUDED_PACKAGES=${{ inputs.flavor == 'registry1' && 'portal' || '' }} --with k3s_version=${{ inputs.k3s_version }} --no-progress
+        run: uds run test:uds-core-values-e2e --set FLAVOR=${{ inputs.flavor }} --with k3s_version=${{ inputs.k3s_version }} --no-progress
 
       - name: Debug Output
         if: ${{ always() }}

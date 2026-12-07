@@ -73,78 +73,30 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github_token }}
       run: |
-        # Get Pepr version from package.json
-        PEPR_VERSION=$(jq -r '.dependencies.pepr' package.json)
-        echo "Pepr version from package.json: $PEPR_VERSION"
-
-        # Get image versions from tasks/create.yaml
-        IRONBANK_IMAGE_VERSION=$(yq e '.variables[] | select(.name == "REGISTRY1_PEPR_IMAGE") | .default | split(":")[1]' tasks/create.yaml)
-        IRONBANK_IMAGE_VERSION=${IRONBANK_IMAGE_VERSION#v}
-        echo "Ironbank image version: $IRONBANK_IMAGE_VERSION"
-
-        UNICORN_IMAGE_VERSION=$(yq e '.variables[] | select(.name == "UNICORN_PEPR_IMAGE") | .default | split(":")[1]' tasks/create.yaml)
+        PEPR_VERSION=$(jq -er '.dependencies.pepr' package.json)
+        UNICORN_IMAGE_VERSION=$(yq e -e '.variables[] | select(.name == "UNICORN_PEPR_IMAGE") | .default | split(":")[-1]' tasks/create.yaml)
         UNICORN_IMAGE_VERSION=${UNICORN_IMAGE_VERSION#v}
-        echo "Unicorn image version: $UNICORN_IMAGE_VERSION"
-
-        # Check if all three versions are in sync
-        IRONBANK_MISMATCH=false
-        UNICORN_MISMATCH=false
-        UPSTREAM_BEHIND=false
-
-        if [[ "$PEPR_VERSION" != "$IRONBANK_IMAGE_VERSION" ]]; then
-          echo "ERROR: package.json version ($PEPR_VERSION) does not match Ironbank image version ($IRONBANK_IMAGE_VERSION)"
-          # Check if package.json version is less than image version (upstream is behind)
-          if printf '%s\n' "$PEPR_VERSION" "$IRONBANK_IMAGE_VERSION" | sort -V | head -n1 | grep -q "^$PEPR_VERSION$" && [[ "$PEPR_VERSION" != "$IRONBANK_IMAGE_VERSION" ]]; then
-            UPSTREAM_BEHIND=true
-          else
-            IRONBANK_MISMATCH=true
-          fi
-        fi
+        echo "Pepr package version: $PEPR_VERSION; unicorn image version: $UNICORN_IMAGE_VERSION"
 
         if [[ "$PEPR_VERSION" != "$UNICORN_IMAGE_VERSION" ]]; then
-          echo "ERROR: package.json version ($PEPR_VERSION) does not match Unicorn image version ($UNICORN_IMAGE_VERSION)"
-          # Check if package.json version is less than image version (upstream is behind)
-          if printf '%s\n' "$PEPR_VERSION" "$UNICORN_IMAGE_VERSION" | sort -V | head -n1 | grep -q "^$PEPR_VERSION$" && [[ "$PEPR_VERSION" != "$UNICORN_IMAGE_VERSION" ]]; then
-            UPSTREAM_BEHIND=true
+          first=$(printf '%s\n' "$PEPR_VERSION" "$UNICORN_IMAGE_VERSION" | sort -V | head -n1)
+          if [[ "$first" == "$PEPR_VERSION" ]]; then
+            waiting="waiting on upstream"
+            other="waiting on unicorn"
           else
-            UNICORN_MISMATCH=true
+            waiting="waiting on unicorn"
+            other="waiting on upstream"
           fi
-        fi
-
-        # Apply labels and exit if any mismatch
-        if [[ "$UPSTREAM_BEHIND" == "true" ]] || [[ "$IRONBANK_MISMATCH" == "true" ]] || [[ "$UNICORN_MISMATCH" == "true" ]]; then
-          echo "Pepr versions are not in sync. Waiting on updates."
           gh pr edit ${{ github.event.pull_request.number }} --remove-label "needs-review" || true
-
-          if [[ "$UPSTREAM_BEHIND" == "true" ]]; then
-            echo "Upstream package.json is behind image versions - possible Pepr release issue"
-            gh pr edit ${{ github.event.pull_request.number }} --add-label "waiting on upstream"
-            gh pr edit ${{ github.event.pull_request.number }} --remove-label "waiting on ironbank" || true
-            gh pr edit ${{ github.event.pull_request.number }} --remove-label "waiting on unicorn" || true
-          else
-            gh pr edit ${{ github.event.pull_request.number }} --remove-label "waiting on upstream" || true
-
-            if [[ "$IRONBANK_MISMATCH" == "true" ]]; then
-              gh pr edit ${{ github.event.pull_request.number }} --add-label "waiting on ironbank"
-            else
-              gh pr edit ${{ github.event.pull_request.number }} --remove-label "waiting on ironbank" || true
-            fi
-
-            if [[ "$UNICORN_MISMATCH" == "true" ]]; then
-              gh pr edit ${{ github.event.pull_request.number }} --add-label "waiting on unicorn"
-            else
-              gh pr edit ${{ github.event.pull_request.number }} --remove-label "waiting on unicorn" || true
-            fi
-          fi
-
+          gh pr edit ${{ github.event.pull_request.number }} --remove-label "$other" || true
+          gh pr edit ${{ github.event.pull_request.number }} --add-label "$waiting"
           exit 1
-        else
-          echo "All Pepr versions are in sync. Ready for review."
-          gh pr edit ${{ github.event.pull_request.number }} --remove-label "waiting on upstream" || true
-          gh pr edit ${{ github.event.pull_request.number }} --remove-label "waiting on ironbank" || true
-          gh pr edit ${{ github.event.pull_request.number }} --remove-label "waiting on unicorn" || true
-          gh pr edit ${{ github.event.pull_request.number }} --add-label "needs-review"
         fi
+
+        echo "Pepr versions match. Ready for review."
+        gh pr edit ${{ github.event.pull_request.number }} --remove-label "waiting on upstream" || true
+        gh pr edit ${{ github.event.pull_request.number }} --remove-label "waiting on unicorn" || true
+        gh pr edit ${{ github.event.pull_request.number }} --add-label "needs-review"
 
     # Handle support dependencies
     - name: Handle support dependencies
@@ -229,7 +181,7 @@ runs:
         echo "labels=$LABELS" >> $GITHUB_OUTPUT
 
         # Check if waiting on labels are present, or this is a helm chart update only
-        if [[ "$LABELS" == *"waiting on ironbank"* ]] || [[ "$LABELS" == *"waiting on unicorn"* ]] || [[ "$LABELS" == *"helm-chart-only"* ]]; then
+        if [[ "$LABELS" == *"waiting on unicorn"* ]] || [[ "$LABELS" == *"helm-chart-only"* ]]; then
           echo "waiting=true" >> $GITHUB_OUTPUT
         else
           echo "waiting=false" >> $GITHUB_OUTPUT
@@ -251,7 +203,7 @@ runs:
           echo "Current labels: $CURRENT_LABELS"
 
           # Define the managed labels we care about
-          MANAGED_LABELS=("waiting on upstream" "waiting on ironbank" "waiting on unicorn" "needs-review" "helm-chart-only" "major-helm-update" "major-image-update")
+          MANAGED_LABELS=("waiting on upstream" "waiting on unicorn" "needs-review" "helm-chart-only" "major-helm-update" "major-image-update")
 
           # Remove labels that are currently on the PR but not in the new set
           for LABEL in "${MANAGED_LABELS[@]}"; do
