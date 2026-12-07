@@ -6,7 +6,7 @@
 import { K8s, kind } from "pepr";
 import { Logger } from "pino";
 import { afterEach, beforeEach, describe, expect, it, Mock, vi } from "vitest";
-import { UDSPackage } from "../crd";
+import { IstioAuthorizationPolicy, UDSPackage } from "../crd";
 import {
   createEvent,
   deleteResourceIfUnchanged,
@@ -722,6 +722,58 @@ describe("purgeOrphans", () => {
     );
 
     expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it("deletes unclassified legacy policies and preserves a policy classified after listing", async () => {
+    const policy = (name: string) => ({
+      apiVersion: "security.istio.io/v1",
+      kind: "AuthorizationPolicy",
+      metadata: {
+        name,
+        uid: name,
+        resourceVersion: "1",
+        labels: { "uds/package": "pkg", "uds/generation": "1" },
+      },
+    });
+    const legacy = policy("legacy");
+    const listed = policy("host-guard");
+    const hostGuard = {
+      ...listed,
+      metadata: {
+        ...listed.metadata,
+        resourceVersion: "2",
+        labels: { ...listed.metadata.labels, "uds/for": "host-auth" },
+      },
+    };
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [legacy, listed] })
+      .mockResolvedValueOnce(legacy)
+      .mockResolvedValueOnce(hostGuard)
+      .mockResolvedValueOnce({ items: [] });
+    const client = createMockK8sClient({ Get: get });
+    vi.mocked(K8s).mockReturnValue(client);
+
+    await purgeOrphans(
+      "2",
+      "test-ns",
+      "pkg",
+      IstioAuthorizationPolicy,
+      createMockLogger(),
+      { "uds/for": null },
+      true,
+    );
+
+    expect(client.WithLabel).toHaveBeenCalledWith("!uds/for");
+    expect(kubernetesObjectApiMocks.delete).toHaveBeenCalledExactlyOnceWith(
+      legacy,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { preconditions: { uid: "legacy", resourceVersion: "1" } },
+    );
   });
 });
 

@@ -94,7 +94,7 @@ export async function cleanupAuthservice(pkg: UDSPackage, clients: AuthserviceCl
       pkg.metadata!.name!,
       kind,
       log,
-      undefined,
+      kind === K8sGateway ? undefined : { "uds/for": null },
       kind !== K8sGateway && pkg.spec?.sso?.some(sso => !!sso.authservice),
     );
   }

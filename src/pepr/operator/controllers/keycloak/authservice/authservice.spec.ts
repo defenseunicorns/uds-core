@@ -263,7 +263,7 @@ describe("purgeAuthserviceClients", () => {
           "test-pkg",
           type,
           expect.anything(),
-          undefined,
+          { "uds/for": null },
           true,
         );
       expect(cleanupWaypointLabels).toHaveBeenCalledWith(

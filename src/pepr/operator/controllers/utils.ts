@@ -158,7 +158,7 @@ export function getOwnerRef(cr: GenericKind): V1OwnerReference[] {
  * @param {string} pkgName - The package name label to filter resources.
  * @param {T} kind - The Kubernetes resource kind to purge.
  * @param {Logger} log - Logger instance for logging debug messages.
- * @param {Record<string, string>} [additionalLabels] - Optional additional label filters to further narrow down the resources to purge.
+ * @param additionalLabels - Optional label filters. A null value requires the label to be absent.
  * @param verifyRemoval - Preserve newer Package generations and require older resources to disappear.
  * @returns {Promise<void>} - A promise that resolves when the operation is complete.
  */
@@ -168,14 +168,14 @@ export async function purgeOrphans<T extends GenericClass>(
   pkgName: string,
   kind: T,
   log: Logger,
-  additionalLabels?: Record<string, string> | undefined,
+  additionalLabels?: Record<string, string | null>,
   verifyRemoval = false,
 ) {
   let query = K8s(kind).InNamespace(namespace).WithLabel("uds/package", pkgName);
 
   if (additionalLabels) {
     for (const [key, value] of Object.entries(additionalLabels)) {
-      query = query.WithLabel(key, value);
+      query = value === null ? query.WithLabel(`!${key}`) : query.WithLabel(key, value);
     }
   }
 
@@ -218,7 +218,9 @@ export async function purgeOrphans<T extends GenericClass>(
     const currentLabels = currentResource.metadata.labels ?? {};
     const stillMatchesSelector =
       currentLabels["uds/package"] === pkgName &&
-      Object.entries(additionalLabels ?? {}).every(([key, value]) => currentLabels[key] === value);
+      Object.entries(additionalLabels ?? {}).every(([key, value]) =>
+        value === null ? currentLabels[key] === undefined : currentLabels[key] === value,
+      );
     if (!stillMatchesSelector) {
       continue;
     }
