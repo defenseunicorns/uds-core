@@ -1,4 +1,4 @@
-# Copyright 2025 Defense Unicorns
+# Copyright 2025-2026 Defense Unicorns
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
 apiVersion: uds.dev/v1alpha1
@@ -17,7 +17,9 @@ spec:
         - RestrictVolumeTypes
       matcher:
         namespace: falco
-        name: "falco-(?!falcosidekick-).*" # regex to match falco but not falcosidekick
+        # After "falco-", match a suffix that ends before "falcosidekick-"
+        # or differs at any character. Keep the existing unanchored search.
+        name: "falco-($|[^f]|f[^a]|fa[^l]|fal[^c]|falc[^o]|falco[^s]|falcos[^i]|falcosi[^d]|falcosid[^e]|falcoside[^k]|falcosidek[^i]|falcosideki[^c]|falcosidekic[^k]|falcosidekick[^-]|f$|fa$|fal$|falc$|falco$|falcos$|falcosi$|falcosid$|falcoside$|falcosidek$|falcosideki$|falcosidekic$|falcosidekick$).*"
       title: "falco"
       description: "Falco requires elevated privileges and host access for runtime security monitoring.
           As a security monitoring tool, Falco needs to run with privileged access, use host namespaces,
