@@ -12,6 +12,9 @@ variables:
     # x-release-please-end
   - name: FLAVOR
     default: upstream
+  - name: BASELINE_CORE_VERSION
+    description: "Released Core version for upgrade tests, such as 1.18.0. Defaults to the latest release."
+    default: ""
 
 tasks:
   - name: k3d-standard-bundle
@@ -155,6 +158,15 @@ tasks:
           darwin: bash
           linux: bash
         cmd: |
+          if [[ -n "${BASELINE_CORE_VERSION}" ]]; then
+            if [[ ! "${BASELINE_CORE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "BASELINE_CORE_VERSION must be an unflavored release version, such as 1.18.0" >&2
+              exit 1
+            fi
+            echo "${BASELINE_CORE_VERSION}-${FLAVOR}"
+            exit 0
+          fi
+
           BASE_BRANCH="${GITHUB_BASE_REF:-}"
           BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")}}"
 
@@ -216,7 +228,7 @@ tasks:
         cmd: |
           # Set UDS_CONFIG for bundle deployment
           export UDS_CONFIG="${{ .inputs.configFile }}"
-          ./uds deploy tmp/core-shim/uds-bundle-k3d-core-demo-${UDS_ARCH}-${LATEST_CORE_TAG}.tar.zst --confirm --no-progress
+          python3 test/helpers/released_baseline.py -- ./uds deploy tmp/core-shim/uds-bundle-k3d-core-demo-${UDS_ARCH}-${LATEST_CORE_TAG}.tar.zst --confirm --no-progress
       - description: "Clean up temporary files"
         cmd: rm -rf tmp/core-shim
 
@@ -228,7 +240,7 @@ tasks:
     actions:
       - task: resolve-latest-core-release
       - description: "Deploy the latest UDS Core Standard Bundle with UDS CLI Next"
-        cmd: CLI_FEATURES=NextMode=true ./uds bundle deploy oci://${TARGET_REPO}/bundles/k3d-core-demo-next:${LATEST_CORE_TAG} --config ${{ .inputs.configFile }} --skip-signature-verification
+        cmd: CLI_FEATURES=NextMode=true python3 test/helpers/released_baseline.py -- ./uds bundle deploy oci://${TARGET_REPO}/bundles/k3d-core-demo-next:${LATEST_CORE_TAG} --config ${{ .inputs.configFile }} --skip-signature-verification
 
   - name: latest-release-test-resources
     actions:

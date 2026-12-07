@@ -23,7 +23,7 @@ UDS Core is published in multiple **flavors**. A flavor determines the container
 > Do not use the `upstream` flavor in production. Its community-maintained images may not meet the hardening or CVE-scanning requirements of regulated environments.
 
 <Card title="Unicorn flavor" icon="star">
-The `unicorn` flavor is the Defense Unicorns supported option for production. Its images are FIPS-validated and undergo additional patching and curation, giving it a near-zero CVE posture.
+The `unicorn` flavor is the Defense Unicorns supported option for production. Its images are FIPS-validated and undergo additional patching and curation, giving it a near-zero CVE posture. The Unicorn controller checks that Go FIPS mode is enabled before it starts.
 
 **Compare CVE counts:** You can view current CVE counts for the `upstream` flavor on the [UDS Registry Core Package](https://registry.defenseunicorns.com/repo/airgap-store/core/versions). The `unicorn` flavor undergoes additional patching and curation by Defense Unicorns, resulting in significantly fewer CVEs.
 

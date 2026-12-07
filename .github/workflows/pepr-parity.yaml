@@ -52,7 +52,7 @@ jobs:
           go_version=$(awk '$1 == "go" { print $2 }' src/go-controller/go.mod)
           mise install "go@$go_version"
           mise exec "go@$go_version" -- go -C src/go-controller test -mod=readonly -count=1 -v \
-            -run '^(TestPinned|TestCore118|TestRE2PublishedMatcherDifferential)' \
+            -run '^(TestPinned|TestCore118|TestRE2PublishedMatcherDifferential|TestNativeDiagnostic)' \
             ./internal/admission/policies ./internal/admission/resources ./internal/admission/exemptions ./webhook \
             | tee "$RUNNER_TEMP/pepr-parity/go-parity.log"
       - name: Keep the comparison evidence

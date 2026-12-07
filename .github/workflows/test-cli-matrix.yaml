@@ -15,6 +15,9 @@ on:
       - ".github/workflows/test-cli-matrix.yaml"
       - "bundles/k3d-standard/**"
       - "bundles/k3d-standard-next/**"
+      - "test/helpers/interrupted_upgrade*.py"
+      - "src/go-controller/cmd/core-transition/**"
+      - "src/go-controller/zarf.yaml"
 
 # Abort prior jobs in the same workflow / PR
 concurrency:
@@ -29,10 +32,11 @@ permissions:
 jobs:
   cli-upgrade:
     runs-on: uds-ubuntu-big-boy-8-core
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.scenario == 'legacy-to-next-interrupted' && 75 || 60 }}
     name: "Test Upgrade (${{ matrix.mode }}, ${{ matrix.scenario }}, ${{ matrix.flavor }})"
 
     strategy:
+      fail-fast: false
       matrix:
         include:
           - mode: legacy
@@ -52,6 +56,13 @@ jobs:
             install_cli: v0.41.0 # Minimum supported Legacy CLI
             upgrade_cli: v0.41.0 # Minimum supported CLI Next version
           - mode: next
+            scenario: legacy-to-next-interrupted
+            flavor: upstream
+            # Keep an actual Pepr baseline after the default release adopts Go.
+            baseline_core_version: 1.18.0
+            install_cli: v0.41.0 # Minimum supported Legacy CLI
+            upgrade_cli: v0.41.0 # Minimum supported CLI Next version
+          - mode: next
             scenario: next-min-to-next-latest
             flavor: upstream
             install_cli: v0.41.0 # Minimum supported CLI Next version
@@ -67,6 +78,15 @@ jobs:
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Prepare source controller artifacts
+        uses: ./.github/actions/build-controller
+        with:
+          flavor: upstream
+
+      - name: Test interruption checks
+        if: ${{ matrix.scenario == 'legacy-to-next-interrupted' }}
+        run: python3 -m unittest discover -s test/helpers -p interrupted_upgrade_test.py
+
       - name: Install CLI for install phase
         uses: defenseunicorns/setup-uds@d6add59d4c2ca789ed7c92741e91bd340b4e950b # v1.0.2
         with:
@@ -77,14 +97,14 @@ jobs:
 
       - name: Deploy latest Legacy release (install phase)
         if: ${{ matrix.scenario != 'next-min-to-next-latest' }}
-        run: uds run -f tasks/deploy.yaml latest-bundle-release --set FLAVOR=${{ matrix.flavor }} --no-progress
+        run: uds run -f tasks/deploy.yaml latest-bundle-release --set FLAVOR=${{ matrix.flavor }} --set "BASELINE_CORE_VERSION=${{ matrix.baseline_core_version }}" --no-progress
 
       - name: Deploy latest Next release (install phase)
         if: ${{ matrix.scenario == 'next-min-to-next-latest' }}
         run: uds run -f tasks/deploy.yaml latest-next-bundle-release --set FLAVOR=${{ matrix.flavor }} --no-progress
 
       - name: Deploy latest release test resources
-        run: uds run -f tasks/deploy.yaml latest-release-test-resources --set FLAVOR=${{ matrix.flavor }} --no-progress
+        run: uds run -f tasks/deploy.yaml latest-release-test-resources --set FLAVOR=${{ matrix.flavor }} --set "BASELINE_CORE_VERSION=${{ matrix.baseline_core_version }}" --no-progress
 
       - name: Install CLI for upgrade phase
         uses: defenseunicorns/setup-uds@d6add59d4c2ca789ed7c92741e91bd340b4e950b # v1.0.2
@@ -100,7 +120,7 @@ jobs:
 
       - name: Run Next upgrade phase
         if: ${{ matrix.mode == 'next' }}
-        run: uds run -f tasks/test.yaml upgrade-existing --set FLAVOR=${{ matrix.flavor }} --no-progress
+        run: uds run -f tasks/test.yaml upgrade-existing --set FLAVOR=${{ matrix.flavor }} --with "exercise_interruption=${{ matrix.scenario == 'legacy-to-next-interrupted' }}" --no-progress
 
       - name: Debug Output
         if: ${{ always() }}
@@ -126,6 +146,7 @@ jobs:
     name: "Test Install (${{ matrix.mode }}, minimum supported, upstream)"
 
     strategy:
+      fail-fast: false
       matrix:
         include:
           - mode: legacy
@@ -143,6 +164,11 @@ jobs:
         uses: ./.github/actions/setup
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare source controller artifacts
+        uses: ./.github/actions/build-controller
+        with:
+          flavor: upstream
 
       - name: Install minimum supported CLI
         uses: defenseunicorns/setup-uds@d6add59d4c2ca789ed7c92741e91bd340b4e950b # v1.0.2

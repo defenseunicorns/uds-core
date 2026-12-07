@@ -30,9 +30,10 @@ if [ "$mode" = publish ]; then
       if [ "${GITHUB_EVENT_NAME:-}" != schedule ]; then echo 'Main image publication requires the scheduled release workflow' >&2; exit 1; fi ;;
     *) echo 'Image publication requires a release tag or scheduled main release' >&2; exit 1 ;;
   esac
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
   if [ "$flavor" = unicorn ]; then
-    visibility_error=$(mktemp)
-    trap 'rm -f "$visibility_error"' EXIT
+    visibility_error="$work/visibility-error"
     if visibility=$(gh api orgs/defenseunicorns/packages/container/packages%2Fprivate%2Fuds%2Fcontroller --jq .visibility 2>"$visibility_error"); then
       [ "$visibility" = private ] || { echo 'Refusing to publish unicorn into a non-private package' >&2; exit 1; }
     elif ! grep -q '(HTTP 404)' "$visibility_error"; then
@@ -42,12 +43,13 @@ if [ "$mode" = publish ]; then
     # GHCR creates a newly published package as private. Existing packages must
     # already be private; do not change organization visibility or access here.
   fi
-  docker push "$image"
+  docker save -o "$work/image.tar" "$image"
+  # crane records the immutable reference of the bytes it actually uploaded.
+  crane push "$work/image.tar" "$image" --image-refs "$output/published.ref"
   if [ "$flavor" = unicorn ]; then
     test "$(gh api orgs/defenseunicorns/packages/container/packages%2Fprivate%2Fuds%2Fcontroller --jq .visibility)" = private
   fi
-  digest=$(uds zarf tools registry digest "$image")
-  immutable="${image%:*}@$digest"
+  immutable=$(<"$output/published.ref")
   cosign sign --yes "$immutable"
   cosign attest --yes --type spdxjson --predicate "$output/sbom.spdx.json" "$immutable"
 fi
