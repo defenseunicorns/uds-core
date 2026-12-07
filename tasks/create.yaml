@@ -44,9 +44,6 @@ tasks:
       create_options:
         default: ${CREATE_OPTIONS}
         description: "Additional options passed in when creating Zarf packages. For example: --skip-sbom"
-      include_portal:
-        default: "true"
-        description: "Whether to include the Portal functional layer package"
     actions:
       - task: single-layer
         with:
@@ -81,13 +78,10 @@ tasks:
         with:
           layer: metrics-server
           create_options: ${{ .inputs.create_options }}
-      - description: "Create the Portal functional layer when requested"
-        cmd: |
-          if [ "${{ .inputs.include_portal }}" != "true" ]; then
-            echo "Skipping Portal functional layer package for no-Portal bundle creation."
-          else
-            ./uds run -f tasks/create.yaml single-layer --set FLAVOR="${FLAVOR}" --with layer=portal --with create_options="${{ .inputs.create_options }}" --no-progress
-          fi
+      - task: single-layer
+        with:
+          layer: portal
+          create_options: ${{ .inputs.create_options }}
 
   - name: k3d-standard-bundle-next
     description: "Create the K3d-UDS Core functional layer bundle with UDS CLI Next"
@@ -95,24 +89,14 @@ tasks:
       create_options:
         default: ${CREATE_OPTIONS}
         description: "Additional options passed in when creating Zarf packages. For example: --skip-sbom"
-      include_portal:
-        default: "true"
-        description: "Whether to include Portal in the Next bundle"
     actions:
       - task: functional-layers
         with:
           create_options: ${{ .inputs.create_options }}
-          include_portal: ${{ .inputs.include_portal }}
       - description: "Prepare the UDS Core Standard Bundle definition for UDS CLI Next"
         cmd: |
           rm -rf build/k3d-standard-next
           cp -R bundles/k3d-standard-next build/k3d-standard-next
-
-          # UDS CLI Next discovers a canonical bundle.uds.hcl file from the bundle directory.
-          # Use the no-Portal definition when the caller excludes Portal.
-          if [ "${{ .inputs.include_portal }}" != "true" ]; then
-            cp bundles/k3d-standard-next/bundle-no-portal.uds.hcl build/k3d-standard-next/bundle.uds.hcl
-          fi
       - description: "Create the UDS Core Standard Bundle with UDS CLI Next"
         cmd: |
           # Avoid passing --architecture= until CLI Next handles empty values clearly.

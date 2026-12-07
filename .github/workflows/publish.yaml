@@ -56,7 +56,7 @@ jobs:
           yq -ei '.metadata.version=env(SNAPSHOT_VERSION), (.packages[]|select(has("ref"))|select(.name=="core-base")).ref=env(SNAPSHOT_VERSION)' bundles/k3d-slim-dev/uds-bundle.yaml
           yq -ei '.metadata.version=env(SNAPSHOT_VERSION), (.packages[]|select(has("ref"))|select(.name=="core-identity-authorization")).ref=env(SNAPSHOT_VERSION)' bundles/k3d-slim-dev/uds-bundle.yaml
 
-          for bundle_hcl in bundles/k3d-standard-next/bundle.uds.hcl bundles/k3d-standard-next/bundle-no-portal.uds.hcl bundles/k3d-slim-dev-next/bundle.uds.hcl; do
+          for bundle_hcl in bundles/k3d-standard-next/bundle.uds.hcl bundles/k3d-slim-dev-next/bundle.uds.hcl; do
             hcledit attribute set locals.version "\"${SNAPSHOT_VERSION}\"" --file "${bundle_hcl}" --update
           done
 
