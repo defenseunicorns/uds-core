@@ -30,3 +30,10 @@ MUTATE = "request.namespace == 'uds-system' || (request.resource.resource == 'po
 def render():
     root = Path(__file__).resolve().parent
     root.joinpath("routing.json").write_text(json.dumps({"annotation": ANNOTATION, "mutationRevision": MUTATION_REVISION, "workloadRetirement": RETIREMENT, "validate": VALIDATE, "mutate": MUTATE}, indent=2) + "\n")
+    chart = root.parent / "chart/templates"
+    chart.joinpath("_native-callbacks.tpl").write_text(
+        "# Copyright 2026 Defense Unicorns\n# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial\n"
+        + "{{/* Routing only requests complete Go enforcement; it never authorizes an exemption. */}}\n"
+        + '{{- define "uds.admission.nativeValidateCallback" -}}\n' + VALIDATE + "\n{{- end -}}\n"
+        + '{{- define "uds.admission.nativeMutateCallback" -}}\n' + MUTATE + "\n{{- end -}}\n"
+    )

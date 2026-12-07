@@ -1,0 +1,131 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+name: Native controller
+
+on:
+  pull_request:
+    paths: &candidate_paths
+      - .github/workflows/native-controller.yaml
+      - .github/workflows/controller-images.yaml
+      - .github/actions/setup-tools/**
+      - .github/actions/setup/**
+      - mise.toml
+      - package.json
+      - package-lock.json
+      - src/go-controller/**
+      - src/uds-api/**
+      - src/keycloak/chart/**
+  push:
+    branches: [main]
+    paths: *candidate_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+  id-token: write
+
+jobs:
+  images:
+    uses: ./.github/workflows/controller-images.yaml
+    with:
+      tag: pr-${{ github.sha }}
+    secrets: inherit
+
+  validate:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOFLAGS: -buildvcs=false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up repository tools
+        uses: ./.github/actions/setup-tools
+
+      - name: Install controller SDK and locked JavaScript dependencies
+        run: |
+          mise install go@1.27.4
+          npm ci --ignore-scripts
+
+      - name: Verify unchanged reference assertions and Go differential contract
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          python3 src/go-controller/hack/reference-tests.py --output "$RUNNER_TEMP/core-compatibility-reference"
+
+      - name: Check generated admission charts and standalone definitions
+        run: |
+          python3 src/go-controller/native-admission/render.py
+          git diff --exit-code -- src/go-controller/native-admission src/go-controller/chart/files/native-admission
+
+      - name: Verify the host helper and admission definitions agree
+        run: |
+          validation_dir=$(mktemp -d)
+          trap 'rm -rf "$validation_dir"' EXIT
+          mise exec go@1.27.4 -- go -C src/go-controller build -o "$validation_dir/core-transition" ./cmd/core-transition
+          "$validation_dir/core-transition" --zarf "$(command -v uds)" --uds --phase contract \
+            --chart src/go-controller/chart --contract "$validation_dir/admission-contract.json"
+          cmp "$validation_dir/admission-contract.json" src/go-controller/native-admission/admission-contract.json
+
+      - name: Verify chart and admission contracts
+        run: |
+          untt src/go-controller/chart
+          untt src/keycloak/chart
+          validation_dir=$(mktemp -d)
+          trap 'rm -rf "$validation_dir"' EXIT
+          uds zarf tools helm template uds-controller src/go-controller/chart \
+            --namespace uds-system --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy --kube-version 1.37.1 --set nativeAdmission.narrowCallbacks=false > "$validation_dir/broad.yaml"
+          node src/go-controller/native-admission/check-render.mjs "$validation_dir/broad.yaml"
+          uds zarf tools helm template uds-controller src/go-controller/chart \
+            --namespace uds-system --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy --kube-version 1.37.1 \
+            --set nativeAdmission.narrowCallbacks=true > "$validation_dir/narrow.yaml"
+          node src/go-controller/native-admission/check-render.mjs "$validation_dir/narrow.yaml" narrow
+
+  live-helm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [registration, renewal]
+    env:
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-tools
+      - name: Create an empty cluster for this Helm lifecycle test
+        run: |
+          k3d cluster create helm-test --image rancher/k3s:v1.37.1-k3s1 --no-lb --wait
+          umask 077
+          k3d kubeconfig get helm-test > "$RUNNER_TEMP/helm-test.kubeconfig"
+      - name: Verify registration repair, Helm upgrade, and teardown
+        if: matrix.suite == 'registration'
+        env:
+          UDS_REGISTRATION_TEST_KUBECONFIG: ${{ runner.temp }}/helm-test.kubeconfig
+        run: |
+          export UDS_TRANSITION_TEST_CLI="$(command -v uds)"
+          go -C src/go-controller test ./webhook -count=1 -run '^TestLiveRegistrationRepairHelmUpgradeAndTeardown$' -v
+      - name: Verify serving certificate renewal across Helm reconciliation
+        if: matrix.suite == 'renewal'
+        env:
+          UDS_SERVING_TEST_KUBECONFIG: ${{ runner.temp }}/helm-test.kubeconfig
+        run: |
+          export UDS_TRANSITION_TEST_CLI="$(command -v uds)"
+          go -C src/go-controller test ./webhook -count=1 -run '^TestLiveHelmPreservesControllerRenewal$' -v
+      - name: Remove the test cluster
+        if: always()
+        run: |
+          k3d cluster delete helm-test
+          rm -f "$RUNNER_TEMP/helm-test.kubeconfig"
