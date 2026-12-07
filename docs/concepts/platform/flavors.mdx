@@ -44,3 +44,8 @@ Both flavors expose the same CRDs and configuration options.
 New UDS Core releases and snapshots no longer publish Registry1 packages. If your bundle references `<version>-registry1`, choose a supported flavor before upgrading. For production, arrange access to `unicorn` with your support team and verify that you can pull the target packages.
 
 Review your bundle's image overrides and registry mirrors for Registry1 references. Update the Core package references and test the bundle in a separate environment that uses the same overrides and mirrors as production. Core CI tests upgrades within each flavor. Review the results with your support team before switching an existing installation.
+
+### Bottlerocket FIPS compatibility
+
+> [!WARNING]
+> The `registry1` flavor is incompatible with Bottlerocket FIPS AMIs `v1.54.0` and later. These AMIs enable Go native FIPS 140-3 mode, which conflicts with the `boringcrypto` build used by the Iron Bank Istio CNI image. The CNI process panics during pod network setup and prevents pods from starting. Use a different supported node operating system, or use a non-FIPS Bottlerocket AMI when your compliance requirements permit it. Track resolution progress in [issue #2490](https://github.com/defenseunicorns/uds-core/issues/2490).
