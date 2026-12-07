@@ -9,6 +9,12 @@
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
   "separateMajorMinor": false,
+  "customDatasources": {
+    "chainctl": {
+      "defaultRegistryUrlTemplate": "https://raw.githubusercontent.com/chainguard-dev/homebrew-tap/main/Casks/chainctl.rb",
+      "format": "plain"
+    }
+  },
   "customManagers": [
     {
       "customType": "regex",
