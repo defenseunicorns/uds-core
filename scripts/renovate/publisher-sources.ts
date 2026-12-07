@@ -59,12 +59,31 @@ export function safeFailureDetails(error: unknown): string {
   return details.join(", ") || "details unavailable";
 }
 
-// Delegate authentication and pagination to the existing CLI tools.
-export type RunCommand = (command: string, args: string[]) => Promise<string>;
+const publisherTimeoutMs = 120_000;
 
-const runCommand: RunCommand = async (command, args) =>
-  (await promisify(execFile)(command, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }))
-    .stdout;
+// Delegate authentication and pagination to the existing CLI tools; honor the lookup deadline.
+export type RunCommand = (command: string, args: string[], signal: AbortSignal) => Promise<string>;
+
+const runCommand: RunCommand = async (command, args, signal) => {
+  const result = promisify(execFile)(command, args, {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+    signal,
+    killSignal: "SIGKILL",
+  });
+  // execFile's AbortSignal path can still send SIGTERM despite killSignal above.
+  const stop = () => {
+    result.child.kill("SIGKILL");
+  };
+  if (signal.aborted) stop();
+  else signal.addEventListener("abort", stop, { once: true });
+  try {
+    result.child.stdin?.end();
+    return (await result).stdout;
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+};
 
 const tagsQuery = `query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
@@ -115,26 +134,28 @@ export function createPublisherSources(run: RunCommand = runCommand): VersionSou
       if (!match) throw new Error(`Unsupported selection preset: ${preset}`);
 
       const [, repo, file, ref] = match;
+      const signal = AbortSignal.timeout(publisherTimeoutMs);
       try {
         const endpoint = `repos/${repo}/contents/${file}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
         return Buffer.from(
-          await run("gh", ["api", endpoint, "--jq", ".content"]),
+          await run("gh", ["api", endpoint, "--jq", ".content"], signal),
           "base64",
         ).toString("utf8");
       } catch (error) {
         throw new VersionSourceError(
           `Cannot read selection preset: ${preset}`,
-          safeFailureDetails(error),
+          signal.aborted ? `timeout=${publisherTimeoutMs}ms` : safeFailureDetails(error),
         );
       }
     },
 
     async lookup(dependency) {
+      const signal = AbortSignal.timeout(publisherTimeoutMs);
       try {
         if (dependency.datasource === "docker") {
           // TODO: Revisit `uds zarf tools registry ls` once bundled Zarf requests bounded
           // tag-list pages to avoid ORAS's 4 MiB metadata-response limit.
-          const tags = await run("crane", ["ls", dependency.packageName]);
+          const tags = await run("crane", ["ls", dependency.packageName], signal);
           return tags
             .split(/\r?\n/)
             .filter(Boolean)
@@ -148,18 +169,29 @@ export function createPublisherSources(run: RunCommand = runCommand): VersionSou
             helmIndexes.set(
               repository,
               (async () => {
-                const response = await fetch(`${repository}/index.yaml`);
-                if (!response.ok)
-                  throw new VersionSourceError("Cannot read Helm index", `http=${response.status}`);
-                const index = yaml.parse(await response.text());
-                if (
-                  index?.apiVersion !== "v1" ||
-                  !index.entries ||
-                  typeof index.entries !== "object" ||
-                  Array.isArray(index.entries)
-                )
-                  throw new Error("Invalid Helm index");
-                return index as HelmIndex;
+                try {
+                  const response = await fetch(`${repository}/index.yaml`, { signal });
+                  if (!response.ok)
+                    throw new VersionSourceError(
+                      "Cannot read Helm index",
+                      `http=${response.status}`,
+                    );
+                  const index = yaml.parse(await response.text());
+                  if (
+                    index?.apiVersion !== "v1" ||
+                    !index.entries ||
+                    typeof index.entries !== "object" ||
+                    Array.isArray(index.entries)
+                  )
+                    throw new Error("Invalid Helm index");
+                  return index as HelmIndex;
+                } catch (error) {
+                  // Cache safe failure metadata with the index, including its original deadline.
+                  throw new VersionSourceError(
+                    "Cannot read Helm index",
+                    signal.aborted ? `timeout=${publisherTimeoutMs}ms` : safeFailureDetails(error),
+                  );
+                }
               })(),
             );
           }
@@ -186,18 +218,22 @@ export function createPublisherSources(run: RunCommand = runCommand): VersionSou
         if (!owner || !name || extra) throw new Error("Invalid GitHub package identity");
 
         const pages: TagPage[] = JSON.parse(
-          await run("gh", [
-            "api",
-            "graphql",
-            "--paginate",
-            "--slurp",
-            "-f",
-            `owner=${owner}`,
-            "-f",
-            `name=${name}`,
-            "-f",
-            `query=${tagsQuery}`,
-          ]),
+          await run(
+            "gh",
+            [
+              "api",
+              "graphql",
+              "--paginate",
+              "--slurp",
+              "-f",
+              `owner=${owner}`,
+              "-f",
+              `name=${name}`,
+              "-f",
+              `query=${tagsQuery}`,
+            ],
+            signal,
+          ),
         );
         if (
           !Array.isArray(pages) ||
@@ -218,13 +254,17 @@ export function createPublisherSources(run: RunCommand = runCommand): VersionSou
         );
 
         // Project each page before buffering: release notes/assets can be large.
-        const output = await run("gh", [
-          "api",
-          `repos/${owner}/${name}/releases?per_page=100`,
-          "--paginate",
-          "--jq",
-          "map({tag_name, published_at, prerelease}) | @json",
-        ]);
+        const output = await run(
+          "gh",
+          [
+            "api",
+            `repos/${owner}/${name}/releases?per_page=100`,
+            "--paginate",
+            "--jq",
+            "map({tag_name, published_at, prerelease}) | @json",
+          ],
+          signal,
+        );
         const releases = output
           .split(/\r?\n/)
           .filter(Boolean)
@@ -253,7 +293,7 @@ export function createPublisherSources(run: RunCommand = runCommand): VersionSou
         // Never include CLI output or response bodies, which may contain credentials.
         throw new VersionSourceError(
           `Publisher lookup failed: ${publisherKey(dependency)}`,
-          safeFailureDetails(error),
+          signal.aborted ? `timeout=${publisherTimeoutMs}ms` : safeFailureDetails(error),
         );
       }
     },

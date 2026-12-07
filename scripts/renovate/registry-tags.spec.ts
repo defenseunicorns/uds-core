@@ -85,9 +85,10 @@ async function writeDockerCredentials(host: string) {
 }
 
 async function lookup(host: string) {
-  const sources = createPublisherSources(async (command, args) => {
+  const sources = createPublisherSources(async (command, args, signal) => {
     const { stdout } = await promisify(execFile)(command, args, {
       encoding: "utf8",
+      signal,
       timeout: 15_000,
     });
     return stdout;

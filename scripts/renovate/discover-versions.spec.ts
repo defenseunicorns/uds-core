@@ -921,30 +921,34 @@ describe("discovery command", { timeout: 20_000 }, () => {
 
   it.each([
     {
-      failure: { code: 1, stderr: "HTTP 401 TOP_SECRET raw-response" },
+      failure: { code: 1, stderr: "HTTP 401 sensitive-test-marker raw-response" },
       details: ["exit=1", "http=401"],
     },
     {
-      failure: { code: 1, stderr: "status code: 429 TOP_SECRET raw-response" },
+      failure: { code: 1, stderr: "status code: 429 sensitive-test-marker raw-response" },
       details: ["exit=1", "http=429"],
     },
-    { failure: { code: "ENOENT", stderr: "TOP_SECRET" }, details: ["code=ENOENT"] },
+    { failure: { code: "ENOENT", stderr: "sensitive-test-marker" }, details: ["code=ENOENT"] },
     {
-      failure: { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", stderr: "TOP_SECRET" },
+      failure: { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", stderr: "sensitive-test-marker" },
       details: ["code=ERR_CHILD_PROCESS_STDIO_MAXBUFFER"],
     },
     {
-      failure: { code: null, signal: "SIGTERM", stderr: "TOP_SECRET" },
+      failure: { code: null, signal: "SIGTERM", stderr: "sensitive-test-marker" },
       details: ["signal=SIGTERM"],
     },
     {
-      failure: { code: "TOP_SECRET", signal: "TOP_SECRET", stderr: "TOP_SECRET raw-response" },
+      failure: {
+        code: "sensitive-test-marker",
+        signal: "sensitive-test-marker",
+        stderr: "sensitive-test-marker raw-response",
+      },
       details: ["details unavailable"],
     },
-  ])("logs only safe publisher failure metadata: $details", async ({ failure, details }) => {
+  ])("reports only safe publisher failure metadata: $details", async ({ failure, details }) => {
     const test = await createDiscoveryWorkspace();
     const sources = createPublisherSources(async () => {
-      throw Object.assign(new Error("TOP_SECRET raw-response"), failure);
+      throw Object.assign(new Error("sensitive-test-marker raw-response"), failure);
     });
 
     expect(await test.main([...test.args, "--write-config"], sources)).toBe(2);
@@ -953,16 +957,17 @@ describe("discovery command", { timeout: 20_000 }, () => {
     expect(logs).toContain("Lookup failed docker:example.com/app");
     expect(logs).toContain("command=crane");
     for (const detail of details) expect(logs).toContain(detail);
-    expect(logs).not.toContain("TOP_SECRET");
+    expect(logs).not.toContain("sensitive-test-marker");
     expect(logs).not.toContain("raw-response");
     expect(await readFile(test.configFile, "utf8")).toBe(test.original);
     const result = JSON.parse(await readFile(test.output, "utf8"));
     expect(result.schemaVersion).toBe(2);
     expect(result.families[0].dependencies[0].error).toEqual({
       kind: "lookup-failed",
-      message: "Publisher lookup failed: docker:example.com/app",
+      message: `Publisher lookup failed: docker:example.com/app${details[0] === "details unavailable" ? "" : ` (${details.join(", ")})`}`,
     });
-    expect(JSON.stringify(result)).not.toContain("TOP_SECRET");
+    expect(JSON.stringify(result)).not.toContain("sensitive-test-marker");
+    expect(JSON.stringify(result)).not.toContain("raw-response");
   });
 
   it("reports safe preset failure context without writing outputs", async () => {
@@ -973,9 +978,9 @@ describe("discovery command", { timeout: 20_000 }, () => {
     );
     const original = await readFile(test.configFile, "utf8");
     const sources = createPublisherSources(async () => {
-      throw Object.assign(new Error("TOP_SECRET"), {
+      throw Object.assign(new Error("sensitive-test-marker"), {
         code: 1,
-        stderr: "gh: TOP_SECRET (HTTP 403)",
+        stderr: "gh: sensitive-test-marker (HTTP 403)",
       });
     });
 
@@ -989,7 +994,7 @@ describe("discovery command", { timeout: 20_000 }, () => {
     expect(logs).toContain("command=gh");
     expect(logs).toContain("exit=1");
     expect(logs).toContain("http=403");
-    expect(logs).not.toContain("TOP_SECRET");
+    expect(logs).not.toContain("sensitive-test-marker");
     expect(await readFile(test.configFile, "utf8")).toBe(original);
     await expect(readFile(test.output, "utf8")).rejects.toThrow();
   });
@@ -1017,7 +1022,7 @@ describe("discovery command", { timeout: 20_000 }, () => {
     // Replace publisher I/O only; the real entrypoint still owns files, exit codes, and stderr.
     await writeFile(
       join(bin, "crane"),
-      "#!/bin/sh\nif [ \"$2\" = example.com/other ]; then\n  printf '%s\\n' v1.1.0\n  exit 0\nfi\nprintf '%s\\n' 'HTTP 429 TOP_SECRET raw-response' >&2\nexit 1\n",
+      "#!/bin/sh\nif [ \"$2\" = example.com/other ]; then\n  printf '%s\\n' v1.1.0\n  exit 0\nfi\nprintf '%s\\n' 'HTTP 429 sensitive-test-marker raw-response' >&2\nexit 1\n",
       { mode: 0o700 },
     );
 
@@ -1049,7 +1054,7 @@ describe("discovery command", { timeout: 20_000 }, () => {
     expect(recap).not.toContain("other:");
     expect(result.stderr).toContain(`Discovery report written: ${test.output}`);
     expect(result.stderr).toContain("Config unchanged because discovery failed");
-    expect(result.stderr).not.toContain("TOP_SECRET");
+    expect(result.stderr).not.toContain("sensitive-test-marker");
     expect(result.stderr).not.toContain("raw-response");
     expect(await readFile(test.configFile, "utf8")).toBe(test.original);
   });

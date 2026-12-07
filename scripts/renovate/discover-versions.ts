@@ -243,11 +243,12 @@ async function inspectDependency(
   let publisherReleases: PublisherRelease[];
   try {
     publisherReleases = await lookup(dependency);
-  } catch {
+  } catch (error) {
     const observation = buildDependencyObservation(dependency, flavor, pins, []);
+    const details = safeFailureDetails(error);
     observation.error = {
       kind: "lookup-failed",
-      message: `Publisher lookup failed: ${publisherKey(dependency)}`,
+      message: `Publisher lookup failed: ${publisherKey(dependency)}${details === "details unavailable" ? "" : ` (${details})`}`,
     };
     return observation;
   }

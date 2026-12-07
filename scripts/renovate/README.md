@@ -54,7 +54,9 @@ Pass the Renovate config, not the discovery report. The task uses the same diges
 
 Discovery prints progress and a final summary to stderr: publisher lookup starts and tag or chart-version counts, each family's status and selected release, the discovery-report path, and whether discovery wrote or left config unchanged. Lookup progress appears once per publisher lookup, even when multiple roles share it. On failure, the final recap lists each failed family and affected publishers, failure kinds, and roles. Publishers shared across roles appear once per failure kind in that family's recap.
 
-Publisher and preset failures report the command name or HTTPS transport and available safe metadata: numeric exit codes, recognized HTTP statuses, and known process error codes or termination signals. They do not print raw command output or response bodies; unknown failure details remain unavailable.
+Publisher and preset failures report the command name or HTTPS transport and available safe metadata: numeric exit codes, recognized HTTP statuses, deadline expiry, and known process error codes or termination signals. They do not print raw command output or response bodies; unknown failure details remain unavailable.
+
+Each publisher lookup has a fixed two-minute I/O deadline. GitHub tag and release requests share that budget; Helm index deadlines cover both headers and response-body reads. Discovery closes unused CLI stdin and terminates the spawned CLI process when its deadline expires. A timed-out publisher becomes `lookup-failed`; discovery continues inspecting other members and families, writes diagnostics, and leaves config unchanged. Preset reads use the same budget but remain global failures because discovery cannot evaluate policy without them.
 
 ### Discovery flow
 
@@ -205,6 +207,8 @@ npm test
 ```
 
 Discovery calls GitHub through `gh`, so those tests supply known command responses and check the requests and output parsing. This makes pagination, release dates, prerelease flags, and failure cases repeatable without depending on GitHub availability, credentials, or changing releases. Helm index tests supply controlled HTTPS responses to check chart versions, release dates, shared-index caching, and failures without live publisher access.
+
+Timeout tests launch blocking fixture executables and make real requests to a local HTTP server, then abort controlled deadline signals. They verify process termination, response cancellation, cached timeout diagnostics, and continued inspection without waiting two minutes or contacting live publishers.
 
 Registry adapter tests run the installed `crane` against a local HTTP test server implementing authentication and tag-list endpoints. The server supplies controlled responses; `crane` itself is not mocked. This checks Docker credentials, credential helpers, pagination, and failures without publisher accounts or a full OCI registry implementation.
 
