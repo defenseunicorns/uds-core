@@ -44,11 +44,11 @@ If your bundle uses Registry1 packages, follow these steps before upgrading. Cor
 
 </Steps>
 
-### Known issue: Keycloak dev mode with persistent data
+### Known issue: Keycloak volume permissions during flavor migration
 
-Keycloak can fail to start when switching from Registry1 to upstream with dev mode enabled and an existing data volume. The `uds-config` init container cannot overwrite the persisted realm file and logs `cp: can't create '/opt/keycloak/data/import/realm.json': File exists`.
+When migrating from Registry1 to another flavor, differences in container user IDs and retained-file permissions may prevent Keycloak from starting. This concern applies when dev mode enables persistent working directories or when you explicitly enable persistence through Keycloak Helm values. Production deployments normally leave these directories non-persistent and retain Keycloak state in external PostgreSQL.
 
-If you use dev mode and need to retain its data, back it up and test the switch to your target flavor with a copy of the volume before upgrading. The Keycloak chart defaults to `devMode: true`, so check the effective value in your bundle. Use [external PostgreSQL for production](/getting-started/production/provision-services/), not the embedded H2 database.
+This is an existing limitation, not a regression introduced by this release. If your deployment retains these directories, back up the volumes and test the migration with your target flavor and storage configuration before upgrading.
 
 ## Related documentation
 
