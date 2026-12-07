@@ -12,7 +12,7 @@ UDS Core runs pipelines for different validation goals. These pipelines vary by 
 
 All tests run before release on the release-please PR to validate Core before publishing. Since GitHub Actions opens release PRs, pipelines do not run automatically. Add a milestone to the release PR to start them.
 
-On PRs opened by [Renovate](https://github.com/renovatebot/renovate), pipelines run after the renovate-readiness action/scripts determine the PR is ready and all images have aligned versions. You can also start CI manually by adding the `renovate-ready` label to the PR.
+On PRs opened by [Renovate](https://github.com/renovatebot/renovate), pipelines run after the renovate-readiness action/scripts determine the PR is ready and upstream and Unicorn images have aligned versions. You can also start CI manually by adding the `renovate-ready` label to the PR.
 
 ### Full Core install
 
@@ -86,7 +86,7 @@ When: Nightly and on qualifying pull requests, including release pull requests w
 
 Where: K0s in Docker
 
-What: Standard Core with the development stack, across the `upstream`, `registry1`, and `unicorn` flavors
+What: Standard Core with the development stack, across the `upstream` and `unicorn` flavors
 
 Each flavor uploads a `k0s-node-logs-<flavor>` artifact with container state, K0s process logs, node pod logs, and available CLI logs. Collection runs before cleanup and does not require a working Kubernetes API. The separate `debug-log-k0s-<flavor>` artifact includes cluster diagnostics and test reports when their collection succeeds. Both artifacts have a 30-day retention period.
 
