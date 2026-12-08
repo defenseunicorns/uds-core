@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 > [!IMPORTANT]
 > This changelog only tracks changes across minor versions and is automatically generated, ensuring all commits are captured. The [GitHub Releases](https://github.com/defenseunicorns/uds-core/releases) provide a summary of changes for each release and list all patch releases as well.
 
+## [1.19.0](https://github.com/defenseunicorns/uds-core/compare/v1.18.0...v1.19.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* Registry1 packages are no longer published. Existing users must select a supported flavor, obtain registry access, and validate migration before upgrading.
+
+### Features
+
+* retire Registry1 flavor ([b9b8d6c](https://github.com/defenseunicorns/uds-core/commit/b9b8d6ce889150bbfead2246ae8c3c1a34578fc1))
+
+
+### Bug Fixes
+
+* **ci:** remove unsupported Zarf progress flag ([#3274](https://github.com/defenseunicorns/uds-core/issues/3274)) ([0aa2360](https://github.com/defenseunicorns/uds-core/commit/0aa23605888f707619d3d7b1081955a8b5189445))
+
+
+### Miscellaneous
+
+* 1.19 release notes ([#3295](https://github.com/defenseunicorns/uds-core/issues/3295)) ([d44f5c6](https://github.com/defenseunicorns/uds-core/commit/d44f5c6e6d0a7d19a1098ca39ec872c1ae50d202))
+* **certs:** update CA certificate bundle ([#3282](https://github.com/defenseunicorns/uds-core/issues/3282)) ([ce14105](https://github.com/defenseunicorns/uds-core/commit/ce14105d7ce2a38660dfae0e43d794ae18dc620f))
+
+
+### Documentation
+
+* clarifying flavors ([#3296](https://github.com/defenseunicorns/uds-core/issues/3296)) ([809cf56](https://github.com/defenseunicorns/uds-core/commit/809cf56c588556ea980fb2554628ed0f29183756))
+
 ## [1.18.0](https://github.com/defenseunicorns/uds-core/compare/v1.17.0...v1.18.0) (2026-12-01)
 
 
