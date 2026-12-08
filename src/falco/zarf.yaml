@@ -35,21 +35,6 @@ components:
     description: "Deploy Falco"
     required: true
     only:
-      flavor: registry1
-    import:
-      path: common
-    charts:
-      - name: falco
-        valuesFiles:
-          - values/registry1-values.yaml
-    images:
-      - registry1.dso.mil/ironbank/opensource/falcosecurity/falco:0.45.2
-      - registry1.dso.mil/ironbank/opensource/falcosecurity/falcosidekick:2.35.1
-
-  - name: falco
-    description: "Deploy Falco"
-    required: true
-    only:
       flavor: unicorn
     import:
       path: common

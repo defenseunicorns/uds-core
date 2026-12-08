@@ -9,14 +9,6 @@ inputs:
     description: "GITHUB_TOKEN"
     required: false
     default: ''
-  registry1Username:
-    description: "IRON_BANK_ROBOT_USERNAME"
-    required: false
-    default: ''
-  registry1Password:
-    description: "IRON_BANK_ROBOT_PASSWORD"
-    required: false
-    default: ''
   chainguardIdentity:
     description: "ID for Chainguard Identity"
     required: false
@@ -27,14 +19,6 @@ runs:
   steps:
     - name: Setup Tools
       uses: ./.github/actions/setup-tools
-
-    - name: Iron Bank Login
-      if: ${{ inputs.registry1Username != '' && inputs.registry1Password != '' }}
-      env:
-        REGISTRY_USERNAME: ${{ inputs.registry1Username }}
-        REGISTRY_PASSWORD: ${{ inputs.registry1Password }}
-      run: echo "${{ env.REGISTRY_PASSWORD }}" | uds zarf tools registry login -u "${{ env.REGISTRY_USERNAME }}" --password-stdin registry1.dso.mil
-      shell: bash
 
     - name: GHCR Login
       if: ${{ inputs.ghToken != '' }}
@@ -53,4 +37,7 @@ runs:
       if: ${{ inputs.chainguardIdentity != '' }}
       uses: chainguard-dev/setup-chainctl@bfe7503a12660737d9d66d02d2610a399d804316 # v0.6.0
       with:
+        # Pin to avoid checksum mismatches when the latest release changes.
+        # renovate: datasource=custom.chainctl depName=chainctl versioning=semver extractVersion=^\s*version\s+"(?<version>\d+\.\d+\.\d+)"$
+        version: 0.2.422
         identity: ${{ inputs.chainguardIdentity }}

@@ -8,7 +8,7 @@ variables:
   - name: VERSION
     description: "The version of the packages to deploy"
     # x-release-please-start-version
-    default: "1.17.0"
+    default: "1.19.0"
     # x-release-please-end
   - name: FLAVOR
     default: upstream
@@ -50,9 +50,6 @@ tasks:
           fi
 
           PACKAGES="${{ .inputs.packages }}"
-          if [ "${FLAVOR}" = "registry1" ]; then
-            PACKAGES=$(echo "${PACKAGES}" | sed -E 's/(^|,)core_portal(,|$)/\1/' | sed -E 's/,+/,/g; s/^,//; s/,$//')
-          fi
           if [ -n "${PACKAGES}" ]; then
             set -- "$@" --packages "${PACKAGES}" --force
           fi

@@ -14,9 +14,10 @@ includes:
   - test-resources: ../src/test/tasks.yaml
   - base-layer: ../packages/base/tasks.yaml
   - idam-layer: ../packages/identity-authorization/tasks.yaml
-  - common-setup: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.33.1/tasks/setup.yaml
+  - common-setup: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.34.1/tasks/setup.yaml
   - private-pki: ../test/playwright/private-pki/tasks.yaml
   - trust-bundle: ../test/vitest/trust-bundle/tasks.yaml
+  - velero: ../src/velero/tasks.yaml
 
 tasks:
   - name: base
@@ -126,7 +127,7 @@ tasks:
         dir: test/playwright
         cmd: |
           # renovate: datasource=docker depName=mcr.microsoft.com/playwright versioning=docker
-          docker run --rm --ipc=host --net=host -e FULL_CORE="true" -e FLAVOR="${FLAVOR}" -e VALIDATE_PASSTHROUGH="${{ .inputs.validate_passthrough }}" -e DOMAIN="${DOMAIN:-uds.dev}" --mount type=bind,source="$(pwd)",target=/app mcr.microsoft.com/playwright:v1.65.0-noble sh -c " \
+          docker run --rm --ipc=host --net=host -e FULL_CORE="true" -e FLAVOR="${FLAVOR}" -e VALIDATE_PASSTHROUGH="${{ .inputs.validate_passthrough }}" -e DOMAIN="${DOMAIN:-uds.dev}" --mount type=bind,source="$(pwd)",target=/app mcr.microsoft.com/playwright:v1.65.1-noble sh -c " \
             cd app && \
             npm ci && \
             npx playwright test \
@@ -231,7 +232,7 @@ tasks:
           ./uds zarf package deploy "$PKG" \
             --values test/values/k3d-standard/values.yaml \
             --components "*" \
-            --confirm --no-progress
+            --confirm
       - task: validate-packages
       - task: e2e-tests
 
@@ -337,6 +338,7 @@ tasks:
         with:
           configFile: ${{ .inputs.configFile }}
           packages: core_crds,core_base,core_identity_authorization,core_logging,core_monitoring,core_runtime_security,core_backup_restore,core_portal,core_metrics_server
+      - task: velero:check-upgraded-crd
       - task: validate-packages
       - task: e2e-tests
         # TODO: Remove this override once Fleet admin realm updates are included in a released Core baseline.
@@ -359,6 +361,7 @@ tasks:
       - task: deploy:k3d-standard-bundle-upgrade
         with:
           configFile: ${{ .inputs.configFile }}
+      - task: velero:check-upgraded-crd
       - task: validate-packages
       - task: e2e-tests
         # TODO: Remove this override once Fleet admin realm updates are included in a released Core baseline.

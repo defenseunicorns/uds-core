@@ -1,13 +1,10 @@
 # Copyright 2024-2026 Defense Unicorns
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
-includes:
-  - common-lint: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.33.1/tasks/lint.yaml
-
 variables:
   - name: VELERO_CRD_VERSION
-    # renovate: datasource=helm depName=velero versioning=helm registryUrl=https://vmware-tanzu.github.io/helm-charts
-    default: "12.2.1"  # Helm chart version, not app version
+    # renovate: datasource=github-tags depName=velero-io/velero
+    default: "v1.19.0"  # Application release, independent of the Helm chart version
 
 tasks:
   - name: validate
@@ -124,33 +121,28 @@ tasks:
     actions:
       - description: "Run Velero E2E tests"
 
-  - name: update-crds
-    description: "Update Velero CRDs from upstream"
+  - name: check-upgraded-crd
+    description: Verify the upgraded API accepts and retains the Velero Backup type
     actions:
-      - description: "Download Velero CRDs from upstream"
-        shell:
-          linux: bash
+      - description: Check the Backup type with a server-side dry run
         cmd: |
-          CHART_DIR="src/velero/chart/templates"
-          BASE_URL="https://raw.githubusercontent.com/vmware-tanzu/helm-charts/refs/tags/velero-${VELERO_CRD_VERSION}/charts/velero/crds"
-
-          echo "Updating Velero CRDs to version ${VELERO_CRD_VERSION}"
-
-          # Fetch list of CRD files from GitHub API
-          echo "Fetching CRD list from upstream..."
-          CRD_FILES=$(curl -sSL "https://api.github.com/repos/vmware-tanzu/helm-charts/contents/charts/velero/crds?ref=velero-${VELERO_CRD_VERSION}" | uds zarf tools yq '.[].name')
-
-          if [ -z "$CRD_FILES" ]; then
-            echo "Error: Could not fetch CRD list from upstream"
+          backup_type=$(uds zarf tools kubectl create --dry-run=server --validate=strict -o jsonpath='{.spec.backupType}' -f - <<'EOF'
+          apiVersion: velero.io/v1
+          kind: Backup
+          metadata:
+            generateName: velero-upgrade-schema-
+            namespace: velero
+          spec:
+            backupType: Full
+          EOF
+          ) || exit 1
+          if [ "$backup_type" != Full ]; then
+            echo "ERROR: Velero Backup API returned backupType '$backup_type'; expected 'Full'" >&2
             exit 1
           fi
+          echo "Velero Backup API retained spec.backupType: $backup_type"
 
-          # Download each CRD
-          for crd_file in $CRD_FILES; do
-            echo "Downloading ${crd_file}"
-            curl -sSL "${BASE_URL}/${crd_file}" -o "${CHART_DIR}/crds/${crd_file}"
-          done
-
-          echo "Successfully updated $(echo "$CRD_FILES" | wc -w) CRDs"
-      - description: "Add License Headers to CRDs"
-        task: common-lint:fix-license
+  - name: update-crds
+    description: Update Velero CRDs from the pinned application release
+    actions:
+      - cmd: bash src/velero/crds.sh update src/velero

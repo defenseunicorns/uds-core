@@ -28,19 +28,6 @@ components:
   - name: metrics-server
     required: false
     only:
-      flavor: registry1
-    import:
-      path: common
-    charts:
-      - name: metrics-server
-        valuesFiles:
-          - "values/registry1-values.yaml"
-    images:
-      - registry1.dso.mil/ironbank/opensource/kubernetes-sigs/metrics-server:v0.9.1
-
-  - name: metrics-server
-    required: false
-    only:
       flavor: unicorn
     import:
       path: common
