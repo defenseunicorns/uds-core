@@ -14,7 +14,8 @@ data "aws_ami" "eks_bottlerocket_ami" {
     name = "name"
     values = [
       # TODO(https://github.com/defenseunicorns/uds-core/issues/2490): Restore the FIPS AMI and
-      # ami_type after the Registry1 Istio CNI supports Go FIPS 140-3.
+      # ami_type after validating Istio CNI pod networking for upstream and unicorn on nodes
+      # running Go's native FIPS 140-3 mode.
       "bottlerocket-aws-k8s-${var.kubernetes_version}-x86_64-${local.bottlerocket_ami_version}-*"
     ]
   }
