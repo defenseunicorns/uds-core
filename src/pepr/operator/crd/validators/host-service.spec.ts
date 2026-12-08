@@ -6,7 +6,11 @@ import { kind, PeprValidateRequest } from "pepr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Direction, IstioVirtualService, Phase, UDSPackage } from "..";
 import { hostPackage } from "../../fixtures/host-authentication";
-import { protectedServiceError, validateHostService } from "./host-service";
+import {
+  validateHostService,
+  validateHostServices,
+  validateProtectedService,
+} from "./host-service";
 
 const { read } = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("pepr", async importOriginal => ({
@@ -91,6 +95,15 @@ describe("host-protected Services", () => {
     );
   });
 
+  it("allows a missing protected Service at admission and reports it during reconciliation", async () => {
+    read.mockReturnValueOnce({ items: [] });
+    await expect(validateHostServices(pkg, "admission")).resolves.toBeUndefined();
+    read.mockReturnValueOnce({ items: [] });
+    await expect(validateHostServices(pkg, "reconcile")).resolves.toBe(
+      "Host authentication requires Service web to exist",
+    );
+  });
+
   it("rejects an incompatible Service created after its Package", async () => {
     delete pkg.status;
     pkg.spec!.network!.allow = [
@@ -135,20 +148,74 @@ describe("host-protected Services", () => {
     expect(await validateHostService(request(svc("web", green), svc("web", blue)))).toBe("allow");
   });
 
-  it("requires a selector-backed Service with the declared TCP port", () => {
+  it("returns explicit failures for protected Service validation", () => {
     const exposure = pkg.spec!.network!.expose![0];
     const service = svc("web", blue);
+
+    expect(validateProtectedService(pkg, exposure)).toMatchObject({
+      ok: false,
+      code: "service-not-found",
+    });
+
     service.spec!.type = "ExternalName";
-    expect(protectedServiceError(pkg, exposure, service)).toMatch(/selector-backed/);
+    expect(validateProtectedService(pkg, exposure, service)).toMatchObject({
+      ok: false,
+      code: "external-name-service",
+    });
+
     service.spec!.type = "ClusterIP";
+    service.spec!.selector = {};
+    expect(validateProtectedService(pkg, exposure, service)).toMatchObject({
+      ok: false,
+      code: "selector-missing",
+    });
+
+    service.spec!.selector = { app: "another" };
+    expect(validateProtectedService(pkg, exposure, service)).toMatchObject({
+      ok: false,
+      code: "selector-mismatch",
+      message: expect.stringContaining(
+        'Service web selector {"app":"another"} must include Package exposure selector {"app":"web"}',
+      ),
+    });
+
+    service.spec!.selector = blue;
     service.spec!.ports = [{ port: 80, protocol: "UDP" }];
-    expect(protectedServiceError(pkg, exposure, service)).toMatch(/TCP port/);
+    expect(validateProtectedService(pkg, exposure, service)).toMatchObject({
+      ok: false,
+      code: "tcp-port-missing",
+    });
+
     service.spec!.ports = [{ port: 80, targetPort: 8080 }];
-    expect(protectedServiceError(pkg, exposure, service)).toMatch(/target port/);
-    expect(protectedServiceError(pkg, { ...exposure, targetPort: 8080 }, service)).toBeUndefined();
-    expect(
-      protectedServiceError(pkg, { ...exposure, selector: { app: "another" } }, service),
-    ).toMatch(/selector labels/);
+    expect(validateProtectedService(pkg, exposure, service)).toMatchObject({
+      ok: false,
+      code: "target-port-mismatch",
+      message: expect.stringContaining(
+        "Service web port 80 has targetPort 8080, but the Package exposure expects targetPort 80",
+      ),
+    });
+    expect(validateProtectedService(pkg, { ...exposure, targetPort: 8080 }, service)).toEqual({
+      ok: true,
+      selector: blue,
+    });
+
+    const previous = svc("web", blue);
+    previous.spec!.ports = [{ port: 80, targetPort: "http" }];
+    service.spec!.ports = [{ port: 80, targetPort: "admin" }];
+    expect(validateProtectedService(pkg, exposure, service, previous)).toMatchObject({
+      ok: false,
+      code: "named-target-port-changed",
+      message: expect.stringContaining("targetPort from http to admin"),
+    });
+
+    pkg.spec!.network!.allow = [
+      { direction: Direction.Ingress, selector: { ...blue, tier: "frontend" } },
+    ];
+    service.spec!.ports = [{ port: 80 }];
+    expect(validateProtectedService(pkg, exposure, service)).toMatchObject({
+      ok: false,
+      code: "ambient-ingress-selector-conflict",
+    });
   });
 
   it("allows named target ports and denies rebinding a protected port to a different name", async () => {
@@ -157,6 +224,6 @@ describe("host-protected Services", () => {
     expect(await validateHostService(request(service))).toBe("allow");
     const changed = structuredClone(service);
     changed.spec!.ports![0].targetPort = "admin";
-    expect(await validateHostService(request(changed, service))).toMatch(/Withdraw.*target port/);
+    expect(await validateHostService(request(changed, service))).toMatch(/Withdraw.*targetPort/);
   });
 });

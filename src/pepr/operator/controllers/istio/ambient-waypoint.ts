@@ -5,9 +5,10 @@
 
 import { a, K8s, kind } from "pepr";
 import { K8sGateway, K8sGatewayFromType, UDSPackage } from "../../crd";
+import { hostAuthSelectorConflict } from "../../crd/validators/host-authentication";
 import { Mode, Sso } from "../../crd/generated/package-v1alpha1";
 import { PackageStore } from "../packages/package-store";
-import { getAuthserviceClients, getHostExposure, getOwnerRef } from "../utils";
+import { getHostExposure, getOwnerRef } from "../utils";
 import {
   ambientEgressNamespace,
   getSharedAnnotationKey,
@@ -241,35 +242,27 @@ async function findMatchingAuthserviceClient(
   labels: Record<string, string>,
   incomingService?: a.Service,
 ): Promise<Sso | undefined> {
-  const candidates = getAuthserviceClients(pkg)
-    .map(client => ({ client, exposure: getHostExposure(pkg, client) }))
-    .filter(({ client, exposure }) => {
-      const selector = exposure?.selector ?? client.enableAuthserviceSelector;
-      return (
-        selector != null &&
-        (incomingService
-          ? serviceMatchesSelector(incomingService, selector)
-          : matchesLabels(labels, selector))
-      );
-    });
-  const hostCandidates = candidates.filter(({ exposure }) => exposure);
-  const liveServices = hostCandidates.some(
-    ({ exposure }) => incomingService?.metadata?.name !== exposure?.service,
-  )
-    ? (await K8s(a.Service).InNamespace(pkg.metadata!.namespace!).Get()).items
-    : [];
+  const clients = pkg.spec?.sso ?? [];
+  const selectorConflict = hostAuthSelectorConflict(clients);
+  if (selectorConflict) throw new Error(selectorConflict);
 
-  return candidates.find(({ client, exposure }) => {
-    const selector = exposure
-      ? incomingService?.metadata?.name === exposure.service
-        ? incomingService?.spec?.selector
-        : liveServices.find(svc => svc.metadata?.name === exposure.service)?.spec?.selector
-      : client.enableAuthserviceSelector;
-    if (selector == null || (exposure && Object.keys(selector).length === 0)) return false;
-    return incomingService
-      ? serviceMatchesSelector(incomingService, selector)
-      : matchesLabels(labels, selector);
-  })?.client;
+  let liveServices: a.Service[] | undefined;
+  for (const client of clients) {
+    const exposure = getHostExposure(pkg, client);
+    const selector = exposure?.selector ?? client.enableAuthserviceSelector;
+    if (selector == null || !matchesLabels(labels, selector)) continue;
+    if (!exposure) return client;
+
+    let protectedService =
+      incomingService?.metadata?.name === exposure.service ? incomingService : undefined;
+    if (!protectedService) {
+      liveServices ??= (await K8s(a.Service).InNamespace(pkg.metadata!.namespace!).Get()).items;
+      protectedService = liveServices.find(svc => svc.metadata?.name === exposure.service);
+    }
+    const protectedSelector = protectedService?.spec?.selector;
+    if (!protectedSelector || Object.keys(protectedSelector).length === 0) continue;
+    if (matchesLabels(labels, protectedSelector)) return client;
+  }
 }
 
 /**

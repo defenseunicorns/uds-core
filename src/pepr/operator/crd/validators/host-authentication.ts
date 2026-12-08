@@ -9,6 +9,18 @@ import { validateNativeAuthExceptions } from "../../controllers/keycloak/authser
 import { Mode } from "../generated/package-v1alpha1";
 import { isHostProbePath } from "../../controllers/keycloak/authservice/host-probe-paths";
 
+export function hostAuthSelectorConflict(clients: Sso[]): string | undefined {
+  if (
+    clients.some(
+      client =>
+        client.authservice?.host?.exposeHost !== undefined &&
+        client.enableAuthserviceSelector !== undefined,
+    )
+  ) {
+    return "enableAuthserviceSelector cannot be combined with authservice.host.exposeHost";
+  }
+}
+
 function callbackConflict(client: Sso, callback: URL) {
   const routes = [...(client.redirectUris ?? [])];
   if (client.protocol === "saml") {
@@ -37,6 +49,8 @@ function callbackConflict(client: Sso, callback: URL) {
 export function validateHostAuthentication(pkg: UDSPackage): string | undefined {
   const hosts = pkg.spec?.network?.expose ?? [];
   const clients = pkg.spec?.sso ?? [];
+  const selectorConflict = hostAuthSelectorConflict(clients);
+  if (selectorConflict) return selectorConflict;
   const protectedHosts = new Set<string>();
   for (const browser of clients.filter(client => client.authservice)) {
     const host = browser.authservice!.host!.exposeHost;
@@ -74,7 +88,6 @@ export function validateHostAuthentication(pkg: UDSPackage): string | undefined 
     }
     const fqdn = getFqdn(expose);
     if (
-      browser.enableAuthserviceSelector ||
       browser.publicClient ||
       browser.protocol === "saml" ||
       browser.standardFlowEnabled === false ||

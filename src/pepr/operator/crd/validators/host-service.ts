@@ -13,26 +13,73 @@ import { validateHostAuthentication } from "./host-authentication";
 const tcpPort = (service: kind.Service | undefined, port?: number) =>
   service?.spec?.ports?.find(p => p.port === port && (p.protocol ?? "TCP") === "TCP");
 
-export function protectedServiceError(
+export type ProtectedServiceErrorCode =
+  | "service-not-found"
+  | "external-name-service"
+  | "selector-missing"
+  | "selector-mismatch"
+  | "tcp-port-missing"
+  | "target-port-mismatch"
+  | "named-target-port-changed"
+  | "ambient-ingress-selector-conflict";
+
+export type ProtectedServiceResult =
+  | { ok: true; selector: Record<string, string> }
+  | { ok: false; code: ProtectedServiceErrorCode; message: string };
+
+const invalid = (code: ProtectedServiceErrorCode, message: string): ProtectedServiceResult => ({
+  ok: false,
+  code,
+  message,
+});
+
+export function validateProtectedService(
   pkg: UDSPackage,
   expose: Expose,
   service?: kind.Service,
   previousService?: kind.Service,
-) {
+): ProtectedServiceResult {
+  if (!service)
+    return invalid(
+      "service-not-found",
+      `Host authentication requires Service ${expose.service} to exist`,
+    );
+  if (service.spec?.type === "ExternalName")
+    return invalid(
+      "external-name-service",
+      `Host authentication cannot protect ExternalName Service ${expose.service}; use a selector-backed Service`,
+    );
+
   const selector = service?.spec?.selector;
-  if (service?.spec?.type === "ExternalName" || !selector || !Object.keys(selector).length)
-    return `Host authentication requires a selector-backed Service for ${expose.service}`;
+  if (!selector || !Object.keys(selector).length)
+    return invalid(
+      "selector-missing",
+      `Host authentication requires Service ${expose.service} to have a non-empty pod selector`,
+    );
   if (!Object.entries(expose.selector ?? {}).every(([key, value]) => selector[key] === value))
-    return `Service ${expose.service} must include the Package exposure's selector labels`;
+    return invalid(
+      "selector-mismatch",
+      `Service ${expose.service} selector ${JSON.stringify(selector)} must include Package exposure selector ${JSON.stringify(expose.selector ?? {})}`,
+    );
   const port = tcpPort(service, expose.port);
-  if (!port) return `Service ${expose.service} must expose TCP port ${expose.port}`;
+  if (!port)
+    return invalid(
+      "tcp-port-missing",
+      `Service ${expose.service} must expose TCP port ${expose.port}`,
+    );
   const targetPort = port.targetPort ?? port.port;
   // Named ports resolve per pod. Sidecar checks the configured numeric port at the workload.
   if (typeof targetPort === "number" && targetPort !== (expose.targetPort ?? expose.port))
-    return `Service ${expose.service} target port must match the Package exposure`;
+    return invalid(
+      "target-port-mismatch",
+      `Service ${expose.service} port ${expose.port} has targetPort ${targetPort}, but the Package exposure expects targetPort ${expose.targetPort ?? expose.port}`,
+    );
   const previousPort = tcpPort(previousService, expose.port);
   if (typeof targetPort === "string" && previousPort && previousPort.targetPort !== targetPort)
-    return `Withdraw the protected Package exposure before changing Service ${expose.service} to a different named target port`;
+    return invalid(
+      "named-target-port-changed",
+      `Withdraw the protected Package exposure before changing Service ${expose.service} targetPort from ${previousPort.targetPort ?? previousPort.port} to ${targetPort}`,
+    );
 
   if (pkg.spec?.network?.serviceMesh?.mode !== Mode.Sidecar) {
     const incompatible = (pkg.spec?.network?.allow ?? []).findIndex(
@@ -43,8 +90,12 @@ export function protectedServiceError(
         !matchesLabels(selector, rule.selector ?? {}),
     );
     if (incompatible >= 0)
-      return `Ambient host authentication requires network.allow[${incompatible}].selector to cover the full selector of Service ${expose.service}`;
+      return invalid(
+        "ambient-ingress-selector-conflict",
+        `Ambient host authentication requires network.allow[${incompatible}].selector to cover the full selector of Service ${expose.service}`,
+      );
   }
+  return { ok: true, selector };
 }
 
 export async function validateHostServices(pkg: UDSPackage, mode: "admission" | "reconcile") {
@@ -59,9 +110,9 @@ export async function validateHostServices(pkg: UDSPackage, mode: "admission" | 
   for (const expose of targets) {
     const service = items.find(s => s.metadata?.name === expose.service);
     if (!service && mode === "admission") continue;
-    const serviceError = protectedServiceError(pkg, expose, service);
-    if (serviceError) return serviceError;
-    const selector = service!.spec!.selector!;
+    const validation = validateProtectedService(pkg, expose, service);
+    if (!validation.ok) return validation.message;
+    const { selector } = validation;
 
     for (const other of pkg.spec?.network?.expose ?? []) {
       if (other === expose || !other.service) continue;
@@ -142,8 +193,8 @@ export async function validateHostService(req: PeprValidateRequest<kind.Service>
       return req.Deny(`Wait for the Package to withdraw the protected route to Service ${name}`);
     if (deleting) continue;
     if (target) {
-      const error = protectedServiceError(pkg, target, service, old);
-      if (error) return req.Deny(error);
+      const validation = validateProtectedService(pkg, target, service, old);
+      if (!validation.ok) return req.Deny(validation.message);
       const client = clients.find(client => client.authservice!.host!.exposeHost === target.host)!;
       const previousSelector = old
         ? old.spec?.selector

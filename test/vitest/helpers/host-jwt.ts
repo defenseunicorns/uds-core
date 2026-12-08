@@ -5,7 +5,7 @@
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
 /** Disposable identity for testing each verifier independently of Keycloak. */
-export function testIdentity(issuer: string, clientId: string) {
+export function createJwtTestIdentity(issuer: string, clientId: string) {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const kid = randomUUID();
   const jwks = JSON.stringify({

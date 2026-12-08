@@ -242,6 +242,27 @@ describe("reconcileService and reconcilePod", () => {
     vi.clearAllMocks();
   });
 
+  it("rejects mixed stored host and legacy clients before matching an earlier client", async () => {
+    const selector = { app: "web" };
+    const pkg = createMockPackage("test-pkg", selector, "ambient", [
+      { clientId: "legacy", name: "legacy", enableAuthserviceSelector: selector },
+      {
+        clientId: "host",
+        name: "host",
+        enableAuthserviceSelector: {},
+        authservice: { host: { exposeHost: "app" } },
+      },
+    ]);
+    pkg.spec!.network!.expose = [{ host: "app", service: "protected", port: 80, selector }];
+    vi.mocked(PackageStore.getPackageByNamespace).mockReturnValue(pkg);
+
+    await expect(reconcilePod(createMockPod(selector))).rejects.toThrow(
+      "enableAuthserviceSelector cannot be combined with authservice.host.exposeHost",
+    );
+    expect(mockGet).not.toHaveBeenCalled();
+    expect(mockPatch).not.toHaveBeenCalled();
+  });
+
   it.each(testCases)(
     "$name - should add waypoint labels when matching package exists",
     async ({ createResource, expectedLabels, name }) => {

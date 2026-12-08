@@ -63,6 +63,15 @@ it("rejects missing or duplicate host references", () => {
   pkg.spec!.network!.expose = [];
   expect(validateHostAuthentication(pkg)).toMatch(/exposeHost/);
 });
+it.each<Record<string, string>>([{}, { app: "web" }])(
+  "rejects host authentication combined with enableAuthserviceSelector %j",
+  selector => {
+    browser.enableAuthserviceSelector = selector;
+    expect(validateHostAuthentication(pkg)).toBe(
+      "enableAuthserviceSelector cannot be combined with authservice.host.exposeHost",
+    );
+  },
+);
 it("rejects a shared Ambient waypoint", () => {
   pkg.spec!.sso!.push({
     name: "legacy",

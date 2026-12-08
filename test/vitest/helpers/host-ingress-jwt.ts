@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 import { expect, vi } from "vitest";
-import { testIdentity } from "./host-jwt";
+import { createJwtTestIdentity } from "./host-jwt";
 import { hostAuthenticationFixture, wireHostRequest } from "./host-authentication";
 
 /** Exercise the deployed post-Authservice verifier with disposable signing keys.
@@ -27,7 +27,7 @@ export async function checkIngressJwt(fixture: ReturnType<typeof hostAuthenticat
   const verifier = structuredClone(original);
   const route = original.name.slice("uds.host-jwt.".length);
   const provider = verifier.typed_config.providers.browser;
-  const { jwks, token: jwt } = testIdentity(provider.issuer, clientId);
+  const { jwks, token: jwt } = createJwtTestIdentity(provider.issuer, clientId);
   provider.local_jwks = { inline_string: jwks };
   delete provider.remote_jwks;
   const host = new URL(origin).hostname;

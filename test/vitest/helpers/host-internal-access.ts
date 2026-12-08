@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 import { expect, vi } from "vitest";
-import { testIdentity } from "./host-jwt";
+import { createJwtTestIdentity } from "./host-jwt";
 import { Direction } from "../../../src/pepr/operator/crd/generated/package-v1alpha1";
 import { hostAuthenticationFixture, kubectl } from "./host-authentication";
 
@@ -236,7 +236,7 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
     ).items[0];
     expect(authentication).toBeDefined();
     const jwtRule = { ...authentication!.spec.jwtRules[0] };
-    const identity = testIdentity(jwtRule.issuer, fixture.browser);
+    const identity = createJwtTestIdentity(jwtRule.issuer, fixture.browser);
     const jwt = (changes?: Record<string, unknown>, unsigned = false) =>
       "Bearer " + identity.token(changes, unsigned);
     delete jwtRule.jwksUri;
