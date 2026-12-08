@@ -10,13 +10,13 @@ import { Steps } from "@astrojs/starlight/components";
 > [!NOTE]
 > For general upgrade procedures, see the [Upgrade Overview](/operations/upgrades/overview/).
 
-UDS Core 1.19.0 retires the Registry1 flavor. If your bundle uses Registry1 packages, choose a supported flavor and test the switch before upgrading. This release also removes two QuoVadis roots from the bundled public certificate authority (CA) trust store.
+UDS Core 1.19.0 ends support for the Registry1 flavor in new releases and snapshots. If your bundle uses Registry1 packages, choose `unicorn` or `upstream` and test the switch before upgrading. This release also removes two QuoVadis roots from the bundled public certificate authority (CA) trust store.
 
 ## ⚠ Breaking changes
 
 | Change | Impact | Action required |
 | --- | --- | --- |
-| [Registry1 retirement](https://github.com/defenseunicorns/uds-core/pull/3292) | New releases and snapshots publish only `unicorn` and `upstream` packages. Bundles that reference `<version>-registry1` cannot pull 1.19 packages. | [Review flavor access and test the switch](#pre-upgrade-steps) before upgrading. |
+| [Registry1 retirement](https://github.com/defenseunicorns/uds-core/pull/3292) | New releases and snapshots publish only `unicorn` and `upstream` packages. Bundles that reference `<version>-registry1` cannot pull 1.19 packages. | [Choose a flavor and test the switch](#pre-upgrade-steps) before upgrading. |
 
 ## Notable features
 
@@ -34,9 +34,13 @@ If your bundle uses Registry1 packages, follow these steps before upgrading. Cor
 
 <Steps>
 
-1. **Choose a supported flavor and verify registry access**
+1. **Choose a flavor**
 
-   The `unicorn` flavor is the supported option for production and requires a Defense Unicorns support agreement. If you run Registry1 in production and do not have access to `unicorn`, [contact Defense Unicorns](https://www.defenseunicorns.com/contact) for more information. Use `upstream` only for non-production deployments. Confirm you can pull the packages for your target flavor before changing your bundle.
+   Defense Unicorns curates and patches images for the `unicorn` flavor to maintain a near-zero count of known vulnerabilities (CVEs). The flavor includes FIPS-validated cryptographic modules. Defense Unicorns makes `unicorn` packages available through its support agreements.
+
+   The public `upstream` flavor uses images from the open source projects that UDS Core builds on.
+
+   Use the CVE counts in the [UDS Registry](https://registry.defenseunicorns.com/repo/airgap-store/core/versions) to compare package versions against your deployment requirements.
 
 2. **Update and test your bundle**
 
