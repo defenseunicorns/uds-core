@@ -37,4 +37,7 @@ runs:
       if: ${{ inputs.chainguardIdentity != '' }}
       uses: chainguard-dev/setup-chainctl@bfe7503a12660737d9d66d02d2610a399d804316 # v0.6.0
       with:
+        # Pin to avoid checksum mismatches when the latest release changes.
+        # renovate: datasource=custom.chainctl depName=chainctl versioning=semver extractVersion=^\s*version\s+"(?<version>\d+\.\d+\.\d+)"$
+        version: 0.2.422
         identity: ${{ inputs.chainguardIdentity }}
