@@ -698,36 +698,71 @@ describe("reconcileExistingResources", () => {
     expect(mockPatch).not.toHaveBeenCalled();
   });
 
-  it("enrolls matching host Services and Pods without monitoring", async () => {
+  it("uses the protected Service selector for host Service and Pod enrollment", async () => {
+    const exposureSelector = { app: "web" };
+    const serviceSelector = { ...exposureSelector, version: "v1" };
     const client = {
-      ...ssoClient,
+      clientId: "test-client",
+      name: "test-sso",
       authservice: { host: { exposeHost: "app" } },
     };
-    const pkg = createMockPackage("test-pkg", selector, "ambient", [client]);
-    pkg.spec!.network!.expose = [{ host: "app", service: "test-svc", port: 80, selector }];
-    // Mock K8s.Get for services and pods
-    const mockService = createMockService(selector);
-    const mockPod = createMockPod(selector);
-    mockGet
-      .mockResolvedValueOnce({
-        items: [
-          mockService,
-          createMockService({ ...selector, version: "v1" }),
-          createMockService({ app: "other" }),
-        ],
-      })
-      .mockResolvedValueOnce({ items: [mockPod, createMockPod({ app: "other" })] });
-    mockPatch.mockResolvedValue(undefined);
-
-    await reconcileExistingResources(pkg, client, waypointName);
-    expect(mockPatch).toHaveBeenCalledTimes(3);
+    const pkg = createMockPackage("test-pkg", {}, "ambient", [client]);
+    pkg.spec!.network!.expose = [
+      { host: "app", service: "protected", port: 80, selector: exposureSelector },
+    ];
     vi.mocked(PackageStore.getPackageByNamespace).mockReturnValue(pkg);
-    const alias = createMockService({ ...selector, version: "v1" });
-    alias.metadata!.name = "internal-alias";
-    await reconcileService(alias);
-    await reconcilePod(mockPod);
-    for (const resource of [alias, mockPod])
-      expect(resource.metadata?.labels?.["istio.io/use-waypoint"]).toBe(waypointName);
+
+    const protectedService = createMockService(serviceSelector);
+    protectedService.metadata!.name = "protected";
+    const siblingService = createMockService(serviceSelector);
+    siblingService.metadata!.name = "sibling-v1";
+    const v2Service = createMockService({ ...exposureSelector, version: "v2" });
+    v2Service.metadata!.name = "sibling-v2";
+    const v1Pod = createMockPod(serviceSelector);
+    const v2Pod = createMockPod({ ...exposureSelector, version: "v2" });
+    const resolvedPackage = structuredClone(pkg);
+    resolvedPackage.spec!.network!.expose![0].selector = serviceSelector;
+    mockGet
+      .mockResolvedValueOnce({ items: [protectedService, siblingService, v2Service] })
+      .mockResolvedValueOnce({ items: [v1Pod, v2Pod] });
+    mockPatch.mockResolvedValue(undefined);
+    await reconcileExistingResources(
+      resolvedPackage,
+      { ...client, enableAuthserviceSelector: serviceSelector },
+      waypointName,
+    );
+    expect(mockPatch).toHaveBeenCalledTimes(3);
+
+    mockGet.mockClear();
+    mockPatch.mockClear();
+    mockGet.mockResolvedValue({ items: [protectedService] });
+    await reconcileService(protectedService);
+    expect(protectedService.metadata?.labels?.["istio.io/use-waypoint"]).toBe(waypointName);
+
+    await reconcileService(siblingService);
+    await reconcileService(v2Service);
+    expect(siblingService.metadata?.labels?.["istio.io/use-waypoint"]).toBe(waypointName);
+    expect(v2Service.metadata?.labels?.["istio.io/use-waypoint"]).toBeUndefined();
+
+    await reconcilePod(v1Pod);
+    await reconcilePod(v2Pod);
+    expect(v1Pod.metadata?.labels?.["istio.io/use-waypoint"]).toBe(waypointName);
+    expect(v2Pod.metadata?.labels?.["istio.io/use-waypoint"]).toBeUndefined();
+
+    mockGet.mockResolvedValue({ items: [] });
+    const serviceBeforeProtectedService = createMockService(exposureSelector);
+    const podBeforeProtectedService = createMockPod(exposureSelector);
+    await reconcileService(serviceBeforeProtectedService);
+    await reconcilePod(podBeforeProtectedService);
+    expect(
+      serviceBeforeProtectedService.metadata?.labels?.["istio.io/use-waypoint"],
+    ).toBeUndefined();
+    expect(podBeforeProtectedService.metadata?.labels?.["istio.io/use-waypoint"]).toBeUndefined();
+
+    mockGet.mockClear();
+    await reconcileService(createMockService({ app: "other" }));
+    await reconcilePod(createMockPod({ app: "other" }));
+    expect(mockGet).not.toHaveBeenCalled();
   });
 
   it("should patch matching services and pods", async () => {

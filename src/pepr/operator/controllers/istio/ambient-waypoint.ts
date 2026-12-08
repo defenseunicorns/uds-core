@@ -7,7 +7,7 @@ import { a, K8s, kind } from "pepr";
 import { K8sGateway, K8sGatewayFromType, UDSPackage } from "../../crd";
 import { Mode, Sso } from "../../crd/generated/package-v1alpha1";
 import { PackageStore } from "../packages/package-store";
-import { getAuthserviceClients, getOwnerRef } from "../utils";
+import { getAuthserviceClients, getHostExposure, getOwnerRef } from "../utils";
 import {
   ambientEgressNamespace,
   getSharedAnnotationKey,
@@ -218,11 +218,7 @@ export async function reconcileService(svc: a.Service): Promise<void> {
     return;
   }
 
-  // Find the SSO client that matches this service's selector (only authservice-enabled)
-  const authClients = getAuthserviceClients(pkg);
-  const matchingSso = authClients.find(sso =>
-    serviceMatchesSelector(svc, sso.enableAuthserviceSelector!),
-  );
+  const matchingSso = await findMatchingAuthserviceClient(pkg, svc.spec?.selector ?? {}, svc);
 
   if (!matchingSso?.clientId) return;
 
@@ -238,6 +234,42 @@ export async function reconcileService(svc: a.Service): Promise<void> {
     { namespace, waypointName, clientId: matchingSso.clientId, labels: svc.metadata.labels },
     `Added waypoint labels to service ${svc.metadata?.name}`,
   );
+}
+
+async function findMatchingAuthserviceClient(
+  pkg: UDSPackage,
+  labels: Record<string, string>,
+  incomingService?: a.Service,
+): Promise<Sso | undefined> {
+  const candidates = getAuthserviceClients(pkg)
+    .map(client => ({ client, exposure: getHostExposure(pkg, client) }))
+    .filter(({ client, exposure }) => {
+      const selector = exposure?.selector ?? client.enableAuthserviceSelector;
+      return (
+        selector != null &&
+        (incomingService
+          ? serviceMatchesSelector(incomingService, selector)
+          : matchesLabels(labels, selector))
+      );
+    });
+  const hostCandidates = candidates.filter(({ exposure }) => exposure);
+  const liveServices = hostCandidates.some(
+    ({ exposure }) => incomingService?.metadata?.name !== exposure?.service,
+  )
+    ? (await K8s(a.Service).InNamespace(pkg.metadata!.namespace!).Get()).items
+    : [];
+
+  return candidates.find(({ client, exposure }) => {
+    const selector = exposure
+      ? incomingService?.metadata?.name === exposure.service
+        ? incomingService?.spec?.selector
+        : liveServices.find(svc => svc.metadata?.name === exposure.service)?.spec?.selector
+      : client.enableAuthserviceSelector;
+    if (selector == null || (exposure && Object.keys(selector).length === 0)) return false;
+    return incomingService
+      ? serviceMatchesSelector(incomingService, selector)
+      : matchesLabels(labels, selector);
+  })?.client;
 }
 
 /**
@@ -272,11 +304,7 @@ export async function reconcilePod(pod: a.Pod): Promise<void> {
     return;
   }
 
-  // Find the SSO client that matches this pod's labels (only authservice-enabled)
-  const authClients = getAuthserviceClients(pkg);
-  const matchingSso = authClients.find(sso =>
-    matchesLabels(pod.metadata?.labels || {}, sso.enableAuthserviceSelector!),
-  );
+  const matchingSso = await findMatchingAuthserviceClient(pkg, pod.metadata?.labels ?? {});
 
   if (!matchingSso?.clientId) return;
 

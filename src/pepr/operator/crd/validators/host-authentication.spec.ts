@@ -38,6 +38,7 @@ it("defaults the callback and keeps native and application callbacks separate", 
 it.each([
   "http://app.uds.dev/callback",
   "https://other.uds.dev/callback",
+  "/callback;param=value",
   "/",
   "/logout",
   "/*",

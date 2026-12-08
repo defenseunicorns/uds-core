@@ -110,7 +110,7 @@ export function validateHostAuthentication(pkg: UDSPackage): string | undefined 
       uri.pathname === "/" ||
       uri.pathname === "/logout" ||
       isHostProbePath(uri.pathname) ||
-      /[%*]|\/\//.test(uri.pathname)
+      /[%*;]|\/\//.test(uri.pathname)
     ) {
       return "First browser redirect URI must be an exact HTTPS callback on the exposed host, distinct from /, /logout, and Core probe paths";
     }
