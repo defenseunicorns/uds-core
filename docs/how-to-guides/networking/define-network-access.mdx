@@ -129,24 +129,16 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
 
    By default, workloads in the mesh cannot reach the internet. Choose the approach that fits your use case:
 
-   > [!NOTE]
-   > When `remoteHost` is specified, `remoteProtocol` defaults to `TLS` if omitted. Use `TLS` for HTTPS/TLS egress or `HTTP` for plaintext HTTP egress via an Istio ServiceEntry.
-
-   > [!NOTE]
-   > Use `remoteProtocol: UDP` (without `remoteHost`) for in-cluster UDP traffic. `UDP` cannot be combined with `remoteHost`. To allow the same port on both TCP and UDP, create two separate Allow entries.
-
-   > [!CAUTION]
-   > UDP traffic is not encrypted by the service mesh. Unlike TCP, UDP is not tunneled through the ztunnel HBONE channel. Applications using UDP must implement their own transport-layer encryption (e.g. DTLS, QUIC).
-
-   > [!NOTE]
-   > Set `remoteHost` to an exact DNS hostname such as `api.example.com`. Use `remoteCidr` when the application connects directly to an IP address.
+   - **Specific host:** Use `remoteHost` for an exact DNS hostname such as `api.example.com`. Wildcards are not supported. Ambient mode uses the included egress waypoint. Sidecar mode requires the optional egress gateway.
+   - **IP address or CIDR:** Use `remoteCidr` for a single IP address or an IP range.
+   - **Unrestricted:** Use `remoteGenerated: Anywhere` when you cannot restrict egress to a specific hostname or IP range.
 
    <Tabs>
      <TabItem label="Specific host (ambient)">
 
      In ambient mode, the dedicated egress waypoint is automatically included in UDS Core. No additional components need to be enabled.
 
-     Add an `allow` entry with `direction: Egress` and `remoteHost` to your `Package` CR:
+     Add an `allow` entry with `direction: Egress` and `remoteHost` to your `Package` CR. The `remoteProtocol` field defaults to `TLS`; set it to `HTTP` for plaintext HTTP:
 
      ```yaml title="uds-package.yaml"
      apiVersion: uds.dev/v1alpha1
@@ -243,6 +235,8 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
 
      3. **Define the egress rule in your `Package` CR**
 
+        The `remoteProtocol` field defaults to `TLS`; set it to `HTTP` for plaintext HTTP:
+
         ```yaml title="uds-package.yaml"
         apiVersion: uds.dev/v1alpha1
         kind: Package
@@ -289,6 +283,9 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
              port: 8080
      ```
 
+     > [!WARNING]
+     > For UDP traffic to an IP address, set `remoteProtocol: UDP`. You cannot combine `remoteProtocol: UDP` with `remoteHost`. To allow TCP and UDP on the same port, create two `allow` entries. The service mesh does not tunnel or encrypt UDP traffic. If you need encryption, use a protocol such as DTLS or QUIC in your application.
+
      </TabItem>
      <TabItem label="Unrestricted">
 
@@ -316,11 +313,9 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
    </Tabs>
 
    > [!WARNING]
-   > **Security implications of external egress:**
-   > - **TLS passthrough**: External egress uses TLS passthrough mode, meaning traffic exits the mesh as-is. Without TLS origination, HTTP paths cannot be inspected, restricted, or logged.
-   > - **Domain fronting**: TLS passthrough only verifies the SNI header, not the actual destination. This is only safe for trusted hosts. See [domain fronting](https://en.wikipedia.org/wiki/Domain_fronting) for background.
-   > - **DNS exfiltration**: UDS Core does not currently block DNS-based data exfiltration.
-   > - **Audit all egress entries**: Platform engineers should review all `Package` custom resources to verify that every `Egress` entry is scoped appropriately, as each one represents a traffic path that will be opened.
+   > With `remoteHost` and `TLS` in either mesh mode, Istio passes encrypted traffic through without inspecting HTTP paths. It checks the SNI hostname, not the destination requested inside the encrypted connection. Use TLS passthrough only for trusted hosts because of the risk of [domain fronting](https://en.wikipedia.org/wiki/Domain_fronting).
+
+   Review each `Egress` entry in your `Package` resources to verify it allows only the traffic you intend. UDS Core does not currently block DNS-based data exfiltration.
 
 4. **Deploy your application**
 
@@ -366,6 +361,7 @@ uds zarf tools kubectl get virtualservice -n istio-egress-gateway
 **Symptoms:** Application cannot reach a service in another namespace; connection timeouts or resets.
 
 **Solution:**
+
 - Verify the `remoteNamespace` and `remoteSelector` match the target pods exactly
 - Check that the `port` matches the port the remote service is listening on
 - Ensure both sides have the necessary rules; if app A needs to talk to app B, app A needs an `Egress` rule and app B needs an `Ingress` rule
@@ -375,6 +371,7 @@ uds zarf tools kubectl get virtualservice -n istio-egress-gateway
 **Symptoms:** Application cannot reach an external service; connection timeouts or resets.
 
 **Solution:**
+
 - Verify the `remoteHost` matches exactly; `google.com` is not the same as `www.google.com`
 - Check that your `selector` and `serviceAccount` match the workloads you expect
 - For sidecar mode, run `istioctl proxy-config listeners <egress-pod> -n <egress-namespace>` to verify expected routes
