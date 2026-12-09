@@ -125,7 +125,7 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
      </TabItem>
    </Tabs>
 
-3. **Allow external egress**
+3. **Allow external or IP-based egress**
 
    By default, workloads in the mesh cannot reach the internet. Choose the approach that fits your use case:
 
@@ -139,7 +139,7 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
    > UDP traffic is not encrypted by the service mesh. Unlike TCP, UDP is not tunneled through the ztunnel HBONE channel. Applications using UDP must implement their own transport-layer encryption (e.g. DTLS, QUIC).
 
    > [!NOTE]
-   > Wildcards in host names are **not** supported. You must specify the exact hostname (e.g., `www.google.com`, not `*.google.com`).
+   > Set `remoteHost` to an exact DNS hostname such as `api.example.com`. Use `remoteCidr` when the application connects directly to an IP address.
 
    <Tabs>
      <TabItem label="Specific host (ambient)">
@@ -266,6 +266,30 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
      </Steps>
 
      </TabItem>
+     <TabItem label="IP address or CIDR">
+
+     Use `remoteCidr` to allow traffic to a destination IP address or range. For example, if your application connects to a `hostNetwork` pod on the node at `192.0.2.21`, use the node IP and the port your application connects to. The operator creates a Kubernetes `NetworkPolicy` with an `ipBlock` for the destination.
+
+     This rule allows `my-app` pods to connect to `192.0.2.21` on TCP port `8080`.
+
+     ```yaml title="uds-package.yaml"
+     apiVersion: uds.dev/v1alpha1
+     kind: Package
+     metadata:
+       name: my-app
+       namespace: my-app
+     spec:
+       network:
+         allow:
+           - description: "Connect to a host-networked workload"
+             direction: Egress
+             selector:
+               app: my-app
+             remoteCidr: 192.0.2.21/32 # A /32 matches a single IPv4 address.
+             port: 8080
+     ```
+
+     </TabItem>
      <TabItem label="Unrestricted">
 
      > [!CAUTION]
@@ -323,7 +347,7 @@ Check that the `Package` CR was reconciled:
 uds zarf tools kubectl get package my-app -n my-app
 ```
 
-For external egress, check that the routing resources were created:
+For `remoteHost` egress, check that the operator created the routing resources:
 
 ```bash
 # For ambient mode

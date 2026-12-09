@@ -206,7 +206,7 @@ export interface Allow {
    */
   ports?: number[];
   /**
-   * Custom generated policy CIDR
+   * Destination or source CIDR. Use a `/32` for a single IPv4 address.
    */
   remoteCidr?: string;
   /**
@@ -214,7 +214,8 @@ export interface Allow {
    */
   remoteGenerated?: RemoteGenerated;
   /**
-   * Remote host to allow traffic out to
+   * Exact DNS hostname for HTTP or TLS egress through Istio. Use `remoteCidr` for a literal
+   * IP address.
    */
   remoteHost?: string;
   /**
@@ -227,10 +228,8 @@ export interface Allow {
    */
   remotePodLabels?: { [key: string]: string };
   /**
-   * The protocol for this Allow entry. When using `remoteHost`, prefer `TLS` or `HTTP`; `TLS`
-   * is the default if omitted. For all other remotes, use `TCP` or `UDP` based on the
-   * connection type; `TCP` is the default if omitted. `UDP` cannot be combined with
-   * `remoteHost`.
+   * Protocol for this allow rule. With `remoteHost`, use `TLS` (default) or `HTTP`. For other
+   * remotes, use `TCP` (default) or `UDP` where supported.
    */
   remoteProtocol?: RemoteProtocol;
   /**
@@ -274,10 +273,8 @@ export enum RemoteGenerated {
 }
 
 /**
- * The protocol for this Allow entry. When using `remoteHost`, prefer `TLS` or `HTTP`; `TLS`
- * is the default if omitted. For all other remotes, use `TCP` or `UDP` based on the
- * connection type; `TCP` is the default if omitted. `UDP` cannot be combined with
- * `remoteHost`.
+ * Protocol for this allow rule. With `remoteHost`, use `TLS` (default) or `HTTP`. For other
+ * remotes, use `TCP` (default) or `UDP` where supported.
  */
 export enum RemoteProtocol {
   HTTP = "HTTP",
