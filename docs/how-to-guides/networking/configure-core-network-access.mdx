@@ -178,7 +178,7 @@ uds zarf tools kubectl get serviceentry -n istio-egress-ambient
 **Solution:**
 - Verify the `Package` CR includes your additional rule: `uds zarf tools kubectl get package <name> -n <namespace> -o yaml`
 - Check that `selector` labels match the component's pods: `uds zarf tools kubectl get pods -n <namespace> --show-labels`
-- For external hosts, verify the `remoteHost` matches exactly; no wildcards are supported
+- For external hosts, verify that the destination matches `remoteHost`. For a wildcard TLS rule, check that you [enabled wildcard TLS egress](/how-to-guides/networking/define-network-access/#enable-wildcard-tls-egress).
 - Ensure the component's Helm chart supports `additionalNetworkAllow` (check the chart's `values.yaml` for the field)
 
 ### Problem: Override not applied
