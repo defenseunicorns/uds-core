@@ -3,10 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
+import { K8s } from "pepr";
+
 import { getReadinessConditions, handleFailure, shouldSkip, updateStatus, writeEvent } from ".";
 import { Component, setupLogger } from "../../logger";
 import { caBundleConfigMap } from "../controllers/ca-bundles/ca-bundle";
 import { UDSConfig } from "../controllers/config/config";
+import { isFalcoPolicyReport, policyReportEventId } from "../controllers/idps/state";
 import {
   envoyGatewayResources,
   hasDefaultModeUDPExpose,
@@ -34,10 +37,40 @@ import { retryWithDelay } from "../controllers/utils";
 import { Phase, UDSPackage } from "../crd";
 import { AuthserviceClient, Mode, StatusObject } from "../crd/generated/package-v1alpha1";
 import { migrate } from "../crd/migrate";
+import { PolicyReport } from "../crd/policy-report-v1alpha2";
 
 // @lulaStart 5c6d86fa-5206-4bb5-a685-62ec52ff5694
 // configure subproject logger
 const log = setupLogger(Component.OPERATOR_RECONCILERS);
+
+async function reconcileIdpsStatus(pkg: UDSPackage, namespace: string): Promise<void> {
+  const enabled = pkg.spec?.idps?.enabled === true;
+  const current = pkg.status?.idps;
+  if ((enabled && current?.enabled === true) || (!enabled && !current)) {
+    return;
+  }
+
+  const reports = await K8s(PolicyReport).InNamespace(namespace).Get();
+  const processedEvents = [
+    ...new Set(
+      reports.items
+        .filter(isFalcoPolicyReport)
+        .flatMap(report =>
+          (report.results ?? []).map(result => policyReportEventId(namespace, result)),
+        ),
+    ),
+  ];
+  const idps = { enabled, processedEvents, quarantines: [] };
+
+  await K8s(UDSPackage).PatchStatus({
+    metadata: {
+      name: pkg.metadata!.name,
+      namespace: pkg.metadata!.namespace,
+    },
+    status: { ...pkg.status, idps },
+  } as UDSPackage);
+  pkg.status = { ...pkg.status, idps };
+}
 
 /**
  * The reconciler is called from the queue and is responsible for reconciling the state of the package
@@ -98,6 +131,9 @@ async function reconcilePackageFlow(pkg: UDSPackage): Promise<void> {
 
   // Get the requested service mesh mode, default to ambient if not specified
   const istioMode = pkg.spec?.network?.serviceMesh?.mode || Mode.Ambient;
+
+  // Establish a report baseline when IDPS changes state so accumulated results are not replayed.
+  await reconcileIdpsStatus(pkg, namespace!);
 
   // Ensure network policies are in place
   const netPol = await networkPolicies(pkg, namespace!, istioMode);

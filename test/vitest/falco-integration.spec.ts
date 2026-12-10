@@ -1,25 +1,245 @@
 /**
- * Copyright 2025 Defense Unicorns
+ * Copyright 2025-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
 import * as net from "net";
+import { K8s, kind } from "kubernetes-fluent-client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { IdpsState, IstioVirtualService, UDSPackage } from "../../src/pepr/operator/crd";
+import {
+  PolicyReport,
+  PolicyReportResult,
+} from "../../src/pepr/operator/crd/policy-report-v1alpha2";
 import { closeForward, getForward } from "./helpers/forward";
 import { execAndWait, getAllLogsByLabelSelector, withTempPod } from "./helpers/k8s";
 import { queryLoki } from "./helpers/loki";
 import { pollUntilSuccess } from "./helpers/polling";
+
+const IDPS_SUFFIX = Math.random().toString(36).substring(2, 10);
+const IDPS_NAMESPACE = `idps-test-${IDPS_SUFFIX}`;
+const IDPS_PACKAGE = "idps-test";
+const IDPS_HOST = `idps-test-${IDPS_SUFFIX}`;
+const IDPS_URL = `https://${IDPS_HOST}.uds.dev/status/200`;
+
+async function createIdpsTestResources(): Promise<void> {
+  await K8s(kind.Namespace).Apply({
+    metadata: { name: IDPS_NAMESPACE },
+  });
+  await K8s(kind.ServiceAccount).Apply({
+    metadata: { name: "httpbin", namespace: IDPS_NAMESPACE },
+  });
+  await K8s(kind.Service).Apply({
+    metadata: { name: "httpbin", namespace: IDPS_NAMESPACE },
+    spec: {
+      ports: [{ name: "http", port: 8000, targetPort: 80 }],
+      selector: { app: "idps-httpbin" },
+    },
+  });
+  await K8s(UDSPackage).Apply({
+    metadata: { name: IDPS_PACKAGE, namespace: IDPS_NAMESPACE },
+    spec: {
+      idps: { enabled: true },
+      network: {
+        expose: [
+          {
+            service: "httpbin",
+            podLabels: { app: "idps-httpbin" },
+            host: IDPS_HOST,
+            port: 8000,
+            targetPort: 80,
+          },
+        ],
+      },
+    },
+  });
+  await K8s(kind.Deployment).Apply({
+    metadata: { name: "httpbin", namespace: IDPS_NAMESPACE },
+    spec: {
+      replicas: 1,
+      selector: { matchLabels: { app: "idps-httpbin" } },
+      template: {
+        metadata: { labels: { app: "idps-httpbin" } },
+        spec: {
+          serviceAccountName: "httpbin",
+          containers: [
+            {
+              name: "httpbin",
+              image: "docker.io/kong/httpbin:0.2.3",
+              imagePullPolicy: "IfNotPresent",
+              ports: [{ containerPort: 80 }],
+              resources: {
+                limits: { cpu: "50m", memory: "64Mi" },
+                requests: { cpu: "50m", memory: "64Mi" },
+              },
+              securityContext: {
+                allowPrivilegeEscalation: false,
+                privileged: false,
+                runAsGroup: 10001,
+                runAsNonRoot: true,
+                runAsUser: 10001,
+                capabilities: { drop: ["ALL"], add: ["NET_BIND_SERVICE"] },
+              },
+            },
+          ],
+        },
+      },
+    },
+  });
+}
+
+async function idpsResponseStatus(): Promise<number> {
+  return (await fetch(IDPS_URL)).status;
+}
+
+async function idpsPodName(): Promise<string> {
+  const pods = await K8s(kind.Pod)
+    .InNamespace(IDPS_NAMESPACE)
+    .WithLabel("app", "idps-httpbin")
+    .Get();
+  return pods.items[0]?.metadata?.name ?? "";
+}
+
+function resultForPod(report: PolicyReport, podName: string): PolicyReportResult | undefined {
+  return report.results?.find(result =>
+    result.resources?.some(
+      resource => resource.kind?.toLowerCase() === "pod" && resource.name === podName,
+    ),
+  );
+}
 
 describe("Falco Integration e2e Tests", () => {
   let lokiRead: { server: net.Server; url: string };
 
   beforeAll(async () => {
     lokiRead = await getForward("loki-read", "loki", 3100);
+    await createIdpsTestResources();
   });
 
   afterAll(async () => {
+    await K8s(kind.Namespace)
+      .Delete(IDPS_NAMESPACE)
+      .catch(() => undefined);
     await closeForward(lokiRead.server);
   });
+
+  test("Falco PolicyReport quarantines opted-in ingress and acknowledgment restores it", async () => {
+    await pollUntilSuccess(
+      () => K8s(UDSPackage).InNamespace(IDPS_NAMESPACE).Get(IDPS_PACKAGE),
+      pkg =>
+        pkg.status?.idps?.enabled === true &&
+        (pkg.status.conditions?.some(
+          condition => condition.type === "Ready" && condition.status === "True",
+        ) ??
+          false),
+      `IDPS test Package ${IDPS_NAMESPACE}/${IDPS_PACKAGE} Ready`,
+      120000,
+      5000,
+    );
+    await pollUntilSuccess(
+      idpsResponseStatus,
+      status => status === 200,
+      `${IDPS_URL} returns 200 before quarantine`,
+      120000,
+      5000,
+    );
+
+    const podName = await pollUntilSuccess(
+      idpsPodName,
+      name => name.length > 0,
+      `Pod for ${IDPS_NAMESPACE}/${IDPS_PACKAGE}`,
+      120000,
+      5000,
+    );
+
+    const report = await pollUntilSuccess(
+      async () => {
+        // Executing a newly copied miner-named binary triggers critical Falco rules.
+        await execAndWait(
+          IDPS_NAMESPACE,
+          podName,
+          ["sh", "-c", "cp /bin/sh /tmp/xmrig && /tmp/xmrig -c true"],
+          "httpbin",
+        );
+        return K8s(PolicyReport).InNamespace(IDPS_NAMESPACE).Get("falco-policy-report");
+      },
+      policyReport => resultForPod(policyReport, podName) !== undefined,
+      `Falco PolicyReport result for Pod ${IDPS_NAMESPACE}/${podName}`,
+      120000,
+      5000,
+    );
+    const result = resultForPod(report, podName)!;
+    expect(report.metadata?.name).toBe("falco-policy-report");
+    expect(result.source?.toLowerCase()).toBe("falco");
+    expect(result.severity?.toLowerCase()).toBe("critical");
+    expect(result.result?.toLowerCase()).toBe("fail");
+    expect(result.policy ?? result.rule).toEqual(expect.any(String));
+
+    const quarantinedPackage = await pollUntilSuccess(
+      () => K8s(UDSPackage).InNamespace(IDPS_NAMESPACE).Get(IDPS_PACKAGE),
+      pkg =>
+        pkg.status?.idps?.quarantines?.some(
+          quarantine =>
+            quarantine.state === IdpsState.Quarantined && quarantine.event.pod === podName,
+        ) ?? false,
+      `Package ${IDPS_NAMESPACE}/${IDPS_PACKAGE} quarantined for Pod ${podName}`,
+      120000,
+      5000,
+    );
+    expect(quarantinedPackage.status?.idps?.quarantines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          selector: { app: "idps-httpbin" },
+          state: IdpsState.Quarantined,
+          event: expect.objectContaining({ pod: podName, priority: "critical" }),
+        }),
+      ]),
+    );
+    await pollUntilSuccess(
+      idpsResponseStatus,
+      status => status === 503,
+      `${IDPS_URL} returns 503 while quarantined`,
+      120000,
+      5000,
+    );
+
+    const virtualServices = await K8s(IstioVirtualService).InNamespace(IDPS_NAMESPACE).Get();
+    const quarantinedVirtualService = virtualServices.items.find(
+      virtualService =>
+        virtualService.metadata?.labels?.["uds/package"] === IDPS_PACKAGE &&
+        virtualService.metadata?.annotations?.["uds.dev/idps-state"] === "quarantined",
+    );
+    expect(quarantinedVirtualService?.metadata?.name).toEqual(expect.any(String));
+    await K8s(IstioVirtualService, {
+      name: quarantinedVirtualService!.metadata!.name!,
+      namespace: IDPS_NAMESPACE,
+    }).Patch([
+      {
+        op: "replace",
+        path: "/metadata/annotations/uds.dev~1idps-state",
+        value: "acknowledged",
+      },
+    ]);
+
+    await pollUntilSuccess(
+      () => K8s(UDSPackage).InNamespace(IDPS_NAMESPACE).Get(IDPS_PACKAGE),
+      pkg =>
+        pkg.status?.idps?.quarantines?.some(
+          quarantine =>
+            quarantine.state === IdpsState.Acknowledged && quarantine.event.pod === podName,
+        ) ?? false,
+      `Package ${IDPS_NAMESPACE}/${IDPS_PACKAGE} acknowledgment persisted`,
+      120000,
+      5000,
+    );
+    await pollUntilSuccess(
+      idpsResponseStatus,
+      status => status === 200,
+      `${IDPS_URL} returns 200 after acknowledgment`,
+      120000,
+      5000,
+    );
+  }, 300000);
 
   /*
    * Test Falco detection of rule Search Private Keys or Passwords: see default rules: https://falco.org/docs/reference/rules/default-rules/

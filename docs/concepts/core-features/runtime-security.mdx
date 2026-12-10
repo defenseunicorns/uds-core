@@ -29,7 +29,7 @@ Falco monitors the Linux kernel using [eBPF](https://ebpf.io/) probes. These pro
 |---|---|
 | eBPF probe | Observes all syscalls on the node at the kernel level; no container changes required |
 | Falco engine | Evaluates the event stream against rules; generates an alert on match, discards on no match |
-| Falco Sidekick | Fans out alerts to multiple destinations: Alertmanager, SIEM, Slack, Elasticsearch, and others |
+| Falco Sidekick | Sends alerts to Loki and creates Kubernetes PolicyReports for operator enforcement |
 
 Falco rules define what constitutes suspicious behavior. UDS Core ships with a default rule set covering common attack patterns. Teams can add custom rules or tune existing ones to match their environment's expected behavior.
 
@@ -50,6 +50,32 @@ For the full list of rules, see the [Falco default rules reference](https://falc
 Falco integrates with the UDS Core alerting pipeline through **Falco Sidekick**, a fan-out forwarder that sits alongside Falco and routes alerts to multiple destinations. By default, runtime alerts are sent as events to Loki, making them queryable alongside application logs in Grafana.
 
 Falco Sidekick can also route alerts to external destinations: Alertmanager, SIEM platforms (via HTTP webhooks), Slack/Mattermost/Teams channels, Elasticsearch, and others. This is important in environments where runtime security alerts must flow into a centralized security operations center.
+
+## Automatic ingress quarantine
+
+Applications can opt into automatic ingress quarantine:
+
+```yaml
+apiVersion: uds.dev/v1alpha1
+kind: Package
+metadata:
+  name: example
+  namespace: example
+spec:
+  idps:
+    enabled: true
+```
+
+Critical or higher Falco findings quarantine matching `spec.network.expose[].selector` routes with HTTP 503. If the affected Pod cannot be read, all Istio exposes in the Package are quarantined. UDP exposes are excluded.
+
+After reviewing the event, acknowledge the quarantine on an affected VirtualService:
+
+```shell
+kubectl annotate virtualservice -n <namespace> <virtualservice> \
+  uds.dev/idps-state=acknowledged --overwrite
+```
+
+Acknowledgment restores ingress for the selector. A later finding can quarantine it again.
 
 ## Defense in depth
 

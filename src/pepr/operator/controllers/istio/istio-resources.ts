@@ -9,6 +9,7 @@ import { Component, setupLogger } from "../../../logger";
 import { IstioServiceEntry, IstioSidecar, IstioVirtualService, UDSPackage } from "../../crd";
 import { ExposeProtocol } from "../../crd/generated/package-v1alpha1";
 import { getOwnerRef, purgeOrphans } from "../utils";
+import { applyIdpsState } from "../idps/state";
 import { generateIngressServiceEntry } from "./service-entry";
 import { generateIngressVirtualService } from "./virtual-service";
 
@@ -55,6 +56,7 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
       generation,
       ownerRefs,
     );
+    applyIdpsState(vsPayload, expose, pkg);
 
     log.debug(vsPayload, `Applying VirtualService ${vsPayload.metadata?.name}`);
 

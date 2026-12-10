@@ -625,6 +625,19 @@ const caBundle = {
   },
 } as V1JSONSchemaProps;
 
+const idps = {
+  description: "Runtime security enforcement configuration for the package",
+  type: "object",
+  properties: {
+    enabled: {
+      description:
+        "Enable automatic ingress quarantine when Falco reports a critical runtime security event for this package",
+      type: "boolean",
+      default: false,
+    },
+  },
+} as V1JSONSchemaProps;
+
 export const v1alpha1: V1CustomResourceDefinitionVersion = {
   name: "v1alpha1",
   served: true,
@@ -789,6 +802,49 @@ export const v1alpha1: V1CustomResourceDefinitionVersion = {
               type: "integer",
               nullable: true,
             },
+            idps: {
+              description: "Runtime security quarantine status for the package",
+              type: "object",
+              properties: {
+                enabled: {
+                  type: "boolean",
+                },
+                processedEvents: {
+                  type: "array",
+                  items: { type: "string" },
+                },
+                quarantines: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: ["key", "state", "event"],
+                    properties: {
+                      key: { type: "string" },
+                      selector: {
+                        type: "object",
+                        additionalProperties: { type: "string" },
+                      },
+                      state: {
+                        type: "string",
+                        enum: ["Quarantined", "Acknowledged"],
+                      },
+                      acknowledgedAt: { type: "string", format: "date-time" },
+                      event: {
+                        type: "object",
+                        required: ["id", "policy", "priority", "timestamp"],
+                        properties: {
+                          id: { type: "string" },
+                          policy: { type: "string" },
+                          priority: { type: "string" },
+                          timestamp: { type: "string", format: "date-time" },
+                          pod: { type: "string" },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
         } as V1JSONSchemaProps,
         spec: {
@@ -806,6 +862,7 @@ export const v1alpha1: V1CustomResourceDefinitionVersion = {
             monitor,
             sso,
             caBundle,
+            idps,
           },
         } as V1JSONSchemaProps,
       },

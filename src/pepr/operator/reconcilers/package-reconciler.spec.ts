@@ -100,7 +100,7 @@ import { generateAuthorizationPolicies } from "../controllers/network/authorizat
 import { networkPolicies } from "../controllers/network/policies";
 import { probe } from "../controllers/uptime/probe";
 import { retryWithDelay } from "../controllers/utils";
-import { Phase, UDSPackage } from "../crd";
+import { IdpsState, Phase, UDSPackage } from "../crd";
 import { ExposeProtocol } from "../crd/generated/package-v1alpha1";
 import { packageFinalizer, packageReconciler } from "./package-reconciler";
 
@@ -177,7 +177,12 @@ describe("packageReconciler", () => {
       status: { phase: Phase.Pending, observedGeneration: 0 },
     };
     mockPatchStatus.mockReset().mockResolvedValue(undefined);
-    (K8s as Mock).mockImplementation(() => ({ Create: vi.fn(), PatchStatus: mockPatchStatus }));
+    (K8s as Mock).mockImplementation(() => ({
+      Create: vi.fn(),
+      Get: vi.fn().mockResolvedValue({ items: [] }),
+      InNamespace: vi.fn().mockReturnThis(),
+      PatchStatus: mockPatchStatus,
+    }));
     (networkPolicies as Mock).mockResolvedValue([]);
     (generateAuthorizationPolicies as Mock).mockResolvedValue([]);
     (enableIstio as Mock).mockResolvedValue(undefined);
@@ -206,6 +211,70 @@ describe("packageReconciler", () => {
     await packageReconciler(mockPackage);
 
     expect(Log.error).toHaveBeenCalled();
+  });
+
+  test("clears persisted quarantine state when IDPS is disabled", async () => {
+    mockPackage.spec = { idps: { enabled: false } };
+    mockPackage.status!.idps = {
+      quarantines: [
+        {
+          key: "selector-key",
+          state: IdpsState.Quarantined,
+          event: {
+            id: "event-id",
+            policy: "test-policy",
+            priority: "critical",
+            timestamp: new Date("2026-01-01T00:00:00Z"),
+          },
+        },
+      ],
+    };
+
+    await packageReconciler(mockPackage);
+
+    expect(mockPatchStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: expect.objectContaining({
+          idps: { enabled: false, processedEvents: [], quarantines: [] },
+        }),
+      }),
+    );
+    expect(mockPackage.status?.idps).toEqual({
+      enabled: false,
+      processedEvents: [],
+      quarantines: [],
+    });
+  });
+
+  test("snapshots existing Falco results when IDPS is enabled", async () => {
+    mockPackage.spec = { idps: { enabled: true } };
+    const result = {
+      policy: "Terminal shell in container",
+      severity: "critical",
+      source: "falco",
+      timestamp: { seconds: 1767225600 },
+    };
+    (K8s as Mock).mockImplementation(() => ({
+      Create: vi.fn(),
+      Get: vi.fn().mockResolvedValue({
+        items: [
+          {
+            metadata: { name: "falco-policy-report", namespace: "test-namespace" },
+            results: [result],
+          },
+        ],
+      }),
+      InNamespace: vi.fn().mockReturnThis(),
+      PatchStatus: mockPatchStatus,
+    }));
+
+    await packageReconciler(mockPackage);
+
+    expect(mockPackage.status?.idps).toMatchObject({
+      enabled: true,
+      processedEvents: [expect.any(String)],
+      quarantines: [],
+    });
   });
 });
 

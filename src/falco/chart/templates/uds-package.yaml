@@ -41,6 +41,12 @@ spec:
       - direction: Egress
         selector:
           app.kubernetes.io/name: falcosidekick
+        remoteGenerated: KubeAPI
+        description: "Publish Falco events as Kubernetes PolicyReports"
+
+      - direction: Egress
+        selector:
+          app.kubernetes.io/name: falcosidekick
         remoteNamespace: loki
         remoteSelector:
           app.kubernetes.io/name: loki

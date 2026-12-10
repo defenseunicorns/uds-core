@@ -24,6 +24,10 @@
           "$ref": "#/definitions/CABundle",
           "description": "CA bundle configuration for the package"
         },
+        "idps": {
+          "$ref": "#/definitions/Idps",
+          "description": "Runtime security enforcement configuration for the package"
+        },
         "monitor": {
           "type": "array",
           "items": {
@@ -58,6 +62,19 @@
       "required": [],
       "title": "CABundle",
       "description": "CA bundle configuration for the package"
+    },
+    "Idps": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable automatic ingress quarantine when Falco reports a critical runtime security event for this package"
+        }
+      },
+      "required": [],
+      "title": "Idps",
+      "description": "Runtime security enforcement configuration for the package"
     },
     "ConfigMap": {
       "type": "object",
@@ -1181,6 +1198,10 @@
             "type": "string"
           }
         },
+        "idps": {
+          "$ref": "#/definitions/IdpsStatus",
+          "description": "Runtime security quarantine status for the package"
+        },
         "meshMode": {
           "$ref": "#/definitions/Mode",
           "description": "The current service mesh mode for this package"
@@ -1218,6 +1239,86 @@
       },
       "required": [],
       "title": "StatusObject"
+    },
+    "IdpsStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "processedEvents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "quarantines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/IdpsQuarantine"
+          }
+        }
+      },
+      "required": [],
+      "title": "IdpsStatus",
+      "description": "Runtime security quarantine status for the package"
+    },
+    "IdpsQuarantine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acknowledgedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "event": {
+          "$ref": "#/definitions/IdpsEvent"
+        },
+        "key": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "state": {
+          "$ref": "#/definitions/IdpsState"
+        }
+      },
+      "required": ["event", "key", "state"],
+      "title": "IdpsQuarantine"
+    },
+    "IdpsEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "pod": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "policy", "priority", "timestamp"],
+      "title": "IdpsEvent"
+    },
+    "IdpsState": {
+      "type": "string",
+      "enum": ["Acknowledged", "Quarantined"],
+      "title": "IdpsState"
     },
     "AuthserviceClient": {
       "type": "object",

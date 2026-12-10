@@ -1,5 +1,5 @@
 /**
- * Copyright 2024 Defense Unicorns
+ * Copyright 2024-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
@@ -28,7 +28,8 @@ import {
 } from "./controllers/network/generators/kubeNodes";
 
 // CRD imports
-import { ClusterConfig, UDSExemption, UDSPackage } from "./crd";
+import { ClusterConfig, IstioVirtualService, UDSExemption, UDSPackage } from "./crd";
+import { PolicyReport } from "./crd/policy-report-v1alpha2";
 import { validator } from "./crd/validators/package-validator";
 
 // Reconciler imports
@@ -42,6 +43,7 @@ import {
 } from "./controllers/config/config";
 import { reconcilePod, reconcileService } from "./controllers/istio/ambient-waypoint";
 import { restartGatewayPods } from "./controllers/istio/istio-configmap-sync";
+import { acknowledgeIdpsQuarantine, reconcilePolicyReport } from "./controllers/idps/idps";
 import {
   KEYCLOAK_CLIENTS_SECRET_NAME,
   KEYCLOAK_CLIENTS_SECRET_NAMESPACE,
@@ -92,6 +94,12 @@ When(UDSPackage)
   .Reconcile(packageReconciler)
   // Handle finalizer (deletions) for the package
   .Finalize(packageFinalizer);
+
+// Quarantine package ingress when Falco publishes a blocking runtime security event.
+When(PolicyReport).IsCreatedOrUpdated().Reconcile(reconcilePolicyReport);
+
+// Restore ingress only after an operator explicitly acknowledges a quarantined VirtualService.
+When(IstioVirtualService).IsUpdated().Reconcile(acknowledgeIdpsQuarantine);
 
 // Watch for Exemptions and validate
 When(UDSExemption).IsCreatedOrUpdated().Validate(exemptValidator);

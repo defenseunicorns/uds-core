@@ -16,6 +16,10 @@ export interface Spec {
    */
   caBundle?: CABundle;
   /**
+   * Runtime security enforcement configuration for the package
+   */
+  idps?: Idps;
+  /**
    * Create Service or Pod Monitor configurations
    */
   monitor?: Monitor[];
@@ -27,6 +31,17 @@ export interface Spec {
    * Create SSO client configurations
    */
   sso?: Sso[];
+}
+
+/**
+ * Runtime security enforcement configuration for the package
+ */
+export interface Idps {
+  /**
+   * Enable automatic ingress quarantine when Falco reports a critical runtime security event for
+   * this package
+   */
+  enabled?: boolean;
 }
 
 /**
@@ -989,6 +1004,10 @@ export interface StatusObject {
    * Status conditions following Kubernetes-style conventions
    */
   conditions?: Condition[];
+  /**
+   * Runtime security quarantine status for the package
+   */
+  idps?: IdpsStatus;
   endpoints?: string[];
   /**
    * The current service mesh mode for this package
@@ -1001,6 +1020,36 @@ export interface StatusObject {
   probes?: string[];
   retryAttempt?: number;
   ssoClients?: string[];
+}
+
+/**
+ * Runtime security quarantine status for the package
+ */
+export interface IdpsStatus {
+  enabled?: boolean;
+  processedEvents?: string[];
+  quarantines?: IdpsQuarantine[];
+}
+
+export interface IdpsQuarantine {
+  acknowledgedAt?: Date;
+  event: IdpsEvent;
+  key: string;
+  selector?: { [key: string]: string };
+  state: IdpsState;
+}
+
+export interface IdpsEvent {
+  id: string;
+  pod?: string;
+  policy: string;
+  priority: string;
+  timestamp: Date;
+}
+
+export enum IdpsState {
+  Acknowledged = "Acknowledged",
+  Quarantined = "Quarantined",
 }
 
 export interface AuthserviceClient {

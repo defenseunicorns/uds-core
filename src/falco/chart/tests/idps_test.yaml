@@ -1,0 +1,51 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+suite: Falco IDPS integration
+templates:
+  - templates/uds-package.yaml
+  - templates/policyreport-rbac.yaml
+tests:
+  - it: allows Falcosidekick to publish PolicyReports through the Kubernetes API
+    template: templates/uds-package.yaml
+    asserts:
+      - equal:
+          path: spec.network.allow[4].direction
+          value: Egress
+      - equal:
+          path: spec.network.allow[4].selector
+          value:
+            app.kubernetes.io/name: falcosidekick
+      - equal:
+          path: spec.network.allow[4].remoteGenerated
+          value: KubeAPI
+
+  - it: grants Falcosidekick permission to read event namespaces
+    template: templates/policyreport-rbac.yaml
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: rules[0].apiGroups
+          value:
+            - ""
+      - equal:
+          path: rules[0].resources
+          value:
+            - namespaces
+      - equal:
+          path: rules[0].verbs
+          value:
+            - get
+
+  - it: binds namespace reads to the Falcosidekick service account
+    template: templates/policyreport-rbac.yaml
+    documentIndex: 1
+    release:
+      namespace: falco
+    asserts:
+      - equal:
+          path: subjects[0]
+          value:
+            kind: ServiceAccount
+            name: falco-falcosidekick
+            namespace: falco

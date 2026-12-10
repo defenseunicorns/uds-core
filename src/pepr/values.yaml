@@ -170,6 +170,7 @@ rbac:
       - get
       - list
       - patch
+      - watch
 
   # Prometheus monitoring resources
   - apiGroups:
@@ -184,6 +185,16 @@ rbac:
       - get
       - list
       - patch
+
+  # PolicyReport resources emitted by Falcosidekick
+  - apiGroups:
+      - wgpolicyk8s.io
+    resources:
+      - policyreports
+    verbs:
+      - get
+      - list
+      - watch
 
   # UDS custom resources
   - apiGroups:
