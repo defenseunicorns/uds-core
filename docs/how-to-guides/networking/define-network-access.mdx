@@ -138,11 +138,8 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
    > [!CAUTION]
    > UDP traffic is not encrypted by the service mesh. Unlike TCP, UDP is not tunneled through the ztunnel HBONE channel. Applications using UDP must implement their own transport-layer encryption (e.g. DTLS, QUIC).
 
-   > [!NOTE]
-   > Wildcards in host names are **not** supported. You must specify the exact hostname (e.g., `www.google.com`, not `*.google.com`).
-
    <Tabs>
-     <TabItem label="Specific host (ambient)">
+     <TabItem label="Host-based (ambient)">
 
      In ambient mode, the dedicated egress waypoint is automatically included in UDS Core. No additional components need to be enabled.
 
@@ -171,6 +168,8 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
 
      The `serviceAccount` field is optional but strongly recommended for ambient egress rules with `remoteHost` or `remoteGenerated: Anywhere`. It scopes egress access to specific workload identities, enforcing least privilege.
 
+     To allow a set of subdomains, use a single leading `*.` in `remoteHost`, such as `"*.example.com"`. Quote the pattern in YAML. For TLS traffic, [enable wildcard TLS egress](#enable-wildcard-tls-egress) in your UDS Core bundle before deploying the application.
+
      > [!WARNING]
      > In ambient mode, adding any `remoteHost` routes traffic through the shared egress waypoint in `istio-egress-ambient`. The operator creates a per-host `ServiceEntry` and `AuthorizationPolicy` there. If two packages specify the same host and port but with different protocols, the second package will fail to reconcile. Coordinate between package authors or consolidate egress rules when sharing host:port combinations.
 
@@ -182,6 +181,8 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
      <TabItem label="Specific host (sidecar)">
 
      For workloads running in sidecar mode, you first need to enable the optional sidecar egress gateway in your UDS Core bundle, then define the egress rule in your application's `Package` CR.
+
+     Use an exact hostname for `remoteHost`, such as `api.example.com`.
 
      <Steps>
 
@@ -269,7 +270,7 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
      <TabItem label="Unrestricted">
 
      > [!CAUTION]
-     > `remoteGenerated: Anywhere` bypasses host-based egress restrictions. Use this only when host-based rules don't fit your use case, for example, when your application needs to reach a large or unpredictable set of external hosts (e.g., wildcard domain requirements).
+     > `remoteGenerated: Anywhere` bypasses host-based egress restrictions. Use this only when host-based rules don't fit your use case, for example, when your application needs to reach hosts across an unpredictable set of domains.
 
      ```yaml title="uds-package.yaml"
      apiVersion: uds.dev/v1alpha1
@@ -315,6 +316,41 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
 
 </Steps>
 
+## Enable wildcard TLS egress
+
+Istio requires `pilot.env.ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS` to be set to the string `"true"` on the `istiod` Helm chart before ambient workloads can use wildcard `remoteHost` rules for TLS traffic.
+
+For a Legacy UDS bundle, add this override to the package entry that includes `istio-controlplane`.
+
+```yaml title="uds-bundle.yaml"
+overrides:
+  istio-controlplane:
+    istiod:
+      values:
+        - path: pilot.env.ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS
+          value: "true"
+```
+
+For a custom UDS CLI Next bundle, add these Helm values to a YAML file listed in `values_files` for the package that includes `istio-controlplane`.
+
+```yaml title="values/core-base.yaml"
+istio-controlplane:
+  istiod:
+    pilot:
+      env:
+        ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS: "true"
+```
+
+The `k3d-core-demo-next` bundle, defined in `bundles/k3d-standard-next`, exposes `enable_wildcard_tls_egress` through its values template for the `core_base` package. To opt in, set the variable in the HCL config you pass to `uds bundle deploy` with `--config`. The repository's `config-test.uds.hcl` already sets it for the network tests.
+
+```hcl title="config.uds.hcl"
+variables = {
+  enable_wildcard_tls_egress = "true"
+}
+```
+
+Deploy UDS Core with the override. If a wildcard TLS request fails, verify that the `discovery` container in the `istiod` deployment in `istio-system` has `ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS` set to `"true"`.
+
 ## Verification
 
 Check that the `Package` CR was reconciled:
@@ -351,7 +387,7 @@ uds zarf tools kubectl get virtualservice -n istio-egress-gateway
 **Symptoms:** Application cannot reach an external service; connection timeouts or resets.
 
 **Solution:**
-- Verify the `remoteHost` matches exactly; `google.com` is not the same as `www.google.com`
+- Verify that the destination matches `remoteHost`. For a wildcard TLS rule, check that you [enabled wildcard TLS egress](#enable-wildcard-tls-egress).
 - Check that your `selector` and `serviceAccount` match the workloads you expect
 - For sidecar mode, run `istioctl proxy-config listeners <egress-pod> -n <egress-namespace>` to verify expected routes
 

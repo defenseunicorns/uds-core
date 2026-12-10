@@ -1,10 +1,12 @@
 /**
- * Copyright 2025 Defense Unicorns
+ * CCopyright 2025-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
 import { describe, expect, it } from "vitest";
+import { RemoteProtocol } from "../../crd";
 import { generateCentralAmbientEgressAuthorizationPolicy } from "./auth-policy";
+import { generateSharedAmbientServiceEntry } from "./service-entry";
 
 describe("test generate authorization policy", () => {
   describe("test generate central ambient authorization policy", () => {
@@ -83,6 +85,41 @@ describe("test generate authorization policy", () => {
       );
       expect(r1Sources.some(s => s?.namespaces?.includes("ns-https"))).toBe(true);
     });
+  });
+
+  it("targets the wildcard ServiceEntry with a distinct policy name", () => {
+    const host = "*.example.com";
+    const generation = 1;
+    const identities = {
+      saPrincipals: ["cluster.local/ns/ns1/sa/sa1"],
+      namespaces: [],
+    };
+
+    const serviceEntry = generateSharedAmbientServiceEntry(
+      host,
+      {
+        packages: ["pkg1-ns1"],
+        portProtocols: [{ port: 443, protocol: RemoteProtocol.TLS }],
+      },
+      generation,
+    );
+    const wildcardPolicy = generateCentralAmbientEgressAuthorizationPolicy(
+      host,
+      generation,
+      identities,
+    );
+    const exactPolicy = generateCentralAmbientEgressAuthorizationPolicy(
+      "example.com",
+      generation,
+      identities,
+    );
+
+    expect(wildcardPolicy.spec?.targetRef).toEqual({
+      group: "networking.istio.io",
+      kind: "ServiceEntry",
+      name: serviceEntry.metadata?.name,
+    });
+    expect(wildcardPolicy.metadata?.name).not.toBe(exactPolicy.metadata?.name);
   });
 });
 

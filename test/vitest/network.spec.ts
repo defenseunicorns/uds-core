@@ -19,6 +19,7 @@ const ENVOY_OWNING_GATEWAY_LABEL = "gateway.envoyproxy.io/owning-gateway-name";
 
 const kc = new k8s.KubeConfig();
 kc.loadFromDefault();
+const apps = kc.makeApiClient(k8s.AppsV1Api);
 const customObjects = kc.makeApiClient(k8s.CustomObjectsApi);
 const core = kc.makeApiClient(k8s.CoreV1Api);
 const networking = kc.makeApiClient(k8s.NetworkingV1Api);
@@ -619,6 +620,57 @@ describe("Network Policy Validation", { retry: 2 }, () => {
     expect(isResponseError(denied_response_google_tls), egressAmbientGoogleTlsDeniedDebug).toBe(
       true,
     );
+  });
+
+  test("Egress Ambient wildcard TLS", { concurrent: true, retry: 3 }, async () => {
+    const istiod = await apps.readNamespacedDeployment({
+      namespace: "istio-system",
+      name: "istiod",
+    });
+    const discovery = istiod.spec?.template.spec?.containers.find(
+      container => container.name === "discovery",
+    );
+    expect(discovery, "istiod discovery container").toBeDefined();
+    const wildcardTLSEnabled = discovery?.env?.some(
+      env => env.name === "ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS" && env.value === "true",
+    );
+
+    const serviceEntries = (await customObjects.listNamespacedCustomObject({
+      group: "networking.istio.io",
+      version: "v1",
+      namespace: "istio-egress-ambient",
+      plural: "serviceentries",
+    })) as { items: { spec: { hosts: string[]; resolution: string } }[] };
+    expect(serviceEntries.items).toContainEqual(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          hosts: ["*.wikipedia.org"],
+          resolution: "DYNAMIC_DNS",
+        }),
+      }),
+    );
+
+    for (const host of ["www.wikipedia.org", "en.wikipedia.org"]) {
+      const response = await execInPod("egress-ambient-1", curlPodNameEgressAmbient1, "curl", [
+        "curl",
+        "-sS",
+        "--max-time",
+        "10",
+        "-o",
+        "/dev/null",
+        "-w",
+        "HTTP_CODE:%{http_code}",
+        `https://${host}`,
+      ]);
+      const debug = `Wildcard TLS ${host}: stdout=${response.stdout}, stderr=${response.stderr}`;
+      if (wildcardTLSEnabled) {
+        expect(response.exitCode, debug).toBe(0);
+        expect(isResponseError(response), debug).toBe(false);
+      } else {
+        expect(response.exitCode, debug).not.toBe(0);
+        expect(response.stdout, debug).toBe("HTTP_CODE:000");
+      }
+    }
   });
 
   test.concurrent(
