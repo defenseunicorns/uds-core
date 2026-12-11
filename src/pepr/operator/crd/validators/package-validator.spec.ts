@@ -22,6 +22,12 @@ import { PackageStore } from "../../controllers/packages/package-store";
 import { Mode, RemoteProtocol } from "../generated/package-v1alpha1";
 import { validator } from "./package-validator";
 
+const { getService } = vi.hoisted(() => ({ getService: vi.fn() }));
+vi.mock("pepr", async importOriginal => ({
+  ...(await importOriginal<typeof import("pepr")>()),
+  K8s: () => ({ InNamespace: () => ({ Get: getService }) }),
+}));
+
 PackageStore.init();
 UDSConfig.domain = "uds.dev";
 UDSConfig.adminDomain = "admin.uds.dev";
@@ -1457,6 +1463,163 @@ describe("Test validation of Package CRs", () => {
     await validator(req);
 
     expect(req.Deny).toHaveBeenCalledWith("Package spec cannot change during deletion.");
+  });
+
+  const hostRequest = (port = 80) =>
+    makeMockReq(
+      {},
+      [{ host: "app", service: "web", port, selector: { app: "web" } }],
+      [],
+      [{ authservice: { host: { exposeHost: "app" } } }],
+      [],
+      true,
+    );
+  const narrow = { app: "web", version: "v1" };
+
+  it("allows metadata updates and finalization after the protected host domain changes", async () => {
+    const req = hostRequest();
+    Object.defineProperty(req, "OldResource", { value: structuredClone(req.Raw) });
+    const previousDomain = UDSConfig.domain;
+    UDSConfig.domain = "new.example";
+    try {
+      req.Raw.metadata!.annotations = { description: "new annotation" };
+      await validator(req);
+      req.Raw.metadata!.deletionTimestamp = new Date();
+      req.Raw.metadata!.finalizers = [];
+      await validator(req);
+      expect(req.Approve).toHaveBeenCalledTimes(2);
+      expect(req.Deny).not.toHaveBeenCalled();
+
+      delete req.Raw.metadata!.deletionTimestamp;
+      req.Raw.spec!.sso![0].name = "Changed client";
+      await validator(req);
+      expect(req.Deny).toHaveBeenCalledWith(expect.stringContaining("exact HTTPS callback"));
+    } finally {
+      UDSConfig.domain = previousDomain;
+    }
+  });
+
+  it.each([
+    { servicePort: 8181, rejection: undefined },
+    { servicePort: 8888, rejection: "Service web must expose TCP port 8181" },
+    { servicePort: undefined, rejection: undefined },
+  ])(
+    "admits the default callback when Service port $servicePort is compatible",
+    async ({ servicePort, rejection }) => {
+      const req = hostRequest(8181);
+      delete req.Raw.spec!.sso![0].redirectUris;
+      getService.mockResolvedValueOnce({
+        items:
+          servicePort === undefined
+            ? []
+            : [
+                {
+                  metadata: { name: "web" },
+                  spec: { selector: { app: "web" }, ports: [{ port: servicePort }] },
+                },
+              ],
+      });
+
+      await validator(req);
+
+      if (rejection) {
+        expect(req.Deny).toHaveBeenCalledWith(rejection);
+        expect(req.Approve).not.toHaveBeenCalled();
+      } else {
+        expect(req.Approve).toHaveBeenCalledOnce();
+        expect(req.Deny).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("denies a second exposure whose live Service selects protected pods", async () => {
+    const req = hostRequest();
+    req.Raw.spec!.network!.expose!.push({
+      host: "alias",
+      service: "alias",
+      port: 80,
+      selector: { app: "alias" },
+    });
+    getService.mockResolvedValueOnce({
+      items: ["web", "alias"].map(name => ({
+        metadata: { name },
+        spec: { selector: { app: "web" }, ports: [{ port: 80 }] },
+      })),
+    });
+    await validator(req);
+    expect(req.Deny).toHaveBeenCalledWith("Cannot isolate web from alias");
+    expect(req.Approve).not.toHaveBeenCalled();
+  });
+
+  const internalRequest = (
+    selector: Allow["selector"],
+    serviceSelector: Record<string, string> = { app: "web" },
+  ) => {
+    const req = hostRequest();
+    req.Raw.spec!.network!.allow = [
+      { direction: Direction.Ingress, selector, remoteNamespace: "backend" },
+    ];
+    getService.mockResolvedValueOnce({
+      items: [
+        { metadata: { name: "web" }, spec: { selector: serviceSelector, ports: [{ port: 80 }] } },
+      ],
+    });
+    return req;
+  };
+  const internalError =
+    "Ambient host authentication requires network.allow[0].selector to cover the full selector of Service web";
+
+  it.each<[Allow["selector"], Record<string, string>, boolean]>([
+    [narrow, { app: "web" }, true],
+    [{ tier: "frontend" }, { app: "web" }, true],
+    [{ app: "web" }, { app: "web" }, false],
+    [undefined, { app: "web" }, false],
+    [{ app: "other" }, { app: "web" }, false],
+    [narrow, narrow, false],
+    [{ app: "web" }, narrow, false],
+  ])(
+    "validates destination %j against live Service selector %j (reject=%s)",
+    async (selector, serviceSelector, reject) => {
+      const req = internalRequest(selector, serviceSelector);
+      await validator(req);
+      expect(req.Approve).toHaveBeenCalledTimes(reject ? 0 : 1);
+      expect(req.Deny).toHaveBeenCalledTimes(reject ? 1 : 0);
+      if (reject) expect(req.Deny).toHaveBeenCalledWith(internalError);
+    },
+  );
+
+  it.each<[string, (req: ReturnType<typeof hostRequest>) => void, boolean]>([
+    ["default Ambient", req => delete req.Raw.spec!.network!.serviceMesh!.mode, true],
+    [
+      "narrower update",
+      req => {
+        const old = structuredClone(req.Raw);
+        old.spec!.network!.allow = [];
+        Object.defineProperty(req, "OldResource", { value: old });
+      },
+      true,
+    ],
+    ["Sidecar", req => (req.Raw.spec!.network!.serviceMesh!.mode = Mode.Sidecar), false],
+    [
+      "legacy Authservice",
+      req =>
+        Object.assign(req.Raw.spec!.sso![0], {
+          authservice: undefined,
+          enableAuthserviceSelector: { app: "web" },
+        }),
+      false,
+    ],
+    ["no host protection", req => (req.Raw.spec!.sso = []), false],
+    ["UDP", req => (req.Raw.spec!.network!.allow![0].remoteProtocol = RemoteProtocol.UDP), false],
+    ["egress", req => (req.Raw.spec!.network!.allow![0].direction = Direction.Egress), false],
+  ])("scopes the selector restriction for %s", async (_label, mutate, reject) => {
+    const req = internalRequest(narrow);
+    mutate(req);
+    await validator(req);
+    expect(req.Approve).toHaveBeenCalledTimes(reject ? 0 : 1);
+    expect(req.Deny).toHaveBeenCalledTimes(reject ? 1 : 0);
+    if (reject) expect(req.Deny).toHaveBeenCalledWith(internalError);
+    if (!req.Raw.spec!.sso?.[0]?.authservice) expect(getService).not.toHaveBeenCalled();
   });
 
   it("denies a Package that declares both an SSO client and its reserved probe ID", async () => {

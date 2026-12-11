@@ -1,5 +1,5 @@
 /**
- * Copyright 2025 Defense Unicorns
+ * Copyright 2025-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
@@ -128,6 +128,51 @@ views "uds-core" {
       cluster,
       cluster.keycloak.*,
       cluster.authservice.*,
+  }
+
+  dynamic view host-browser-authentication-flow {
+    title 'Identity & Authorization / Protected host browser authentication'
+
+    enduser -> infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway 'Request a route without an exclusion'
+    infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway -> infrastructure.cluster.authservice.authservice 'Check Authservice session'
+    infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway -> enduser 'Return redirect to Keycloak'
+    enduser -> infrastructure.cluster.keycloak.keycloak 'Sign in'
+    infrastructure.cluster.keycloak.keycloak -> enduser 'Return authorization code'
+    enduser -> infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway 'Follow Authservice callback'
+    infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway -> infrastructure.cluster.authservice.authservice 'Process callback'
+    infrastructure.cluster.authservice.authservice -> infrastructure.cluster.keycloak.keycloak 'Exchange code for tokens'
+    infrastructure.cluster.authservice.authservice -> infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway 'Supply token on the authenticated application request'
+    infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway -> infrastructure.cluster.generic-customer.host-proxy 'Validate token at ingress; forward request'
+    infrastructure.cluster.generic-customer.host-proxy -> infrastructure.cluster.generic-customer.custom-application 'Recheck route and token; strip Authservice cookie and token by default'
+  }
+
+  dynamic view host-native-oidc-flow {
+    title 'Identity & Authorization / Protected host with native OIDC'
+
+    enduser -> infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway 'Request application after Authservice login'
+    infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway -> infrastructure.cluster.authservice.authservice 'Check host session'
+    infrastructure.cluster.authservice.authservice -> infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway 'Supply host client token'
+    infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway -> infrastructure.cluster.generic-customer.host-proxy 'Validate host token at ingress'
+    infrastructure.cluster.generic-customer.host-proxy -> infrastructure.cluster.generic-customer.custom-application 'Recheck host identity; preserve app credentials'
+    infrastructure.cluster.generic-customer.custom-application -> enduser 'Redirect using the separate application client'
+    enduser -> infrastructure.cluster.keycloak.keycloak 'Reuse Keycloak SSO session'
+    infrastructure.cluster.keycloak.keycloak -> enduser 'Return application authorization code'
+    enduser -> infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway 'Follow application callback on a separate path'
+    infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway -> infrastructure.cluster.authservice.authservice 'Check host session'
+    infrastructure.cluster.authservice.authservice -> infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway 'Supply host client token'
+    infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway -> infrastructure.cluster.generic-customer.host-proxy 'Validate host token at ingress'
+    infrastructure.cluster.generic-customer.host-proxy -> infrastructure.cluster.generic-customer.custom-application 'Validate host identity; forward app callback'
+    infrastructure.cluster.generic-customer.custom-application -> infrastructure.cluster.keycloak.keycloak 'Exchange application code for tokens'
+    infrastructure.cluster.generic-customer.custom-application -> enduser 'Establish application session'
+  }
+
+  dynamic view host-machine-authentication-flow {
+    title 'Identity & Authorization / Protected host native authentication exceptions'
+
+    host-machine-client -> infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway 'Send application credential on an excluded path and method'
+    infrastructure.cluster.istio-tenant-gateway.istio-tenant-ingress-gateway -> infrastructure.cluster.generic-customer.host-proxy 'Check managed route and exclusion; preserve app credential'
+    infrastructure.cluster.generic-customer.host-proxy -> infrastructure.cluster.generic-customer.custom-application 'Recheck gateway, host, port, path and method; no platform token required'
+    infrastructure.cluster.generic-customer.custom-application -> host-machine-client 'Authenticate and authorize with app credentials; return result'
   }
 
   view metrics-server-layer of infrastructure {

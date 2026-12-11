@@ -1,0 +1,132 @@
+/**
+ * Copyright 2026 Defense Unicorns
+ * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+ */
+import { expect, vi } from "vitest";
+import { createJwtTestIdentity } from "./host-jwt";
+import { hostAuthenticationFixture, wireHostRequest } from "./host-authentication";
+
+/** Exercise the deployed post-Authservice verifier with disposable signing keys.
+ * The temporary filter stubs Authservice only for this fixture's private test path.
+ * It returns after the ingress verifier, so a downstream denial cannot hide an ingress bypass.
+ */
+export async function checkIngressJwt(fixture: ReturnType<typeof hostAuthenticationFixture>) {
+  const { ns, origin, browser: clientId } = fixture;
+  const namespace = "istio-tenant-gateway";
+  const filters = (
+    await fixture.read("envoyfilters", `uds/package=${ns},uds/for=host-auth`, namespace)
+  ).items;
+  const managed = filters.find(
+    (f: { spec: { configPatches: { patch: { value: { name: string } } }[] } }) =>
+      f.spec.configPatches.some(p => p.patch.value.name?.startsWith("uds.host-jwt.")),
+  );
+  expect(managed, "generated ingress JWT filter").toBeDefined();
+  const original = managed.spec.configPatches.find((p: { patch: { value: { name: string } } }) =>
+    p.patch.value.name?.startsWith("uds.host-jwt."),
+  ).patch.value;
+  const verifier = structuredClone(original);
+  const route = original.name.slice("uds.host-jwt.".length);
+  const provider = verifier.typed_config.providers.browser;
+  const { jwks, token: jwt } = createJwtTestIdentity(provider.issuer, clientId);
+  provider.local_jwks = { inline_string: jwks };
+  delete provider.remote_jwks;
+  const host = new URL(origin).hostname;
+  const path = "/anything/ingress-jwt-test";
+  const match = (name: string) => ({
+    context: "GATEWAY",
+    listener: {
+      filterChain: {
+        filter: {
+          name: "envoy.filters.network.http_connection_manager",
+          subFilter: { name },
+        },
+      },
+    },
+  });
+  const name = `jwt-test-${ns}`;
+  const resource = {
+    apiVersion: "networking.istio.io/v1alpha3",
+    kind: "EnvoyFilter",
+    metadata: { name, namespace },
+    spec: {
+      priority: 100,
+      workloadSelector: { labels: { app: "tenant-ingressgateway" } },
+      configPatches: [
+        {
+          applyTo: "HTTP_FILTER",
+          match: match(original.name),
+          patch: { operation: "REPLACE", value: verifier },
+        },
+        {
+          applyTo: "HTTP_FILTER",
+          match: match("envoy.filters.http.rbac"),
+          patch: {
+            operation: "INSERT_BEFORE",
+            value: {
+              name: "jwt-test-authservice",
+              typed_config: {
+                "@type": "type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua",
+                inlineCode: `function envoy_on_request(handle)
+  local headers = handle:headers()
+  if headers:get(":authority") ~= ${JSON.stringify(host)} or headers:get(":path") ~= ${JSON.stringify(path)} then return end
+  handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", ${JSON.stringify("uds_native_" + host)}, "native")
+  local token = headers:get("x-test-authservice-output")
+  if token then headers:replace("x-uds-authservice-token", token) end
+end`,
+              },
+            },
+          },
+        },
+        {
+          applyTo: "HTTP_FILTER",
+          match: match("uds.host-jwt-proof." + route),
+          patch: {
+            operation: "INSERT_AFTER",
+            value: {
+              name: "jwt-test-result",
+              typed_config: {
+                "@type": "type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua",
+                inlineCode: `function envoy_on_request(handle)
+  if handle:headers():get(":authority") == ${JSON.stringify(host)} and handle:headers():get(":path") == ${JSON.stringify(path)} then
+    handle:respond({[":status"] = "204"}, "")
+  end
+end`,
+              },
+            },
+          },
+        },
+      ],
+    },
+  };
+  const request = async (token?: string, http2 = false) =>
+    (
+      await wireHostRequest(origin, host, {
+        path,
+        http2,
+        headers: token ? { "x-test-authservice-output": "Bearer " + token } : {},
+      })
+    ).status;
+  try {
+    await fixture.apply(resource);
+    await vi.waitFor(async () => expect(await request(jwt())).toBe(204), {
+      timeout: 30000,
+      interval: 500,
+    });
+    for (const http2 of [false, true]) {
+      expect(await request(jwt(), http2)).toBe(204);
+      expect(await request(undefined, http2)).toBe(403);
+      expect(await request(jwt({ azp: "another-app" }), http2)).toBe(403);
+      for (const token of [
+        jwt({ aud: "another-app" }),
+        jwt({ iss: "https://another-issuer.invalid" }),
+        jwt({ exp: 1 }),
+        jwt({ exp: undefined }),
+        jwt({}, true),
+        jwt() + "corrupt",
+      ])
+        expect([401, 403]).toContain(await request(token, http2));
+    }
+  } finally {
+    await fixture.kube(["delete", "envoyfilter", name, "--ignore-not-found"], namespace);
+  }
+}

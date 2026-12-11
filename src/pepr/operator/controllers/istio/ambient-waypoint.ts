@@ -5,9 +5,10 @@
 
 import { a, K8s, kind } from "pepr";
 import { K8sGateway, K8sGatewayFromType, UDSPackage } from "../../crd";
+import { hostAuthSelectorConflict } from "../../crd/validators/host-authentication";
 import { Mode, Sso } from "../../crd/generated/package-v1alpha1";
 import { PackageStore } from "../packages/package-store";
-import { getAuthserviceClients, getOwnerRef } from "../utils";
+import { getHostExposure, getOwnerRef } from "../utils";
 import {
   ambientEgressNamespace,
   getSharedAnnotationKey,
@@ -218,11 +219,7 @@ export async function reconcileService(svc: a.Service): Promise<void> {
     return;
   }
 
-  // Find the SSO client that matches this service's selector (only authservice-enabled)
-  const authClients = getAuthserviceClients(pkg);
-  const matchingSso = authClients.find(sso =>
-    serviceMatchesSelector(svc, sso.enableAuthserviceSelector!),
-  );
+  const matchingSso = await findMatchingAuthserviceClient(pkg, svc.spec?.selector ?? {}, svc);
 
   if (!matchingSso?.clientId) return;
 
@@ -238,6 +235,34 @@ export async function reconcileService(svc: a.Service): Promise<void> {
     { namespace, waypointName, clientId: matchingSso.clientId, labels: svc.metadata.labels },
     `Added waypoint labels to service ${svc.metadata?.name}`,
   );
+}
+
+async function findMatchingAuthserviceClient(
+  pkg: UDSPackage,
+  labels: Record<string, string>,
+  incomingService?: a.Service,
+): Promise<Sso | undefined> {
+  const clients = pkg.spec?.sso ?? [];
+  const selectorConflict = hostAuthSelectorConflict(clients);
+  if (selectorConflict) throw new Error(selectorConflict);
+
+  let liveServices: a.Service[] | undefined;
+  for (const client of clients) {
+    const exposure = getHostExposure(pkg, client);
+    const selector = exposure?.selector ?? client.enableAuthserviceSelector;
+    if (selector == null || !matchesLabels(labels, selector)) continue;
+    if (!exposure) return client;
+
+    let protectedService =
+      incomingService?.metadata?.name === exposure.service ? incomingService : undefined;
+    if (!protectedService) {
+      liveServices ??= (await K8s(a.Service).InNamespace(pkg.metadata!.namespace!).Get()).items;
+      protectedService = liveServices.find(svc => svc.metadata?.name === exposure.service);
+    }
+    const protectedSelector = protectedService?.spec?.selector;
+    if (!protectedSelector || Object.keys(protectedSelector).length === 0) continue;
+    if (matchesLabels(labels, protectedSelector)) return client;
+  }
 }
 
 /**
@@ -272,11 +297,7 @@ export async function reconcilePod(pod: a.Pod): Promise<void> {
     return;
   }
 
-  // Find the SSO client that matches this pod's labels (only authservice-enabled)
-  const authClients = getAuthserviceClients(pkg);
-  const matchingSso = authClients.find(sso =>
-    matchesLabels(pod.metadata?.labels || {}, sso.enableAuthserviceSelector!),
-  );
+  const matchingSso = await findMatchingAuthserviceClient(pkg, pod.metadata?.labels ?? {});
 
   if (!matchingSso?.clientId) return;
 
@@ -305,15 +326,16 @@ export async function reconcilePod(pod: a.Pod): Promise<void> {
 export async function cleanupWaypointLabels(
   namespace: string,
   waypointName: string,
+  retainSelector?: Record<string, string>,
 ): Promise<void> {
   log.info(`Starting cleanup of waypoint labels: namespace=${namespace}, waypoint=${waypointName}`);
 
   try {
     // Clean up pods with the waypoint label
-    await cleanupPodsWithWaypointLabel(namespace, waypointName);
+    await cleanupPodsWithWaypointLabel(namespace, waypointName, retainSelector);
 
     // Clean up services with the waypoint label
-    await cleanupServicesWithWaypointLabel(namespace, waypointName);
+    await cleanupServicesWithWaypointLabel(namespace, waypointName, retainSelector);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     log.error(
@@ -324,7 +346,7 @@ export async function cleanupWaypointLabels(
       },
       "Failed to clean up waypoint labels",
     );
-    // Don't throw here to allow other cleanup to continue
+    throw error;
   }
 }
 
@@ -334,6 +356,7 @@ export async function cleanupWaypointLabels(
 async function cleanupPodsWithWaypointLabel(
   namespace: string,
   waypointName: string,
+  retainPodSelector?: Record<string, string>,
 ): Promise<void> {
   const pods = await K8s(a.Pod)
     .InNamespace(namespace)
@@ -344,6 +367,7 @@ async function cleanupPodsWithWaypointLabel(
     pods.items.map(async pod => {
       const podName = pod.metadata?.name;
       if (!podName) return;
+      if (retainPodSelector && matchesLabels(pod.metadata?.labels ?? {}, retainPodSelector)) return;
 
       // Skip if pod is being deleted or doesn't have the label anymore
       if (pod.metadata?.deletionTimestamp) {
@@ -356,6 +380,7 @@ async function cleanupPodsWithWaypointLabel(
           name: podName,
           namespace,
         }).Patch([
+          { op: "test", path: "/metadata/labels/istio.io~1use-waypoint", value: waypointName },
           {
             op: "remove",
             path: "/metadata/labels/istio.io~1use-waypoint",
@@ -363,15 +388,7 @@ async function cleanupPodsWithWaypointLabel(
         ]);
         log.info({ namespace, podName, waypointName }, "Removed waypoint label from pod");
       } catch (error) {
-        log.error(
-          {
-            namespace,
-            podName,
-            waypointName,
-            error: error instanceof Error ? error.message : String(error),
-          },
-          "Failed to remove waypoint label from pod",
-        );
+        if (error?.status !== 404) throw error;
       }
     }),
   );
@@ -383,6 +400,7 @@ async function cleanupPodsWithWaypointLabel(
 async function cleanupServicesWithWaypointLabel(
   namespace: string,
   waypointName: string,
+  retainSelector?: Record<string, string>,
 ): Promise<void> {
   const services = await K8s(a.Service)
     .InNamespace(namespace)
@@ -392,7 +410,7 @@ async function cleanupServicesWithWaypointLabel(
   await Promise.all(
     services.items.map(async svc => {
       const svcName = svc.metadata?.name;
-      if (!svcName) return;
+      if (!svcName || (retainSelector && serviceMatchesSelector(svc, retainSelector))) return;
 
       // Skip if service is being deleted or doesn't have the label anymore
       if (svc.metadata?.deletionTimestamp) {
@@ -405,10 +423,10 @@ async function cleanupServicesWithWaypointLabel(
           name: svcName,
           namespace,
         }).Patch([
-          {
-            op: "remove",
-            path: "/metadata/labels/istio.io~1ingress-use-waypoint",
-          },
+          { op: "test", path: "/metadata/labels/istio.io~1use-waypoint", value: waypointName },
+          ...(svc.metadata?.labels?.["istio.io/ingress-use-waypoint"] !== undefined
+            ? [{ op: "remove" as const, path: "/metadata/labels/istio.io~1ingress-use-waypoint" }]
+            : []),
           {
             op: "remove",
             path: "/metadata/labels/istio.io~1use-waypoint",
@@ -416,15 +434,7 @@ async function cleanupServicesWithWaypointLabel(
         ]);
         log.info({ namespace, svcName, waypointName }, "Removed waypoint labels from service");
       } catch (error) {
-        log.error(
-          {
-            namespace,
-            svcName,
-            waypointName,
-            error: error instanceof Error ? error.message : String(error),
-          },
-          "Failed to remove waypoint labels from service",
-        );
+        if (error?.status !== 404) throw error;
       }
     }),
   );
@@ -449,17 +459,11 @@ export async function reconcileExistingResources(
       K8s(kind.Pod).InNamespace(namespace).Get(),
     ]);
 
-    const matchingServices = services.items.filter(svc =>
-      serviceMatchesSelector(svc, ssoClient.enableAuthserviceSelector!),
+    const selector = ssoClient.enableAuthserviceSelector!;
+    const matchingServices = services.items.filter(svc => serviceMatchesSelector(svc, selector));
+    const matchingPods = pods.items.filter(pod =>
+      matchesLabels(pod.metadata?.labels || {}, selector),
     );
-
-    const matchingPods = pods.items.filter(pod => {
-      const matches = matchesLabels(
-        pod.metadata?.labels || {},
-        ssoClient.enableAuthserviceSelector!,
-      );
-      return matches;
-    });
 
     log.debug(`Found resource to update with waypoint labels in ${namespace}`);
 
@@ -470,6 +474,9 @@ export async function reconcileExistingResources(
           name: svc.metadata!.name!,
           namespace: namespace,
         }).Patch([
+          ...(!svc.metadata?.labels
+            ? [{ op: "add" as const, path: "/metadata/labels", value: {} }]
+            : []),
           {
             op: "add",
             path: "/metadata/labels/istio.io~1ingress-use-waypoint",
@@ -482,6 +489,7 @@ export async function reconcileExistingResources(
           },
         ]);
       } catch (error) {
+        if (ssoClient.authservice) throw error;
         const errorMessage = error instanceof Error ? error.message : String(error);
         log.error({ errorMessage }, `Service reconciliation failed for ${namespace}`);
       }
@@ -503,6 +511,7 @@ export async function reconcileExistingResources(
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         log.info({ errorMessage }, `Pod reconciliation failed for ${namespace}`);
+        if (ssoClient.authservice) throw error;
       }
     }
   } catch (error) {

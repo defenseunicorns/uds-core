@@ -18,14 +18,16 @@ import { sanitizeResourceName } from "../../controllers/utils";
 import { ExposeProtocol, Kind, Mode } from "../../crd/generated/package-v1alpha1";
 import { migrate } from "../migrate";
 
+import { getEffectiveRedirectUris } from "../../controllers/domain-utils";
+import { validateHostServices } from "./host-service";
+
 const invalidNamespaces = ["kube-system", "kube-public", "_unknown_", "pepr-system"];
 
 export async function validator(req: PeprValidateRequest<UDSPackage>) {
-  if (req.Raw.metadata?.deletionTimestamp) {
-    const oldPkg = req.OldResource as UDSPackage | undefined;
-    if (!oldPkg || !isDeepStrictEqual(req.Raw.spec, oldPkg.spec)) {
-      return req.Deny("Package spec cannot change during deletion.");
-    }
+  const oldPkg = req.OldResource as UDSPackage | undefined;
+  const specUnchanged = oldPkg && isDeepStrictEqual(req.Raw.spec, oldPkg.spec);
+  if (req.Raw.metadata?.deletionTimestamp && !specUnchanged) {
+    return req.Deny("Package spec cannot change during deletion.");
   }
 
   const rawExposeList = req.Raw.spec?.network?.expose ?? [];
@@ -75,6 +77,11 @@ export async function validator(req: PeprValidateRequest<UDSPackage>) {
   const udpGatewayPortKeys = new Set<string>();
   // Track FQDNs for uptime probes to ensure no duplicates
   const uptimeFqdns = new Set<string>();
+
+  if (!specUnchanged) {
+    const hostAuthError = await validateHostServices(pkg, "admission");
+    if (hostAuthError) return req.Deny(hostAuthError);
+  }
 
   for (const [index, expose] of exposeList.entries()) {
     // Validate gateway name format if it's a custom gateway
@@ -403,8 +410,8 @@ export async function validator(req: PeprValidateRequest<UDSPackage>) {
         `The client ID "${client.clientId}" uses an invalid secret name ${client.secretConfig.name}`,
       );
     }
-    // If standardFlowEnabled is undefined (defaults to `true`) or explicitly true and there are no redirectUris set, deny the req
-    if (client.standardFlowEnabled !== false && !client.redirectUris?.length) {
+    // Host Authservice clients can use the generated callback for standard flow.
+    if (client.standardFlowEnabled !== false && !getEffectiveRedirectUris(pkg, client)?.length) {
       return req.Deny(
         `The client ID "${client.clientId}" must specify redirectUris if standardFlowEnabled is turned on (it is enabled by default)`,
       );
