@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 > [!IMPORTANT]
 > This changelog only tracks changes across minor versions and is automatically generated, ensuring all commits are captured. The [GitHub Releases](https://github.com/defenseunicorns/uds-core/releases) provide a summary of changes for each release and list all patch releases as well.
 
+## [1.20.0](https://github.com/defenseunicorns/uds-core/compare/v1.19.0...v1.20.0) (2026-12-11)
+
+
+### Features
+
+* protect tenant hosts with Authservice and native-auth exceptions ([#3279](https://github.com/defenseunicorns/uds-core/issues/3279)) ([94d8717](https://github.com/defenseunicorns/uds-core/commit/94d8717e3dc8b8a7ac558cb079415d011ec9ee61))
+
+
+### Bug Fixes
+
+* allow descriptive text after classification banner labels ([#3283](https://github.com/defenseunicorns/uds-core/issues/3283)) ([2b4fbd9](https://github.com/defenseunicorns/uds-core/commit/2b4fbd9289d0d3f958c7ee23252965aa42a997eb))
+* **docs:** use inline code and update CRD descriptions ([#3298](https://github.com/defenseunicorns/uds-core/issues/3298)) ([b6b1628](https://github.com/defenseunicorns/uds-core/commit/b6b1628c4a2327b419bb1980092d3e9d2565717f))
+
+
+### Miscellaneous
+
+* **deps:** update pepr ([#3258](https://github.com/defenseunicorns/uds-core/issues/3258)) ([48e8f1f](https://github.com/defenseunicorns/uds-core/commit/48e8f1fb0146711afd66be89a5e9f448b0aadd8e))
+
 ## [1.19.0](https://github.com/defenseunicorns/uds-core/compare/v1.18.0...v1.19.0) (2026-12-08)
 
 
