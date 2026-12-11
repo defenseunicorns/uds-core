@@ -35,8 +35,8 @@ components:
         valuesFiles:
           - values/upstream-values.yaml
     images:
-      - docker.io/grafana/grafana:13.3.2
-      - docker.io/curlimages/curl:8.23.0
+      - docker.io/grafana/grafana:13.4.0
+      - docker.io/curlimages/curl:8.24.0
       - docker.io/library/busybox:1.38.0
       - ghcr.io/kiwigrid/k8s-sidecar:2.14.3
 
@@ -51,7 +51,7 @@ components:
         valuesFiles:
           - values/unicorn-values.yaml
     images:
-      - cgr.dev/defenseunicorns.com/grafana-fips:v13.3.2
+      - cgr.dev/defenseunicorns.com/grafana-fips:v13.4.0
       - cgr.dev/defenseunicorns.com/busybox-fips:v1.38.0
-      - cgr.dev/defenseunicorns.com/curl-fips:v8.23.0
+      - cgr.dev/defenseunicorns.com/curl-fips:v8.24.0
       - cgr.dev/defenseunicorns.com/k8s-sidecar-fips:v2.14.3
