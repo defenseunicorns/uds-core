@@ -64,7 +64,7 @@ spec:
     spec:
       serviceAccountName: httpbin
       containers:
-        - image: docker.io/kong/httpbin:0.2.3
+        - image: docker.io/kong/httpbin:0.3.0
           imagePullPolicy: IfNotPresent
           name: httpbin
           resources:
@@ -107,7 +107,7 @@ spec:
     spec:
       serviceAccountName: httpbin2
       containers:
-        - image: docker.io/kong/httpbin:0.2.3
+        - image: docker.io/kong/httpbin:0.3.0
           imagePullPolicy: IfNotPresent
           name: httpbin2
           resources:
