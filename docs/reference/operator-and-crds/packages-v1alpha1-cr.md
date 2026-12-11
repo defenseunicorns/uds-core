@@ -652,7 +652,7 @@ Valid Options: FROM_PROTOCOL_DEFAULT, FROM_REQUEST_PORT</td></tr><tr><td style="
     </tr>
   </thead>
   <tbody>
-    <tr><td style="white-space: nowrap;">enabled</td><td style="white-space: nowrap;">boolean</td><td>Enable automatic ingress quarantine when Falco reports a critical runtime security event for this package</td></tr>
+    <tr><td style="white-space: nowrap;">enabled</td><td style="white-space: nowrap;">boolean</td><td>Enable automatic network quarantine when Falco reports a critical runtime security event for this package</td></tr>
   </tbody>
 </table>
 </div>

@@ -12,6 +12,7 @@ import { UDSConfig } from "../config/config";
 import { getUDPGatewayName, getUDPGatewayNamespace } from "../envoy-gateway/constants";
 import { getPodSelector, getWaypointName, shouldUseAmbientWaypoint } from "../istio/waypoint-utils";
 import { getAuthserviceClients, getOwnerRef, purgeOrphans, sanitizeResourceName } from "../utils";
+import { isPackageQuarantined } from "../idps/state";
 import { allowEgressDNS } from "./defaults/allow-egress-dns";
 import { allowEgressIstiod } from "./defaults/allow-egress-istiod";
 import { allowIngressSidecarMonitoring } from "./defaults/allow-ingress-sidecar-monitoring";
@@ -54,26 +55,95 @@ function getUDPGatewaySelector(gateway?: string) {
   };
 }
 
+async function applyNetworkPolicies(
+  pkg: UDSPackage,
+  namespace: string,
+  policies: kind.NetworkPolicy[],
+  generation: string,
+) {
+  const pkgName = pkg.metadata!.name!;
+
+  for (const [idx, policy] of policies.entries()) {
+    policy.metadata = policy.metadata ?? {};
+    policy.metadata.labels = policy.metadata?.labels ?? {};
+    policy.metadata.labels["uds/package"] = pkgName;
+    policy.metadata.labels["uds/generation"] = generation;
+
+    policy.metadata.name = `${idx < 1 ? "deny" : "allow"}-${pkgName}-${policy.metadata.name}`;
+
+    if (policy.spec?.ingress) {
+      for (const ingress of policy.spec.ingress) {
+        if (ingress.ports && ingress.ports.some(port => port.protocol !== "UDP")) {
+          ingress.ports.push({ port: 15008, protocol: "TCP" });
+        }
+      }
+    }
+    if (policy.spec?.egress) {
+      for (const egress of policy.spec.egress) {
+        if (
+          policy.metadata?.labels?.["uds/generated"] === RemoteGenerated.KubeNodes ||
+          policy.metadata?.labels?.["uds/generated"] === RemoteGenerated.KubeAPI ||
+          policy.metadata?.labels?.["uds/generated"] === RemoteGenerated.CloudMetadata
+        ) {
+          continue;
+        }
+        if (egress.ports && egress.ports.some(port => port.protocol !== "UDP")) {
+          egress.ports.push({ port: 15008, protocol: "TCP" });
+        }
+      }
+    }
+
+    policy.metadata.name = sanitizeResourceName(policy.metadata.name);
+    if (policy.metadata.namespace === namespace) {
+      policy.metadata.ownerReferences = getOwnerRef(pkg);
+    }
+
+    try {
+      await K8s(kind.NetworkPolicy).Apply(policy, { force: true });
+    } catch (err) {
+      let message = err.data?.message || "Unknown error while applying network policies";
+      if (
+        UDSConfig.kubeApiCIDR &&
+        policy.metadata.labels["uds/generated"] === RemoteGenerated.KubeAPI
+      ) {
+        message += ", ensure that kubeApiCIDR is set correctly.";
+      }
+      if (
+        UDSConfig.kubeNodeCIDRs.length > 0 &&
+        policy.metadata.labels["uds/generated"] === RemoteGenerated.KubeNodes
+      ) {
+        message += ", ensure that kubeNodeCIDRs is set correctly.";
+      }
+      throw new Error(message);
+    }
+  }
+
+  await purgeOrphans(generation, namespace, pkgName, kind.NetworkPolicy, log);
+  return policies;
+}
+
 // @lulaStart cd540e07-153b-424c-90e0-c0daec56b16a
 // @lulaStart cd540e07-153b-424c-90e0-c0daec56b18f
 // @lulaStart a9d420a8-1ad2-479f-a438-aa4ca0f57473
 export async function networkPolicies(pkg: UDSPackage, namespace: string, istioMode: string) {
   const customPolicies = pkg.spec?.network?.allow ?? [];
-  const pkgName = pkg.metadata!.name!;
 
   // Get the current generation of the package
-  const generation = (pkg.metadata?.generation ?? 0).toString();
+  const packageGeneration = (pkg.metadata?.generation ?? 0).toString();
+  const generation = isPackageQuarantined(pkg)
+    ? `${packageGeneration}-idps-quarantine`
+    : packageGeneration;
 
   log.debug(pkg.metadata, `Generating NetworkPolicies for generation ${generation}`);
 
-  // Create default policies
-  const policies = [
-    // All traffic must be explicitly allowed
-    defaultDenyAll(namespace),
+  // A quarantined namespace keeps only the default deny policy. The distinct generation label
+  // causes purgeOrphans to remove every package-managed allow policy from the previous state.
+  const policies = [defaultDenyAll(namespace)];
+  if (isPackageQuarantined(pkg)) {
+    return applyNetworkPolicies(pkg, namespace, policies, generation);
+  }
 
-    // Allow DNS lookups
-    allowEgressDNS(namespace),
-  ];
+  policies.push(allowEgressDNS(namespace));
 
   // Istio rules for sidecars
   if (istioMode === Mode.Sidecar) {
@@ -275,81 +345,7 @@ export async function networkPolicies(pkg: UDSPackage, namespace: string, istioM
     policies.push(generatedPolicy);
   }
 
-  // Iterate over each policy and apply it
-  for (const [idx, policy] of policies.entries()) {
-    // Add the package name and generation to the labels
-    policy.metadata = policy.metadata ?? {};
-    policy.metadata.labels = policy.metadata?.labels ?? {};
-    policy.metadata.labels["uds/package"] = pkgName;
-    policy.metadata.labels["uds/generation"] = generation;
-
-    // Add the package name to the name of the policy to ensure uniqueness
-    if (idx < 1) {
-      policy.metadata.name = `deny-${pkgName}-${policy.metadata.name}`;
-    } else {
-      policy.metadata.name = `allow-${pkgName}-${policy.metadata.name}`;
-    }
-
-    // Add port 15008 (ztunnel HBONE) to generated ingress/egress port lists.
-    // Skip UDP-only port lists; ztunnel uses TCP HBONE and cannot carry UDP.
-    // generate.ts stamps protocol:"UDP" on UDP ports, which makes the some() predicate
-    // below return false for UDP-only policies.
-    if (policy.spec?.ingress) {
-      for (const ingress of policy.spec.ingress) {
-        if (ingress.ports && ingress.ports.some(port => port.protocol !== "UDP")) {
-          ingress.ports.push({ port: 15008, protocol: "TCP" });
-        }
-      }
-    }
-    if (policy.spec?.egress) {
-      for (const egress of policy.spec.egress) {
-        // Don't add port 15008 for egress destinations that we know are not in-mesh or not in-cluster
-        if (
-          policy.metadata?.labels?.["uds/generated"] === RemoteGenerated.KubeNodes ||
-          policy.metadata?.labels?.["uds/generated"] === RemoteGenerated.KubeAPI ||
-          policy.metadata?.labels?.["uds/generated"] === RemoteGenerated.CloudMetadata
-        ) {
-          continue;
-        }
-        if (egress.ports && egress.ports.some(port => port.protocol !== "UDP")) {
-          egress.ports.push({ port: 15008, protocol: "TCP" });
-        }
-      }
-    }
-
-    // Ensure the name is a valid resource name
-    policy.metadata.name = sanitizeResourceName(policy.metadata.name);
-
-    // Use the CR as the owner ref for each NetworkPolicy
-    if (policy.metadata.namespace === namespace) {
-      policy.metadata.ownerReferences = getOwnerRef(pkg);
-    }
-
-    // Apply the NetworkPolicy and force overwrite any existing policy
-    try {
-      await K8s(kind.NetworkPolicy).Apply(policy, { force: true });
-    } catch (err) {
-      let message = err.data?.message || "Unknown error while applying network policies";
-      if (
-        UDSConfig.kubeApiCIDR &&
-        policy.metadata.labels["uds/generated"] === RemoteGenerated.KubeAPI
-      ) {
-        message += ", ensure that kubeApiCIDR is set correctly.";
-      }
-      if (
-        UDSConfig.kubeNodeCIDRs.length > 0 &&
-        policy.metadata.labels["uds/generated"] === RemoteGenerated.KubeNodes
-      ) {
-        message += ", ensure that kubeNodeCIDRs is set correctly.";
-      }
-      throw new Error(message);
-    }
-  }
-
-  await purgeOrphans(generation, namespace, pkgName, kind.NetworkPolicy, log);
-
-  // Return the list of policies
-  return policies;
+  return applyNetworkPolicies(pkg, namespace, policies, generation);
 }
 // @lulaEnd a9d420a8-1ad2-479f-a438-aa4ca0f57473
 // @lulaEnd cd540e07-153b-424c-90e0-c0daec56b18f

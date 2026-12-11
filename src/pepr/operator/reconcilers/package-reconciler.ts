@@ -9,7 +9,17 @@ import { getReadinessConditions, handleFailure, shouldSkip, updateStatus, writeE
 import { Component, setupLogger } from "../../logger";
 import { caBundleConfigMap } from "../controllers/ca-bundles/ca-bundle";
 import { UDSConfig } from "../controllers/config/config";
-import { isFalcoPolicyReport, policyReportEventId } from "../controllers/idps/state";
+import {
+  indexIdpsRecovery,
+  reconcileIdpsRecovery,
+  reconcilePendingIdpsEnforcement,
+  scheduleIdpsRetry,
+} from "../controllers/idps/idps";
+import {
+  isFalcoPolicyReport,
+  isPackageQuarantined,
+  policyReportEventId,
+} from "../controllers/idps/state";
 import {
   envoyGatewayResources,
   hasDefaultModeUDPExpose,
@@ -46,6 +56,17 @@ const log = setupLogger(Component.OPERATOR_RECONCILERS);
 async function reconcileIdpsStatus(pkg: UDSPackage, namespace: string): Promise<void> {
   const enabled = pkg.spec?.idps?.enabled === true;
   const current = pkg.status?.idps;
+  if (isPackageQuarantined(pkg)) {
+    if (current?.enabled !== enabled) {
+      const idps = { ...current, enabled };
+      await K8s(UDSPackage).PatchStatus({
+        metadata: { name: pkg.metadata!.name, namespace: pkg.metadata!.namespace },
+        status: { ...pkg.status, idps },
+      } as UDSPackage);
+      pkg.status = { ...pkg.status, idps };
+    }
+    return;
+  }
   if ((enabled && current?.enabled === true) || (!enabled && !current)) {
     return;
   }
@@ -85,6 +106,19 @@ export async function packageReconciler(pkg: UDSPackage) {
   log.info(
     `Processing Package ${namespace}/${name}, status.phase: ${pkg.status?.phase}, observedGeneration: ${pkg.status?.observedGeneration}, retryAttempt: ${pkg.status?.retryAttempt}`,
   );
+  indexIdpsRecovery(pkg);
+
+  try {
+    if (await reconcilePendingIdpsEnforcement(pkg)) {
+      return;
+    }
+    if (await reconcileIdpsRecovery(pkg)) {
+      return;
+    }
+  } catch (err) {
+    await scheduleIdpsRetry(pkg, err);
+    return;
+  }
 
   if (shouldSkip(pkg)) {
     log.info(
@@ -211,6 +245,7 @@ async function reconcilePackageFlow(pkg: UDSPackage): Promise<void> {
  * @param pkg the package to finalize
  */
 export async function packageFinalizer(pkg: UDSPackage) {
+  indexIdpsRecovery(pkg);
   // Skip running the finalizer if it is already running
   if (pkg.status?.phase === Phase.Removing || pkg.status?.phase === Phase.RemovalFailed) {
     // Trace log since this can be confusing when the finalizer hits quickly for the status patch

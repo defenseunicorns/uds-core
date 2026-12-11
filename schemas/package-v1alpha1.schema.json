@@ -25,7 +25,7 @@
           "description": "CA bundle configuration for the package"
         },
         "idps": {
-          "$ref": "#/definitions/Idps",
+          "$ref": "#/definitions/SpecIdps",
           "description": "Runtime security enforcement configuration for the package"
         },
         "monitor": {
@@ -63,19 +63,6 @@
       "title": "CABundle",
       "description": "CA bundle configuration for the package"
     },
-    "Idps": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "Enable automatic ingress quarantine when Falco reports a critical runtime security event for this package"
-        }
-      },
-      "required": [],
-      "title": "Idps",
-      "description": "Runtime security enforcement configuration for the package"
-    },
     "ConfigMap": {
       "type": "object",
       "additionalProperties": false,
@@ -106,6 +93,19 @@
       "required": [],
       "title": "ConfigMap",
       "description": "ConfigMap configuration for CA bundle"
+    },
+    "SpecIdps": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable automatic network quarantine when Falco reports a critical runtime security event\nfor this package"
+        }
+      },
+      "required": [],
+      "title": "SpecIdps",
+      "description": "Runtime security enforcement configuration for the package"
     },
     "Monitor": {
       "type": "object",
@@ -154,11 +154,7 @@
           "description": "The service targetPort. This is required so the NetworkPolicy can be generated correctly."
         }
       },
-      "required": [
-        "portName",
-        "selector",
-        "targetPort"
-      ],
+      "required": ["portName", "selector", "targetPort"],
       "title": "Monitor"
     },
     "Authorization": {
@@ -174,9 +170,7 @@
           "description": "Defines the authentication type. The value is case-insensitive. \"Basic\" is not a\nsupported value. Default: \"Bearer\""
         }
       },
-      "required": [
-        "credentials"
-      ],
+      "required": ["credentials"],
       "title": "Authorization",
       "description": "Authorization settings."
     },
@@ -197,9 +191,7 @@
           "description": "Specify whether the Secret or its key must be defined"
         }
       },
-      "required": [
-        "key"
-      ],
+      "required": ["key"],
       "title": "Credentials",
       "description": "Selects a key of a Secret in the namespace that contains the credentials for authentication."
     },
@@ -317,9 +309,7 @@
           "description": "The service account to restrict outgoing traffic from within the package\nnamespace.           Only valid for Egress rules."
         }
       },
-      "required": [
-        "direction"
-      ],
+      "required": ["direction"],
       "title": "Allow"
     },
     "Expose": {
@@ -527,9 +517,7 @@
           "description": "Specifies the HTTP response status to be returned."
         }
       },
-      "required": [
-        "status"
-      ],
+      "required": ["status"],
       "title": "DirectResponse",
       "description": "A HTTP rule can either return a direct_response, redirect or forward (default) traffic."
     },
@@ -922,9 +910,7 @@
           "description": "List of paths to check for uptime monitoring, appended to the host."
         }
       },
-      "required": [
-        "paths"
-      ],
+      "required": ["paths"],
       "title": "Checks",
       "description": "HTTP probe checks configuration for blackbox-exporter. Defining paths enables uptime monitoring."
     },
@@ -1081,10 +1067,7 @@
           "description": "Allowed CORS origins. To permit all origins of Valid Redirect URIs, add '+'. This does\nnot include the '*' wildcard though. To permit all origins, explicitly add '*'."
         }
       },
-      "required": [
-        "clientId",
-        "name"
-      ],
+      "required": ["clientId", "name"],
       "title": "Sso"
     },
     "Groups": {
@@ -1131,11 +1114,7 @@
           "description": "Protocol Mapper type of the mapper"
         }
       },
-      "required": [
-        "name",
-        "protocol",
-        "protocolMapper"
-      ],
+      "required": ["name", "protocol", "protocolMapper"],
       "title": "ProtocolMapper"
     },
     "SecretConfig": {
@@ -1199,7 +1178,7 @@
           }
         },
         "idps": {
-          "$ref": "#/definitions/IdpsStatus",
+          "$ref": "#/definitions/StatusIdps",
           "description": "Runtime security quarantine status for the package"
         },
         "meshMode": {
@@ -1240,86 +1219,6 @@
       "required": [],
       "title": "StatusObject"
     },
-    "IdpsStatus": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "processedEvents": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "quarantines": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/IdpsQuarantine"
-          }
-        }
-      },
-      "required": [],
-      "title": "IdpsStatus",
-      "description": "Runtime security quarantine status for the package"
-    },
-    "IdpsQuarantine": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "acknowledgedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "event": {
-          "$ref": "#/definitions/IdpsEvent"
-        },
-        "key": {
-          "type": "string"
-        },
-        "selector": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "state": {
-          "$ref": "#/definitions/IdpsState"
-        }
-      },
-      "required": ["event", "key", "state"],
-      "title": "IdpsQuarantine"
-    },
-    "IdpsEvent": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "pod": {
-          "type": "string"
-        },
-        "policy": {
-          "type": "string"
-        },
-        "priority": {
-          "type": "string"
-        },
-        "timestamp": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["id", "policy", "priority", "timestamp"],
-      "title": "IdpsEvent"
-    },
-    "IdpsState": {
-      "type": "string",
-      "enum": ["Acknowledged", "Quarantined"],
-      "title": "IdpsState"
-    },
     "AuthserviceClient": {
       "type": "object",
       "additionalProperties": false,
@@ -1335,9 +1234,7 @@
           "description": "Additional annotations to apply to the generated ConfigMap (default: {})\nAdditional labels to apply to the generated ConfigMap (default: {})\nSelector for Pods targeted by the selected Services (so the NetworkPolicy can be generated correctly). Defaults to `selector` when not specified.\nSelector for Services that expose metrics to scrape\nThe labels to apply to the policy\nDeprecated: use selector\nDeprecated: use remoteSelector\nThe remote pod selector labels to allow traffic to/from\nLabels to match pods in the namespace to apply the policy to. Leave empty to apply to all pods in the namespace\nConsumer-extensible per-endpoint metadata. Keys should be namespaced (e.g. 'portal.uds.dev/visible', 'uds.dev/title', etc.).\nSelector for Pods targeted by the selected Services (so the NetworkPolicy can be generated correctly).\nSpecifies attributes for the client.\nLabels to match pods to automatically protect with authservice. Leave empty to disable authservice protection\nConfiguration options for the mapper.\nDeprecated: use secretConfig.annotations\nAdditional annotations to apply to the generated secret, can be used for pod reloading with a selector\nAdditional labels to apply to the generated secret, can be used for pod reloading\nA template for the generated secret\nDeprecated: use secretConfig.labels\nDeprecated: use secretConfig.template"
         }
       },
-      "required": [
-        "clientId"
-      ],
+      "required": ["clientId"],
       "title": "AuthserviceClient"
     },
     "Condition": {
@@ -1370,14 +1267,146 @@
           "description": "Type of condition in CamelCase or in foo.example.com/CamelCase format"
         }
       },
-      "required": [
-        "lastTransitionTime",
-        "message",
-        "reason",
-        "status",
-        "type"
-      ],
+      "required": ["lastTransitionTime", "message", "reason", "status", "type"],
       "title": "Condition"
+    },
+    "StatusIdps": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "pendingEvents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "processedEvents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "quarantines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Quarantine"
+          }
+        },
+        "recovery": {
+          "$ref": "#/definitions/Recovery"
+        },
+        "retryAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [],
+      "title": "StatusIdps",
+      "description": "Runtime security quarantine status for the package"
+    },
+    "Quarantine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acknowledgedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "event": {
+          "$ref": "#/definitions/Event"
+        },
+        "key": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Additional annotations to apply to the generated ConfigMap (default: {})\nAdditional labels to apply to the generated ConfigMap (default: {})\nSelector for Pods targeted by the selected Services (so the NetworkPolicy can be generated correctly). Defaults to `selector` when not specified.\nSelector for Services that expose metrics to scrape\nThe labels to apply to the policy\nDeprecated: use selector\nDeprecated: use remoteSelector\nThe remote pod selector labels to allow traffic to/from\nLabels to match pods in the namespace to apply the policy to. Leave empty to apply to all pods in the namespace\nConsumer-extensible per-endpoint metadata. Keys should be namespaced (e.g. 'portal.uds.dev/visible', 'uds.dev/title', etc.).\nSelector for Pods targeted by the selected Services (so the NetworkPolicy can be generated correctly).\nSpecifies attributes for the client.\nLabels to match pods to automatically protect with authservice. Leave empty to disable authservice protection\nConfiguration options for the mapper.\nDeprecated: use secretConfig.annotations\nAdditional annotations to apply to the generated secret, can be used for pod reloading with a selector\nAdditional labels to apply to the generated secret, can be used for pod reloading\nA template for the generated secret\nDeprecated: use secretConfig.labels\nDeprecated: use secretConfig.template"
+        },
+        "state": {
+          "$ref": "#/definitions/State"
+        }
+      },
+      "required": ["event", "key", "state"],
+      "title": "Quarantine"
+    },
+    "Event": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "pod": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "policy", "priority", "timestamp"],
+      "title": "Event"
+    },
+    "Recovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "networkRestoredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "observedPodUids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Pod"
+          }
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pods", "requestedAt"],
+      "title": "Recovery"
+    },
+    "Pod": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Additional annotations to apply to the generated ConfigMap (default: {})\nAdditional labels to apply to the generated ConfigMap (default: {})\nSelector for Pods targeted by the selected Services (so the NetworkPolicy can be generated correctly). Defaults to `selector` when not specified.\nSelector for Services that expose metrics to scrape\nThe labels to apply to the policy\nDeprecated: use selector\nDeprecated: use remoteSelector\nThe remote pod selector labels to allow traffic to/from\nLabels to match pods in the namespace to apply the policy to. Leave empty to apply to all pods in the namespace\nConsumer-extensible per-endpoint metadata. Keys should be namespaced (e.g. 'portal.uds.dev/visible', 'uds.dev/title', etc.).\nSelector for Pods targeted by the selected Services (so the NetworkPolicy can be generated correctly).\nSpecifies attributes for the client.\nLabels to match pods to automatically protect with authservice. Leave empty to disable authservice protection\nConfiguration options for the mapper.\nDeprecated: use secretConfig.annotations\nAdditional annotations to apply to the generated secret, can be used for pod reloading with a selector\nAdditional labels to apply to the generated secret, can be used for pod reloading\nA template for the generated secret\nDeprecated: use secretConfig.labels\nDeprecated: use secretConfig.template"
+        },
+        "name": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        }
+      },
+      "required": ["name", "uid"],
+      "title": "Pod"
     },
     "FallbackScrapeProtocol": {
       "type": "string",
@@ -1393,120 +1422,78 @@
     },
     "Kind": {
       "type": "string",
-      "enum": [
-        "PodMonitor",
-        "ServiceMonitor"
-      ],
+      "enum": ["PodMonitor", "ServiceMonitor"],
       "title": "Kind",
       "description": "The type of monitor to create; PodMonitor or ServiceMonitor. ServiceMonitor is the default."
     },
     "Direction": {
       "type": "string",
-      "enum": [
-        "Ingress",
-        "Egress"
-      ],
+      "enum": ["Ingress", "Egress"],
       "title": "Direction",
       "description": "The direction of the traffic"
     },
     "RemoteGenerated": {
       "type": "string",
-      "enum": [
-        "KubeAPI",
-        "KubeNodes",
-        "IntraNamespace",
-        "CloudMetadata",
-        "Anywhere"
-      ],
+      "enum": ["KubeAPI", "KubeNodes", "IntraNamespace", "CloudMetadata", "Anywhere"],
       "title": "RemoteGenerated",
       "description": "Custom generated remote selector for the policy"
     },
     "RemoteProtocol": {
       "type": "string",
-      "enum": [
-        "TLS",
-        "HTTP",
-        "TCP",
-        "UDP"
-      ],
+      "enum": ["TLS", "HTTP", "TCP", "UDP"],
       "title": "RemoteProtocol",
       "description": "The protocol for this Allow entry. When using `remoteHost`, prefer `TLS` or `HTTP`; `TLS` is the default if omitted. For all other remotes, use `TCP` or `UDP` based on the connection type; `TCP` is the default if omitted. `UDP` cannot be combined with `remoteHost`."
     },
     "UnmatchedPreflights": {
       "type": "string",
-      "enum": [
-        "UNSPECIFIED",
-        "FORWARD",
-        "IGNORE"
-      ],
+      "enum": ["UNSPECIFIED", "FORWARD", "IGNORE"],
       "title": "UnmatchedPreflights",
       "description": "Indicates whether preflight requests not matching the configured allowed origin shouldn't be forwarded to the upstream.\n\nValid Options: FORWARD, IGNORE"
     },
     "DerivePort": {
       "type": "string",
-      "enum": [
-        "FROM_PROTOCOL_DEFAULT",
-        "FROM_REQUEST_PORT"
-      ],
+      "enum": ["FROM_PROTOCOL_DEFAULT", "FROM_REQUEST_PORT"],
       "title": "DerivePort",
       "description": "On a redirect, dynamically set the port: * FROM_PROTOCOL_DEFAULT: automatically set to 80 for HTTP and 443 for HTTPS.\n\nValid Options: FROM_PROTOCOL_DEFAULT, FROM_REQUEST_PORT"
     },
     "ExposeProtocol": {
       "type": "string",
-      "enum": [
-        "HTTP",
-        "UDP"
-      ],
+      "enum": ["HTTP", "UDP"],
       "title": "ExposeProtocol",
       "description": "The routing protocol for this expose entry. When set to `UDP`, the entry routes through Envoy Gateway instead of Istio. Hostname routing fields (`host`, `domain`, `advancedHTTP`, `match`) are invalid for UDP entries. UDP traffic is not protected by Istio AuthorizationPolicy or mTLS."
     },
     "Mode": {
       "type": "string",
-      "enum": [
-        "sidecar",
-        "ambient"
-      ],
+      "enum": ["sidecar", "ambient"],
       "title": "Mode",
       "description": "Set the service mesh mode for this package (namespace), defaults to ambient\nThe current service mesh mode for this package"
     },
     "ClientAuthenticatorType": {
       "type": "string",
-      "enum": [
-        "client-secret",
-        "client-jwt"
-      ],
+      "enum": ["client-secret", "client-jwt"],
       "title": "ClientAuthenticatorType",
       "description": "The client authenticator type"
     },
     "SsoProtocol": {
       "type": "string",
-      "enum": [
-        "openid-connect",
-        "saml"
-      ],
+      "enum": ["openid-connect", "saml"],
       "title": "SsoProtocol",
       "description": "Specifies the protocol of the client, either 'openid-connect' or 'saml'\nProtocol of the mapper"
     },
     "StatusEnum": {
       "type": "string",
-      "enum": [
-        "True",
-        "False",
-        "Unknown"
-      ],
+      "enum": ["True", "False", "Unknown"],
       "title": "StatusEnum",
       "description": "Status of the condition, one of True, False, Unknown"
     },
+    "State": {
+      "type": "string",
+      "enum": ["Quarantined", "Recovering", "Acknowledged"],
+      "title": "State"
+    },
     "Phase": {
       "type": "string",
-      "enum": [
-        "Pending",
-        "Ready",
-        "Failed",
-        "Retrying",
-        "Removing",
-        "RemovalFailed"
-      ],
+      "enum": ["Pending", "Ready", "Failed", "Retrying", "Removing", "RemovalFailed"],
       "title": "Phase"
     }
   }

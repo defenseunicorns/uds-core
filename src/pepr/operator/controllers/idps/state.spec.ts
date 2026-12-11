@@ -138,14 +138,23 @@ describe("IDPS VirtualService state", () => {
     expect(vs.metadata?.annotations?.[IDPS_STATE_ANNOTATION]).toBe("quarantined");
   });
 
-  it("does not enforce stale status after the package opts out", () => {
+  it("preserves active quarantine after the package opts out", () => {
     const vs = virtualService();
     const disabled = pkg();
     disabled.spec!.idps!.enabled = false;
 
     applyIdpsState(vs, expose, disabled);
 
-    expect(vs.spec?.http?.[0].route).toBeDefined();
-    expect(vs.metadata?.annotations).toBeUndefined();
+    expect(vs.spec?.http).toEqual([{ directResponse: { status: 503 } }]);
+    expect(vs.metadata?.annotations?.[IDPS_STATE_ANNOTATION]).toBe("quarantined");
+  });
+
+  it("keeps ingress quarantined while recovery is in progress", () => {
+    const vs = virtualService();
+
+    applyIdpsState(vs, expose, pkg(selectorKey(expose.selector), IdpsState.Recovering));
+
+    expect(vs.spec?.http).toEqual([{ directResponse: { status: 503 } }]);
+    expect(vs.metadata?.annotations?.[IDPS_STATE_ANNOTATION]).toBe("recovering");
   });
 });

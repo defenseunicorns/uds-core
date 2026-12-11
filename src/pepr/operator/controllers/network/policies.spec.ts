@@ -5,7 +5,7 @@
 
 import { V1NetworkPolicy } from "@kubernetes/client-node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Direction, Gateway, UDSPackage } from "../../crd";
+import { Direction, Gateway, IdpsState, UDSPackage } from "../../crd";
 import { ExposeProtocol, Mode, RemoteProtocol } from "../../crd/generated/package-v1alpha1";
 import { findMatchingClient, networkPolicies } from "./policies";
 
@@ -353,6 +353,34 @@ describe("networkPolicies", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("keeps only default deny while the package is quarantined", async () => {
+    const pkg: UDSPackage = {
+      ...mockPkg,
+      status: {
+        idps: {
+          quarantines: [
+            {
+              event: {
+                id: "event-id",
+                policy: "test-policy",
+                priority: "critical",
+                timestamp: new Date("2026-01-01T00:00:00Z"),
+              },
+              key: "selector-key",
+              state: IdpsState.Quarantined,
+            },
+          ],
+        },
+      },
+    };
+
+    const policies = await networkPolicies(pkg, "test-ns", Mode.Ambient);
+
+    expect(policies).toHaveLength(1);
+    expect(policies[0].metadata?.name).toBe("deny-test-pkg-default-deny-all");
+    expect(policies[0].metadata?.labels?.["uds/generation"]).toBe("1-idps-quarantine");
   });
 
   it("should generate network policies for multiple exposed services", async () => {

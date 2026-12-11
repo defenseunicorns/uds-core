@@ -34,17 +34,6 @@ export interface Spec {
 }
 
 /**
- * Runtime security enforcement configuration for the package
- */
-export interface Idps {
-  /**
-   * Enable automatic ingress quarantine when Falco reports a critical runtime security event for
-   * this package
-   */
-  enabled?: boolean;
-}
-
-/**
  * CA bundle configuration for the package
  */
 export interface CABundle {
@@ -74,6 +63,17 @@ export interface ConfigMap {
    * The name of the ConfigMap to create (default: uds-trust-bundle)
    */
   name?: string;
+}
+
+/**
+ * Runtime security enforcement configuration for the package
+ */
+export interface Idps {
+  /**
+   * Enable automatic network quarantine when Falco reports a critical runtime security event
+   * for this package
+   */
+  enabled?: boolean;
 }
 
 export interface Monitor {
@@ -1004,11 +1004,11 @@ export interface StatusObject {
    * Status conditions following Kubernetes-style conventions
    */
   conditions?: Condition[];
+  endpoints?: string[];
   /**
    * Runtime security quarantine status for the package
    */
   idps?: IdpsStatus;
-  endpoints?: string[];
   /**
    * The current service mesh mode for this package
    */
@@ -1020,36 +1020,6 @@ export interface StatusObject {
   probes?: string[];
   retryAttempt?: number;
   ssoClients?: string[];
-}
-
-/**
- * Runtime security quarantine status for the package
- */
-export interface IdpsStatus {
-  enabled?: boolean;
-  processedEvents?: string[];
-  quarantines?: IdpsQuarantine[];
-}
-
-export interface IdpsQuarantine {
-  acknowledgedAt?: Date;
-  event: IdpsEvent;
-  key: string;
-  selector?: { [key: string]: string };
-  state: IdpsState;
-}
-
-export interface IdpsEvent {
-  id: string;
-  pod?: string;
-  policy: string;
-  priority: string;
-  timestamp: Date;
-}
-
-export enum IdpsState {
-  Acknowledged = "Acknowledged",
-  Quarantined = "Quarantined",
 }
 
 export interface AuthserviceClient {
@@ -1091,6 +1061,53 @@ export enum StatusEnum {
   False = "False",
   True = "True",
   Unknown = "Unknown",
+}
+
+/**
+ * Runtime security quarantine status for the package
+ */
+export interface IdpsStatus {
+  enabled?: boolean;
+  pendingEvents?: string[];
+  processedEvents?: string[];
+  quarantines?: IdpsQuarantine[];
+  recovery?: IdpsRecovery;
+  retryAt?: Date;
+}
+
+export interface IdpsQuarantine {
+  acknowledgedAt?: Date;
+  event: IdpsEvent;
+  key: string;
+  selector?: { [key: string]: string };
+  state: IdpsState;
+}
+
+export interface IdpsEvent {
+  id: string;
+  pod?: string;
+  policy: string;
+  priority: string;
+  timestamp: Date;
+}
+
+export enum IdpsState {
+  Acknowledged = "Acknowledged",
+  Quarantined = "Quarantined",
+  Recovering = "Recovering",
+}
+
+export interface IdpsRecovery {
+  networkRestoredAt?: Date;
+  observedPodUids?: string[];
+  pods: IdpsRecoveryPod[];
+  requestedAt: Date;
+}
+
+export interface IdpsRecoveryPod {
+  labels?: { [key: string]: string };
+  name: string;
+  uid: string;
 }
 
 export enum Phase {

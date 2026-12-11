@@ -5,12 +5,11 @@ sidebar:
   order: 2.005
 ---
 
-
-UDS Core provides runtime threat detection using [Falco](https://falco.org/), a CNCF graduated project that monitors system-level behavior across containerized workloads. Runtime security is the layer of defense that watches what workloads are *doing*, not just what they are *configured* to do.
+UDS Core provides runtime threat detection using [Falco](https://falco.org/), a CNCF graduated project that monitors system-level behavior across containerized workloads. Runtime security is the layer of defense that watches what workloads are _doing_, not just what they are _configured_ to do.
 
 ## Why runtime security?
 
-Admission control and network policy prevent *known bad configurations* from entering the cluster. They cannot detect compromise that happens at runtime: a malicious binary executed inside a permitted container, credential theft from a mounted secret, or a process spawning an unexpected shell.
+Admission control and network policy prevent _known bad configurations_ from entering the cluster. They cannot detect compromise that happens at runtime: a malicious binary executed inside a permitted container, credential theft from a mounted secret, or a process spawning an unexpected shell.
 
 Runtime security addresses this gap by observing system-level behavior:
 
@@ -25,11 +24,11 @@ When a pattern matches a known-bad signature, an alert is generated. Operators a
 
 Falco monitors the Linux kernel using [eBPF](https://ebpf.io/) probes. These probes observe system calls made by all processes on a node, including those inside containers, without modifying the containers themselves or requiring any application changes.
 
-| Component | Role |
-|---|---|
-| eBPF probe | Observes all syscalls on the node at the kernel level; no container changes required |
-| Falco engine | Evaluates the event stream against rules; generates an alert on match, discards on no match |
-| Falco Sidekick | Sends alerts to Loki and creates Kubernetes PolicyReports for operator enforcement |
+| Component      | Role                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------- |
+| eBPF probe     | Observes all syscalls on the node at the kernel level; no container changes required        |
+| Falco engine   | Evaluates the event stream against rules; generates an alert on match, discards on no match |
+| Falco Sidekick | Sends alerts to Loki and creates Kubernetes PolicyReports for operator enforcement          |
 
 Falco rules define what constitutes suspicious behavior. UDS Core ships with a default rule set covering common attack patterns. Teams can add custom rules or tune existing ones to match their environment's expected behavior.
 
@@ -51,9 +50,9 @@ Falco integrates with the UDS Core alerting pipeline through **Falco Sidekick**,
 
 Falco Sidekick can also route alerts to external destinations: Alertmanager, SIEM platforms (via HTTP webhooks), Slack/Mattermost/Teams channels, Elasticsearch, and others. This is important in environments where runtime security alerts must flow into a centralized security operations center.
 
-## Automatic ingress quarantine
+## Automatic network quarantine
 
-Applications can opt into automatic ingress quarantine:
+Applications can opt into automatic network quarantine:
 
 ```yaml
 apiVersion: uds.dev/v1alpha1
@@ -66,27 +65,41 @@ spec:
     enabled: true
 ```
 
-Critical or higher Falco findings quarantine matching `spec.network.expose[].selector` routes with HTTP 503. If the affected Pod cannot be read, all Istio exposes in the Package are quarantined. UDP exposes are excluded.
+Critical or higher Falco findings replace HTTP routes with 503 responses and remove the
+`Package`-managed NetworkPolicy allows. The default-deny policy continues to block ingress and
+egress. If the affected Pod cannot be read, every Istio expose in the `Package` is quarantined.
+NetworkPolicy still blocks UDP traffic even though UDP cannot return an HTTP response.
 
-After reviewing the event, acknowledge the quarantine on an affected VirtualService:
+> [!IMPORTANT]
+> Guaranteed network quarantine requires every NetworkPolicy that selects an IDPS-enabled
+> workload to be managed by UDS. Kubernetes combines the allows from all matching NetworkPolicies,
+> so an externally managed allow policy can preserve access after UDS removes its generated allows.
 
-```shell
-kubectl annotate virtualservice -n <namespace> <virtualservice> \
-  uds.dev/idps-state=acknowledged --overwrite
+Quarantine does not modify AuthorizationPolicies. Whether NetworkPolicy changes terminate existing
+connections depends on the cluster network plugin.
+
+After reviewing and remediating the event, request recovery on the `Package`:
+
+```bash
+uds zarf tools kubectl annotate package -n <namespace> <package> \
+  uds.dev/idps-recover=requested --overwrite
 ```
 
-Acknowledgment restores ingress for the selector. A later finding can quarantine it again.
+The operator removes affected Pods, restores UDS-managed NetworkPolicies after they exit, and keeps
+HTTP routes at 503 until replacements are ready. If no affected Pod remains, recovery does not wait
+for a replacement. Package redeployments and disabling `spec.idps.enabled` do not clear an active
+quarantine.
 
 ## Defense in depth
 
 Runtime security is one layer of a broader defense model in UDS Core:
 
-| Layer | Role |
-|---|---|
-| Policy engine (Pepr) | Blocks misconfigured workloads from entering the cluster |
-| Service mesh (Istio) | Blocks unauthorized lateral movement between services |
-| Network policy | Blocks unauthorized traffic at the IP level |
-| Runtime security (Falco) | Detects malicious behavior inside permitted workloads |
+| Layer                    | Role                                                     |
+| ------------------------ | -------------------------------------------------------- |
+| Policy engine (Pepr)     | Blocks misconfigured workloads from entering the cluster |
+| Service mesh (Istio)     | Blocks unauthorized lateral movement between services    |
+| Network policy           | Blocks unauthorized traffic at the IP level              |
+| Runtime security (Falco) | Detects malicious behavior inside permitted workloads    |
 
 > [!NOTE]
 > No single layer catches everything. The value of runtime security is specifically in catching compromise that the other layers cannot prevent: a legitimate container that has been exploited, or a supply chain attack that introduced a malicious binary into an otherwise-permitted image.

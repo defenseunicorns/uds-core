@@ -6,7 +6,7 @@
 import * as net from "net";
 import { K8s, kind } from "kubernetes-fluent-client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { IdpsState, IstioVirtualService, UDSPackage } from "../../src/pepr/operator/crd";
+import { IdpsState, UDSPackage } from "../../src/pepr/operator/crd";
 import {
   PolicyReport,
   PolicyReportResult,
@@ -100,6 +100,14 @@ async function idpsPodName(): Promise<string> {
   return pods.items[0]?.metadata?.name ?? "";
 }
 
+async function idpsPodUid(): Promise<string> {
+  const pods = await K8s(kind.Pod)
+    .InNamespace(IDPS_NAMESPACE)
+    .WithLabel("app", "idps-httpbin")
+    .Get();
+  return pods.items[0]?.metadata?.uid ?? "";
+}
+
 function resultForPod(report: PolicyReport, podName: string): PolicyReportResult | undefined {
   return report.results?.find(result =>
     result.resources?.some(
@@ -123,7 +131,7 @@ describe("Falco Integration e2e Tests", () => {
     await closeForward(lokiRead.server);
   });
 
-  test("Falco PolicyReport quarantines opted-in ingress and acknowledgment restores it", async () => {
+  test("Falco PolicyReport quarantines network access and recovery restarts the workload", async () => {
     await pollUntilSuccess(
       () => K8s(UDSPackage).InNamespace(IDPS_NAMESPACE).Get(IDPS_PACKAGE),
       pkg =>
@@ -203,32 +211,49 @@ describe("Falco Integration e2e Tests", () => {
       5000,
     );
 
-    const virtualServices = await K8s(IstioVirtualService).InNamespace(IDPS_NAMESPACE).Get();
-    const quarantinedVirtualService = virtualServices.items.find(
-      virtualService =>
-        virtualService.metadata?.labels?.["uds/package"] === IDPS_PACKAGE &&
-        virtualService.metadata?.annotations?.["uds.dev/idps-state"] === "quarantined",
+    await pollUntilSuccess(
+      () =>
+        K8s(kind.NetworkPolicy)
+          .InNamespace(IDPS_NAMESPACE)
+          .WithLabel("uds/package", IDPS_PACKAGE)
+          .Get(),
+      policies =>
+        policies.items.length === 1 &&
+        policies.items[0].metadata?.name?.startsWith(`deny-${IDPS_PACKAGE}-`) === true,
+      `Package ${IDPS_NAMESPACE}/${IDPS_PACKAGE} allow NetworkPolicies removed`,
+      120000,
+      5000,
     );
-    expect(quarantinedVirtualService?.metadata?.name).toEqual(expect.any(String));
-    await K8s(IstioVirtualService, {
-      name: quarantinedVirtualService!.metadata!.name!,
+
+    const oldPodUid = await idpsPodUid();
+    await K8s(UDSPackage, {
+      name: IDPS_PACKAGE,
       namespace: IDPS_NAMESPACE,
     }).Patch([
       {
-        op: "replace",
-        path: "/metadata/annotations/uds.dev~1idps-state",
-        value: "acknowledged",
+        op: "add",
+        path: "/metadata/annotations",
+        value: { "uds.dev/idps-recover": "requested" },
       },
     ]);
 
     await pollUntilSuccess(
+      idpsPodUid,
+      uid => uid.length > 0 && uid !== oldPodUid,
+      `Package ${IDPS_NAMESPACE}/${IDPS_PACKAGE} workload restarted`,
+      120000,
+      5000,
+    );
+    await pollUntilSuccess(
       () => K8s(UDSPackage).InNamespace(IDPS_NAMESPACE).Get(IDPS_PACKAGE),
       pkg =>
-        pkg.status?.idps?.quarantines?.some(
+        pkg.status?.idps?.recovery === undefined &&
+        (pkg.status?.idps?.quarantines?.some(
           quarantine =>
             quarantine.state === IdpsState.Acknowledged && quarantine.event.pod === podName,
-        ) ?? false,
-      `Package ${IDPS_NAMESPACE}/${IDPS_PACKAGE} acknowledgment persisted`,
+        ) ??
+          false),
+      `Package ${IDPS_NAMESPACE}/${IDPS_PACKAGE} recovery persisted`,
       120000,
       5000,
     );

@@ -13,6 +13,8 @@ export const IDPS_EVENT_ID_ANNOTATION = "uds.dev/idps-event-id";
 export const IDPS_POLICY_ANNOTATION = "uds.dev/idps-policy";
 export const IDPS_PRIORITY_ANNOTATION = "uds.dev/idps-priority";
 export const IDPS_SELECTOR_KEY_ANNOTATION = "uds.dev/idps-selector-key";
+export const IDPS_RECOVER_ANNOTATION = "uds.dev/idps-recover";
+export const IDPS_RECOVER_REQUESTED = "requested";
 export const PACKAGE_WIDE_KEY = "*";
 export const FALCO_POLICY_REPORT_NAME = "falco-policy-report";
 
@@ -59,11 +61,15 @@ export function selectorKey(selector: Record<string, string> = {}): string {
   return createHash("sha256").update(canonical).digest("hex").slice(0, 16);
 }
 
-export function quarantineForExpose(pkg: UDSPackage, expose: Expose): IdpsQuarantine | undefined {
-  if (!pkg.spec?.idps?.enabled) {
-    return undefined;
-  }
+export function isActiveIdpsState(state: IdpsState): boolean {
+  return state === IdpsState.Quarantined || state === IdpsState.Recovering;
+}
 
+export function isPackageQuarantined(pkg: UDSPackage): boolean {
+  return (pkg.status?.idps?.quarantines ?? []).some(item => isActiveIdpsState(item.state));
+}
+
+export function quarantineForExpose(pkg: UDSPackage, expose: Expose): IdpsQuarantine | undefined {
   const key = selectorKey(exposeSelector(expose));
   const applicable = (pkg.status?.idps?.quarantines ?? [])
     .filter(item => item.key === PACKAGE_WIDE_KEY || item.key === key)
@@ -74,7 +80,7 @@ export function quarantineForExpose(pkg: UDSPackage, expose: Expose): IdpsQuaran
     });
 
   return (
-    applicable.find(item => item.state === IdpsState.Quarantined) ??
+    applicable.find(item => isActiveIdpsState(item.state)) ??
     applicable.find(item => item.state === IdpsState.Acknowledged)
   );
 }
@@ -95,7 +101,7 @@ export function applyIdpsState(vs: IstioVirtualService, expose: Expose, pkg: UDS
     [IDPS_SELECTOR_KEY_ANNOTATION]: quarantine.key,
   };
 
-  if (quarantine.state !== IdpsState.Quarantined) {
+  if (!isActiveIdpsState(quarantine.state)) {
     return;
   }
 

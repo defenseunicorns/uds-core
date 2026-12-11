@@ -631,7 +631,7 @@ const idps = {
   properties: {
     enabled: {
       description:
-        "Enable automatic ingress quarantine when Falco reports a critical runtime security event for this package",
+        "Enable automatic network quarantine when Falco reports a critical runtime security event for this package",
       type: "boolean",
       default: false,
     },
@@ -813,6 +813,38 @@ export const v1alpha1: V1CustomResourceDefinitionVersion = {
                   type: "array",
                   items: { type: "string" },
                 },
+                pendingEvents: {
+                  type: "array",
+                  items: { type: "string" },
+                },
+                retryAt: { type: "string", format: "date-time" },
+                recovery: {
+                  type: "object",
+                  required: ["requestedAt", "pods"],
+                  properties: {
+                    requestedAt: { type: "string", format: "date-time" },
+                    networkRestoredAt: { type: "string", format: "date-time" },
+                    observedPodUids: {
+                      type: "array",
+                      items: { type: "string" },
+                    },
+                    pods: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        required: ["name", "uid"],
+                        properties: {
+                          labels: {
+                            type: "object",
+                            additionalProperties: { type: "string" },
+                          },
+                          name: { type: "string" },
+                          uid: { type: "string" },
+                        },
+                      },
+                    },
+                  },
+                },
                 quarantines: {
                   type: "array",
                   items: {
@@ -826,7 +858,7 @@ export const v1alpha1: V1CustomResourceDefinitionVersion = {
                       },
                       state: {
                         type: "string",
-                        enum: ["Quarantined", "Acknowledged"],
+                        enum: ["Quarantined", "Recovering", "Acknowledged"],
                       },
                       acknowledgedAt: { type: "string", format: "date-time" },
                       event: {

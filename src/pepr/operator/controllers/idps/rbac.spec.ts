@@ -36,9 +36,15 @@ describe("IDPS watcher RBAC", () => {
     );
   });
 
-  it("can watch VirtualServices for quarantine acknowledgments", () => {
-    expect(ruleFor("networking.istio.io", "virtualservices")?.verbs).toEqual(
-      expect.arrayContaining(["get", "list", "watch"]),
+  it("can restart and watch Pods during recovery", () => {
+    expect(ruleFor("", "pods")?.verbs).toEqual(
+      expect.arrayContaining(["delete", "get", "list", "watch"]),
+    );
+  });
+
+  it("can consume Package recovery annotations", () => {
+    expect(ruleFor("uds.dev", "packages")?.verbs).toEqual(
+      expect.arrayContaining(["get", "list", "patch", "watch"]),
     );
   });
 });

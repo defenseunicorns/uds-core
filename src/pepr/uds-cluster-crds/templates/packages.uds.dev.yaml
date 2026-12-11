@@ -84,8 +84,8 @@ spec:
                         description: Status of the condition, one of True, False, Unknown
                         type: string
                         enum:
-                          - 'True'
-                          - 'False'
+                          - "True"
+                          - "False"
                           - Unknown
                       observedGeneration:
                         description: >-
@@ -169,6 +169,45 @@ spec:
                       type: array
                       items:
                         type: string
+                    pendingEvents:
+                      type: array
+                      items:
+                        type: string
+                    retryAt:
+                      type: string
+                      format: date-time
+                    recovery:
+                      type: object
+                      required:
+                        - requestedAt
+                        - pods
+                      properties:
+                        requestedAt:
+                          type: string
+                          format: date-time
+                        networkRestoredAt:
+                          type: string
+                          format: date-time
+                        observedPodUids:
+                          type: array
+                          items:
+                            type: string
+                        pods:
+                          type: array
+                          items:
+                            type: object
+                            required:
+                              - name
+                              - uid
+                            properties:
+                              labels:
+                                type: object
+                                additionalProperties:
+                                  type: string
+                              name:
+                                type: string
+                              uid:
+                                type: string
                     quarantines:
                       type: array
                       items:
@@ -188,6 +227,7 @@ spec:
                             type: string
                             enum:
                               - Quarantined
+                              - Recovering
                               - Acknowledged
                           acknowledgedAt:
                             type: string
@@ -858,7 +898,7 @@ spec:
                               type: object
                             type: array
                           podLabels:
-                            description: 'Deprecated: use selector'
+                            description: "Deprecated: use selector"
                             type: object
                             additionalProperties:
                               type: string
@@ -998,12 +1038,12 @@ spec:
                               valid for Egress rules.
                             type: string
                           podLabels:
-                            description: 'Deprecated: use selector'
+                            description: "Deprecated: use selector"
                             type: object
                             additionalProperties:
                               type: string
                           remotePodLabels:
-                            description: 'Deprecated: use remoteSelector'
+                            description: "Deprecated: use remoteSelector"
                             type: object
                             additionalProperties:
                               type: string
@@ -1174,20 +1214,20 @@ spec:
                           the Kubernetes Secret resource.
                         type: string
                       secretName:
-                        description: 'Deprecated: use secretConfig.name'
+                        description: "Deprecated: use secretConfig.name"
                         type: string
                       secretLabels:
-                        description: 'Deprecated: use secretConfig.labels'
+                        description: "Deprecated: use secretConfig.labels"
                         type: object
                         additionalProperties:
                           type: string
                       secretAnnotations:
-                        description: 'Deprecated: use secretConfig.annotations'
+                        description: "Deprecated: use secretConfig.annotations"
                         type: object
                         additionalProperties:
                           type: string
                       secretTemplate:
-                        description: 'Deprecated: use secretConfig.template'
+                        description: "Deprecated: use secretConfig.template"
                         type: object
                         additionalProperties:
                           type: string
@@ -1377,7 +1417,7 @@ spec:
                   properties:
                     enabled:
                       description: >-
-                        Enable automatic ingress quarantine when Falco reports
-                        a critical runtime security event for this package
+                        Enable automatic network quarantine when Falco reports a
+                        critical runtime security event for this package
                       type: boolean
                       default: false

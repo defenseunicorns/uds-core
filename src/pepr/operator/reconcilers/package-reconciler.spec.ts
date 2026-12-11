@@ -213,7 +213,7 @@ describe("packageReconciler", () => {
     expect(Log.error).toHaveBeenCalled();
   });
 
-  test("clears persisted quarantine state when IDPS is disabled", async () => {
+  test("preserves persisted quarantine state when IDPS is disabled", async () => {
     mockPackage.spec = { idps: { enabled: false } };
     mockPackage.status!.idps = {
       quarantines: [
@@ -235,15 +235,58 @@ describe("packageReconciler", () => {
     expect(mockPatchStatus).toHaveBeenCalledWith(
       expect.objectContaining({
         status: expect.objectContaining({
-          idps: { enabled: false, processedEvents: [], quarantines: [] },
+          idps: expect.objectContaining({
+            enabled: false,
+            quarantines: [expect.objectContaining({ state: IdpsState.Quarantined })],
+          }),
         }),
       }),
     );
-    expect(mockPackage.status?.idps).toEqual({
+    expect(mockPackage.status?.idps).toMatchObject({
       enabled: false,
-      processedEvents: [],
-      quarantines: [],
+      quarantines: [{ state: IdpsState.Quarantined }],
     });
+  });
+
+  test("schedules another Package reconciliation when pending IDPS enforcement fails", async () => {
+    mockPackage.status = {
+      phase: Phase.Ready,
+      observedGeneration: 1,
+      idps: {
+        enabled: true,
+        pendingEvents: ["event-id"],
+        processedEvents: [],
+        quarantines: [
+          {
+            key: "selector-key",
+            selector: { app: "demo" },
+            state: IdpsState.Quarantined,
+            event: {
+              id: "event-id",
+              pod: "demo-old",
+              policy: "Terminal shell in container",
+              priority: "critical",
+              timestamp: new Date("2026-01-01T00:00:00Z"),
+            },
+          },
+        ],
+      },
+    };
+    (networkPolicies as Mock).mockRejectedValueOnce(new Error("transient network failure"));
+
+    await packageReconciler(mockPackage);
+
+    expect(mockPatchStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: expect.objectContaining({
+          idps: expect.objectContaining({
+            pendingEvents: ["event-id"],
+            retryAt: expect.any(Date),
+          }),
+        }),
+      }),
+    );
+    expect(istioResources).not.toHaveBeenCalled();
   });
 
   test("snapshots existing Falco results when IDPS is enabled", async () => {
