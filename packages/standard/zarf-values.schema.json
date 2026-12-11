@@ -30147,6 +30147,7 @@
             },
             "serviceHeadless": {
               "properties": {
+                "annotations": {},
                 "enabled": {
                   "type": "boolean"
                 }
