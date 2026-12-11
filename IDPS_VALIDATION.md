@@ -1,5 +1,11 @@
 # IDPS Validation
 
+This validates the opt-in response path that converts critical Falco findings into Kubernetes
+PolicyReports and quarantines matching application ingress with HTTP 503 responses.
+
+The response could later expand to apply deny-all ingress and egress NetworkPolicies across the
+affected namespace.
+
 ## Deploy
 
 ```bash
