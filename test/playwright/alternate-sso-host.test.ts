@@ -9,8 +9,12 @@ const domain = "uds.dev";
 const alternateSsoHost = `sso-alt.${domain}`;
 const alternateSsoIssuer = `https://${alternateSsoHost}/realms/uds`;
 const protectedAppUrl = `https://alt-protected.${domain}`;
+const protectedPageUrl = `${protectedAppUrl}/uuid`;
 const clientId = "alt-podinfo-oidc";
 const primaryClientId = "podinfo";
+
+// This test reads real session tokens from the test-only upstream. Do not capture them in traces.
+test.use({ trace: "off" });
 
 function decodeJwtClaims(token: string): Record<string, unknown> {
   const payload = token.split(".")[1];
@@ -69,7 +73,7 @@ async function loginThroughAlternateHost(browser: Browser): Promise<AlternateOid
     });
 
     // This context has no saved login state. The protected app must begin OIDC at sso-alt.
-    await page.goto(protectedAppUrl);
+    await page.goto(protectedPageUrl);
     await expect(page).toHaveURL(new RegExp(`^https://${alternateSsoHost}/realms/uds/`));
     await expect(page.getByLabel("Username or email")).toBeVisible();
     expect(await context.cookies(`https://sso.${domain}/realms/uds/`)).toHaveLength(0);
@@ -82,7 +86,7 @@ async function loginThroughAlternateHost(browser: Browser): Promise<AlternateOid
     await page.getByLabel("Username or email").fill("doug");
     await page.getByLabel("Password").fill("unicorn123!@#UN");
     await page.getByRole("button", { name: "Sign In" }).click();
-    await page.waitForURL(new RegExp(`^${protectedAppUrl.replaceAll(".", "\\.")}/?$`));
+    await page.waitForURL(protectedPageUrl);
 
     expect(callbackUrl?.hostname).toBe(`alt-protected.${domain}`);
     expect(callbackUrl?.pathname).toBe("/oauth2/callback");
@@ -95,12 +99,14 @@ async function loginThroughAlternateHost(browser: Browser): Promise<AlternateOid
     expect(
       appCookies.some(cookie => cookie.name === "__Host-alt-oauth2-proxy" && cookie.value),
     ).toBe(true);
-    await expect(page.locator("body")).toContainText("greetings from podinfo");
+    await expect(page.locator("body")).toContainText('"uuid"');
 
     // The test-only upstream exposes the OIDC client tokens for issuer and audience assertions.
     const headersResponse = await context.request.get(`${protectedAppUrl}/headers`);
     expect(headersResponse.ok()).toBe(true);
-    const upstreamHeaders = (await headersResponse.json()) as Record<string, unknown>;
+    const { headers: upstreamHeaders } = (await headersResponse.json()) as {
+      headers: Record<string, unknown>;
+    };
     const accessToken = getHeader(upstreamHeaders, "X-Forwarded-Access-Token");
     const authorizationHeader = getHeader(upstreamHeaders, "Authorization");
     expect(authorizationHeader.startsWith("Bearer ")).toBe(true);
@@ -123,8 +129,8 @@ async function loginThroughAlternateHost(browser: Browser): Promise<AlternateOid
     // The app session must work on reload without the test injecting a bearer token.
     const reloadResponse = await page.reload();
     expect(reloadResponse?.status()).toBe(200);
-    await expect(page).toHaveURL(protectedAppUrl);
-    await expect(page.locator("body")).toContainText("greetings from podinfo");
+    await expect(page).toHaveURL(protectedPageUrl);
+    await expect(page.locator("body")).toContainText('"uuid"');
 
     return {
       context,
