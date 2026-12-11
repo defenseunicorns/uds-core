@@ -25,6 +25,7 @@ describe("logging package values", () => {
           loki: {
             write: { podLabels: { probe: "PROBE_VISIBLE" } },
             global: { imageRegistry: "SHOULD_NOT_APPEAR" },
+            gateway: { type: "envoy", envoy: { image: { repository: "SHOULD_NOT_APPEAR" } } },
           },
           "uds-loki-config": {
             additionalNetworkAllow: [
@@ -63,6 +64,13 @@ describe("logging package values", () => {
     const r = findResource(manifests, "StatefulSet", "loki-write");
     expect(resourceString(r, "spec", "template", "metadata", "labels", "probe")).toBe(
       "PROBE_VISIBLE",
+    );
+  });
+
+  it("loki gateway uses the packaged NGINX image despite the Envoy override", () => {
+    const r = findResource(manifests, "Deployment", "loki-gateway");
+    expect(resourceString(r, "spec", "template", "spec", "containers", 0, "image")).toMatch(
+      /^docker\.io\/nginxinc\/nginx-unprivileged[:@]/,
     );
   });
 

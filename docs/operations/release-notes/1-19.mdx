@@ -1,0 +1,61 @@
+---
+title: UDS Core 1.19
+description: UDS Core 1.19 retires Registry1 packages and provides migration guidance for deployments that use them.
+sidebar:
+  order: 3.976
+---
+
+import { Steps } from "@astrojs/starlight/components";
+
+> [!NOTE]
+> For general upgrade procedures, see the [Upgrade Overview](/operations/upgrades/overview/).
+
+UDS Core 1.19.0 ends support for the Registry1 flavor in new releases and snapshots. If your bundle uses Registry1 packages, choose `unicorn` or `upstream` and test the switch before upgrading. This release also removes two QuoVadis roots from the bundled public certificate authority (CA) trust store.
+
+## ⚠ Breaking changes
+
+| Change | Impact | Action required |
+| --- | --- | --- |
+| [Registry1 retirement](https://github.com/defenseunicorns/uds-core/pull/3292) | New releases and snapshots publish only `unicorn` and `upstream` packages. Bundles that reference `<version>-registry1` cannot pull 1.19 packages. | [Choose a flavor and test the switch](#pre-upgrade-steps) before upgrading. |
+
+## Notable features
+
+The [public CA bundle update](https://github.com/defenseunicorns/uds-core/pull/3282) removes `QuoVadis Root CA 1 G3` and `QuoVadis Root CA 3 G3` after [Mozilla removed website trust for both roots](https://bugzilla.mozilla.org/show_bug.cgi?id=2088266). If a TLS connection relies on either root in the UDS public CA bundle, verify that the endpoint presents a chain to a root the updated bundle trusts. The Department of Defense CA bundle did not change.
+
+## Dependency updates
+
+No application or Helm chart versions changed in the supported flavors.
+
+## Upgrade considerations
+
+### Pre-upgrade steps
+
+If your bundle uses Registry1 packages, follow these steps before upgrading. Core CI tests upgrades within each flavor, not transitions between flavors.
+
+<Steps>
+
+1. **Choose a flavor**
+
+   Defense Unicorns curates and patches images for the `unicorn` flavor to maintain a near-zero count of known vulnerabilities (CVEs). The flavor includes FIPS-validated cryptographic modules. Defense Unicorns makes `unicorn` packages available through its support agreements.
+
+   The public `upstream` flavor uses images from the open source projects that UDS Core builds on.
+
+   Use the CVE counts in the [UDS Registry](https://registry.defenseunicorns.com/repo/airgap-store/core/versions) to compare package versions against your deployment requirements.
+
+2. **Update and test your bundle**
+
+   Replace the Registry1 references for all Core packages in your bundle. Review image overrides and registry mirrors for Registry1 references, then test the updated bundle in a separate environment that uses the same overrides and mirrors as production. Where both flavors publish your current Core version, test the flavor change at that version first to separate it from the version upgrade.
+
+</Steps>
+
+### Known issue: Keycloak volume permissions during flavor migration
+
+When migrating from Registry1 to another flavor, differences in container user IDs and retained-file permissions may prevent Keycloak from starting. This concern applies when dev mode enables persistent working directories or when you explicitly enable persistence through Keycloak Helm values. Production deployments normally leave these directories non-persistent and retain Keycloak state in external PostgreSQL.
+
+This is an existing limitation, not a regression introduced by this release. If your deployment retains these directories, back up the volumes and test the migration with your target flavor and storage configuration before upgrading.
+
+## Related documentation
+
+- [Upgrade Overview](/operations/upgrades/overview/) - general upgrade procedures and checklists
+- [UDS Core 1.19.0 changelog](https://github.com/defenseunicorns/uds-core/blob/main/CHANGELOG.md#1190-2026-12-07) - all release entries
+- [Full diff (1.18.0...1.19.0)](https://github.com/defenseunicorns/uds-core/compare/v1.18.0...v1.19.0) - all changes since 1.18.0

@@ -9,6 +9,12 @@
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
   "separateMajorMinor": false,
+  "customDatasources": {
+    "chainctl": {
+      "defaultRegistryUrlTemplate": "https://raw.githubusercontent.com/chainguard-dev/homebrew-tap/main/Casks/chainctl.rb",
+      "format": "plain"
+    }
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -172,7 +178,6 @@
         "pepr",
         "kubernetes-fluent-client",
         "defenseunicorns/kubernetes-fluent-client",
-        "registry1.dso.mil/ironbank/opensource/defenseunicorns/pepr/controller",
         "defenseunicorns/pepr"
       ],
       "groupName": "pepr",
@@ -193,11 +198,6 @@
       "commitMessageTopic": "support-deps"
     },
     {
-      "matchDepNames": ["bottlerocket-os/bottlerocket"],
-      "allowedVersions": "<= 1.53.0",
-      "description": "Pin Bottlerocket until istio-cni FIPS compatibility is resolved (https://github.com/defenseunicorns/uds-core/issues/2490)"
-    },
-    {
       "matchPackageNames": ["@eslint/js"],
       "allowedVersions": "<10"
     },
@@ -212,12 +212,6 @@
       "allowedVersions": "/^v{{major}}\\.{{minor}}\\.\\d+-k3s\\d+$/",
       "groupName": "k3s test matrix",
       "commitMessageTopic": "k3s test matrix"
-    },
-    {
-      "matchPackageNames": [
-        "registry1.dso.mil/ironbank/opensource/falcosecurity/falcosidekick"
-      ],
-      "allowedVersions": "!/99.99.99/"
     },
     {
       "matchPackageNames": [

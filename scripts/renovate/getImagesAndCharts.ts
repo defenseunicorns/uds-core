@@ -128,7 +128,7 @@ function extractImages(zarfConfig: ZarfConfig, images: Record<string, string[]>)
 
 /**
  * Processes an image string to extract name and normalized version
- * @param imagePullString - Full image string (e.g., registry1.dso.mil/ironbank/opensource/nginx:1.21.6)
+ * @param imagePullString - Full image string
  * @param images - Record to store image information
  */
 function processImage(imagePullString: string, images: Record<string, string[]>): void {

@@ -2192,6 +2192,9 @@
                     "targetPort": {
                       "type": "number"
                     },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
                     "type": {
                       "type": "string"
                     }
@@ -2885,6 +2888,9 @@
                 },
                 "node": {
                   "properties": {
+                    "diskDeviceSelector": {
+                      "type": "string"
+                    },
                     "fsSelector": {
                       "type": "string"
                     }
@@ -5486,6 +5492,9 @@
                     "targetPort": {
                       "type": "number"
                     },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
                     "type": {
                       "type": "string"
                     }
@@ -5704,6 +5713,9 @@
                     "targetPort": {
                       "type": "string"
                     },
+                    "trafficDistribution": {
+                      "type": "string"
+                    },
                     "type": {
                       "type": "string"
                     }
@@ -5754,6 +5766,9 @@
                       "type": "string"
                     },
                     "targetPort": {
+                      "type": "string"
+                    },
+                    "trafficDistribution": {
                       "type": "string"
                     },
                     "type": {
@@ -5824,9 +5839,6 @@
             "prometheus-node-exporter": {
               "properties": {
                 "extraArgs": {
-                  "items": {
-                    "type": "string"
-                  },
                   "type": "array"
                 },
                 "hostNetwork": {
@@ -6771,6 +6783,9 @@
                     "internalPort": {
                       "type": "number"
                     },
+                    "secretName": {
+                      "type": "string"
+                    },
                     "tlsMinVersion": {
                       "type": "string"
                     }
@@ -7011,6 +7026,9 @@
                     "annotations": {
                       "properties": {},
                       "type": "object"
+                    },
+                    "automountServiceAccountToken": {
+                      "type": "boolean"
                     },
                     "create": {
                       "type": "boolean"
@@ -7481,6 +7499,17 @@
               },
               "type": "object"
             },
+            "configAutoReload": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "interval": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
             "configExistingSecretName": {
               "type": "string"
             },
@@ -7753,6 +7782,10 @@
             "kubeVersionOverride": {
               "type": "string"
             },
+            "lifecycle": {
+              "properties": {},
+              "type": "object"
+            },
             "livenessProbe": {
               "properties": {
                 "failureThreshold": {
@@ -7882,6 +7915,53 @@
             },
             "priorityClassName": {
               "type": "string"
+            },
+            "probe": {
+              "properties": {
+                "apiVersion": {
+                  "type": "string"
+                },
+                "defaults": {
+                  "properties": {
+                    "additionalMetricsRelabels": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "additionalRelabeling": {
+                      "type": "array"
+                    },
+                    "interval": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "properties": {},
+                      "type": "object"
+                    },
+                    "module": {
+                      "type": "string"
+                    },
+                    "scrapeTimeout": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "scheme": {
+                  "type": "string"
+                },
+                "targets": {},
+                "tlsConfig": {
+                  "properties": {},
+                  "type": "object"
+                }
+              },
+              "type": "object"
             },
             "prometheusRule": {
               "properties": {
@@ -8162,6 +8242,10 @@
               },
               "type": "object"
             },
+            "startupProbe": {
+              "properties": {},
+              "type": "object"
+            },
             "strategy": {
               "properties": {
                 "rollingUpdate": {
@@ -8180,6 +8264,9 @@
                 }
               },
               "type": "object"
+            },
+            "terminationGracePeriodSeconds": {
+              "type": "number"
             },
             "tolerations": {
               "type": "array"
@@ -8206,6 +8293,23 @@
                 "updatePolicy": {
                   "properties": {
                     "updateMode": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "webConfiguration": {
+              "properties": {
+                "config": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "existingSecret": {
+                  "properties": {
+                    "name": {
                       "type": "string"
                     }
                   },

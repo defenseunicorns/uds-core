@@ -18,6 +18,7 @@ tasks:
   - name: check
     description: "Run linting checks"
     actions:
+      - task: velero-crd-version-check
       - description: install pepr deps
         cmd: npm ci
       - task: remote:renovate
@@ -37,6 +38,11 @@ tasks:
         task: license
       - description: Run helm unittest on all charts
         task: helm-unittest
+  - name: velero-crd-version-check
+    description: Check that the Velero server images match the CRD source release
+    actions:
+      - cmd: bash src/velero/check-crd-version.test.sh
+
   - name: values-lint
     description: "Lint each package that exposes Zarf values to catch mapping/schema regressions"
     inputs:
@@ -189,8 +195,8 @@ tasks:
             echo "ERROR: Kubernetes test matrix contains duplicate minors"
             exit 1
           fi
-          if printf '%s\n' "$MATRIX_FLAVORS" | grep -Ev '^(upstream|registry1|unicorn)$' > /dev/null || [ "$(printf '%s\n' "$MATRIX_FLAVORS" | sort | uniq | wc -l | tr -d ' ')" -ne 3 ]; then
-            echo "ERROR: Kubernetes test matrix must contain each supported flavor exactly once"
+          if [ "$(printf '%s\n' "$MATRIX_FLAVORS" | sort)" != "$(printf '%s\n' unicorn upstream)" ]; then
+            echo "ERROR: Kubernetes test matrix must contain upstream and unicorn exactly once"
             exit 1
           fi
 
