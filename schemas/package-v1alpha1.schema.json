@@ -252,7 +252,7 @@
         },
         "remoteCidr": {
           "type": "string",
-          "description": "Custom generated policy CIDR"
+          "description": "Destination or source CIDR. Use a `/32` for a single IPv4 address."
         },
         "remoteGenerated": {
           "$ref": "#/definitions/RemoteGenerated",
@@ -260,7 +260,7 @@
         },
         "remoteHost": {
           "type": "string",
-          "description": "Remote host to allow traffic out to"
+          "description": "Exact DNS hostname for HTTP or TLS egress through Istio. Use `remoteCidr` for a literal\nIP address."
         },
         "remoteNamespace": {
           "type": "string",
@@ -275,7 +275,7 @@
         },
         "remoteProtocol": {
           "$ref": "#/definitions/RemoteProtocol",
-          "description": "The protocol for this Allow entry. When using `remoteHost`, prefer `TLS` or `HTTP`; `TLS`\nis the default if omitted. For all other remotes, use `TCP` or `UDP` based on the\nconnection type; `TCP` is the default if omitted. `UDP` cannot be combined with\n`remoteHost`."
+          "description": "Protocol for this allow rule. With `remoteHost`, use `TLS` (default) or `HTTP`. For other\nremotes, use `TCP` (default) or `UDP` where supported."
         },
         "remoteSelector": {
           "type": "object",
@@ -1440,7 +1440,7 @@
         "UDP"
       ],
       "title": "RemoteProtocol",
-      "description": "The protocol for this Allow entry. When using `remoteHost`, prefer `TLS` or `HTTP`; `TLS` is the default if omitted. For all other remotes, use `TCP` or `UDP` based on the connection type; `TCP` is the default if omitted. `UDP` cannot be combined with `remoteHost`."
+      "description": "Protocol for this allow rule. With `remoteHost`, use `TLS` (default) or `HTTP`. For other remotes, use `TCP` (default) or `UDP` where supported."
     },
     "UnmatchedPreflights": {
       "type": "string",
