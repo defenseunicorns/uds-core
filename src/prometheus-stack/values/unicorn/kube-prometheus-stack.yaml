@@ -11,7 +11,7 @@ kube-state-metrics:
   image:
     registry: cgr.dev
     repository: defenseunicorns.com/kube-state-metrics-fips
-    tag: v2.20.0
+    tag: v2.21.0
   securityContext:
     enabled: true
     fsGroup: 65532
@@ -23,7 +23,7 @@ prometheus:
     image:
       registry: cgr.dev
       repository: defenseunicorns.com/prometheus-fips
-      tag: v3.16.0
+      tag: v3.17.0
 prometheus-node-exporter:
   image:
     registry: cgr.dev
@@ -42,7 +42,7 @@ prometheusOperator:
         registry: cgr.dev
         repository: defenseunicorns.com/kube-webhook-certgen-fips
         # Chainguard provides kube-webhook-certgen from their ingress-nginx package, which follows a different versioning scheme than upstream's ingress-nginx/kube-webhook-certgen
-        tag: v1.15.17
+        tag: v1.15.19
       securityContext:
         runAsGroup: 65532
         runAsNonRoot: true
