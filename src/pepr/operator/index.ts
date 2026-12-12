@@ -43,7 +43,11 @@ import {
 } from "./controllers/config/config";
 import { reconcilePod, reconcileService } from "./controllers/istio/ambient-waypoint";
 import { restartGatewayPods } from "./controllers/istio/istio-configmap-sync";
-import { reconcilePodIdpsRecovery, reconcilePolicyReport } from "./controllers/idps/idps";
+import {
+  reconcilePodIdpsRecovery,
+  reconcilePolicyReport,
+  validateIdpsNetworkPolicy,
+} from "./controllers/idps/idps";
 import {
   KEYCLOAK_CLIENTS_SECRET_NAME,
   KEYCLOAK_CLIENTS_SECRET_NAMESPACE,
@@ -100,6 +104,9 @@ When(UDSPackage)
 
 // Quarantine package ingress when Falco publishes a blocking runtime security event.
 When(PolicyReport).IsCreatedOrUpdated().Reconcile(reconcilePolicyReport);
+
+// Prevent new allow rules from bypassing an active network quarantine.
+When(a.NetworkPolicy).IsCreatedOrUpdated().Validate(validateIdpsNetworkPolicy);
 
 // Watch for Exemptions and validate
 When(UDSExemption).IsCreatedOrUpdated().Validate(exemptValidator);

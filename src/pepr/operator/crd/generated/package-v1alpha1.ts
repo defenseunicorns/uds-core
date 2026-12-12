@@ -1105,8 +1105,10 @@ export interface IdpsRecovery {
 }
 
 export interface IdpsRecoveryPod {
+  controllerUid?: string;
   labels?: { [key: string]: string };
   name: string;
+  replacementRequired?: boolean;
   uid: string;
 }
 

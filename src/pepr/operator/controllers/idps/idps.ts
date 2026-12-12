@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
-import { K8s, kind } from "pepr";
+import { K8s, kind, type PeprValidateRequest } from "pepr";
 
 import { Component, setupLogger } from "../../../logger";
 import { IdpsQuarantine, IdpsRecovery, IdpsState, IdpsStatus, UDSPackage } from "../../crd";
@@ -51,6 +51,28 @@ const WORKLOAD_IDENTITY_LABELS = [
   "role",
 ];
 const activeIdpsRecoveryPackages = new Map<string, string>();
+
+export async function validateIdpsNetworkPolicy(request: PeprValidateRequest<kind.NetworkPolicy>) {
+  const policy = request.Raw;
+  const addsAccess =
+    (policy.spec?.ingress?.length ?? 0) > 0 || (policy.spec?.egress?.length ?? 0) > 0;
+  const namespace = request.Request.namespace ?? policy.metadata?.namespace;
+  if (!addsAccess || !namespace) {
+    return request.Approve();
+  }
+
+  const pkg = await packageInNamespace(namespace);
+  const quarantined = pkg?.status?.idps?.quarantines?.some(
+    item => item.state === IdpsState.Quarantined,
+  );
+  if (!pkg || !quarantined) {
+    return request.Approve();
+  }
+
+  return request.Deny(
+    `NetworkPolicy ${namespace}/${policy.metadata?.name} cannot add access while Package ${pkg.metadata?.name} is quarantined`,
+  );
+}
 
 function isReady(pod: kind.Pod): boolean {
   return Boolean(
@@ -169,6 +191,15 @@ function replacementSelector(
     .filter(selector => matchesLabels(labels, selector))
     .sort((left, right) => Object.keys(right).length - Object.keys(left).length);
   return matchingSelectors[0] ?? replacementLabels(labels);
+}
+
+function controllerUid(pod: kind.Pod): string | undefined {
+  return pod.metadata?.ownerReferences?.find(reference => reference.controller)?.uid;
+}
+
+function requiresReplacement(pod: kind.Pod): boolean {
+  const terminal = pod.status?.phase === "Succeeded" || pod.status?.phase === "Failed";
+  return !terminal && Boolean(controllerUid(pod));
 }
 
 export function indexIdpsRecovery(pkg: UDSPackage): void {
@@ -480,8 +511,10 @@ async function beginRecovery(pkg: UDSPackage, pods: kind.Pod[]): Promise<IdpsRec
       .map(pod => pod.metadata?.uid)
       .filter((uid): uid is string => Boolean(uid)),
     pods: affected.map(pod => ({
+      controllerUid: controllerUid(pod),
       labels: replacementSelector(pod, selectors),
       name: pod.metadata!.name!,
+      replacementRequired: requiresReplacement(pod),
       uid: pod.metadata!.uid!,
     })),
   };
@@ -502,12 +535,20 @@ function replacementsReady(recovery: IdpsRecovery, pods: kind.Pod[]): boolean {
   const replacementPods = pods.filter(
     pod => !observedUids.has(pod.metadata?.uid ?? "") && isReady(pod),
   );
+  const controllerGroups = new Map<string, number>();
   const selectorGroups = new Map<string, { count: number; selector: Record<string, string> }>();
   const namedPods: IdpsRecovery["pods"] = [];
 
-  for (const previous of recovery.pods) {
+  for (const previous of recovery.pods.filter(pod => pod.replacementRequired !== false)) {
     const selector = previous.labels ?? {};
     if (Object.keys(selector).length === 0) {
+      if (previous.controllerUid) {
+        controllerGroups.set(
+          previous.controllerUid,
+          (controllerGroups.get(previous.controllerUid) ?? 0) + 1,
+        );
+        continue;
+      }
       namedPods.push(previous);
       continue;
     }
@@ -523,10 +564,14 @@ function replacementsReady(recovery: IdpsRecovery, pods: kind.Pod[]): boolean {
     ).length;
     return readyCount >= count;
   });
+  const controllersReady = [...controllerGroups.entries()].every(([uid, count]) => {
+    const readyCount = replacementPods.filter(pod => controllerUid(pod) === uid).length;
+    return readyCount >= count;
+  });
   const namedPodsReady = namedPods.every(previous =>
     replacementPods.some(pod => pod.metadata?.name === previous.name),
   );
-  return selectorsReady && namedPodsReady;
+  return controllersReady && selectorsReady && namedPodsReady;
 }
 
 export async function reconcileIdpsRecovery(pkg: UDSPackage): Promise<boolean> {

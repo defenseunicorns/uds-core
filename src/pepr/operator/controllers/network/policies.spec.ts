@@ -9,12 +9,21 @@ import { Direction, Gateway, IdpsState, UDSPackage } from "../../crd";
 import { ExposeProtocol, Mode, RemoteProtocol } from "../../crd/generated/package-v1alpha1";
 import { findMatchingClient, networkPolicies } from "./policies";
 
+const { networkPolicyApply, networkPolicyDelete, networkPolicyGet } = vi.hoisted(() => ({
+  networkPolicyApply: vi.fn().mockResolvedValue({}),
+  networkPolicyDelete: vi.fn().mockResolvedValue({}),
+  networkPolicyGet: vi.fn().mockResolvedValue({ items: [] }),
+}));
+
 // Mock dependencies
 vi.mock("pepr", () => {
-  const mockApply = vi.fn().mockResolvedValue({});
   return {
     K8s: vi.fn().mockImplementation(() => ({
-      Apply: mockApply,
+      Apply: networkPolicyApply,
+      Delete: networkPolicyDelete,
+      InNamespace: vi.fn().mockReturnValue({
+        Get: networkPolicyGet,
+      }),
     })),
     kind: {
       NetworkPolicy: "NetworkPolicy",
@@ -353,9 +362,17 @@ describe("networkPolicies", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    networkPolicyGet.mockResolvedValue({ items: [] });
   });
 
   it("keeps only default deny while the package is quarantined", async () => {
+    networkPolicyGet.mockResolvedValue({
+      items: [
+        { metadata: { name: "deny-test-pkg-default-deny-all" } },
+        { metadata: { name: "allow-test-pkg-egress" } },
+        { metadata: { name: "external-policy" } },
+      ],
+    });
     const pkg: UDSPackage = {
       ...mockPkg,
       status: {
@@ -381,6 +398,17 @@ describe("networkPolicies", () => {
     expect(policies).toHaveLength(1);
     expect(policies[0].metadata?.name).toBe("deny-test-pkg-default-deny-all");
     expect(policies[0].metadata?.labels?.["uds/generation"]).toBe("1-idps-quarantine");
+    expect(networkPolicyGet).toHaveBeenCalledOnce();
+    expect(networkPolicyDelete).toHaveBeenCalledTimes(2);
+    expect(networkPolicyDelete).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: { name: "allow-test-pkg-egress" } }),
+    );
+    expect(networkPolicyDelete).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: { name: "external-policy" } }),
+    );
+    expect(networkPolicyApply.mock.invocationCallOrder[0]).toBeLessThan(
+      networkPolicyDelete.mock.invocationCallOrder[0],
+    );
   });
 
   it("should generate network policies for multiple exposed services", async () => {

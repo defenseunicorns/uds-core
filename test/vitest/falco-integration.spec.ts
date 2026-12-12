@@ -132,6 +132,16 @@ describe("Falco Integration e2e Tests", () => {
   });
 
   test("Falco PolicyReport quarantines network access and recovery restarts the workload", async () => {
+    const externalAllow: kind.NetworkPolicy = {
+      metadata: { name: "external-allow", namespace: IDPS_NAMESPACE },
+      spec: {
+        podSelector: { matchLabels: { app: "idps-httpbin" } },
+        policyTypes: ["Ingress", "Egress"],
+        ingress: [{}],
+        egress: [{}],
+      },
+    };
+
     await pollUntilSuccess(
       () => K8s(UDSPackage).InNamespace(IDPS_NAMESPACE).Get(IDPS_PACKAGE),
       pkg =>
@@ -151,6 +161,7 @@ describe("Falco Integration e2e Tests", () => {
       120000,
       5000,
     );
+    await K8s(kind.NetworkPolicy).Apply(externalAllow);
 
     const podName = await pollUntilSuccess(
       idpsPodName,
@@ -212,17 +223,16 @@ describe("Falco Integration e2e Tests", () => {
     );
 
     await pollUntilSuccess(
-      () =>
-        K8s(kind.NetworkPolicy)
-          .InNamespace(IDPS_NAMESPACE)
-          .WithLabel("uds/package", IDPS_PACKAGE)
-          .Get(),
+      () => K8s(kind.NetworkPolicy).InNamespace(IDPS_NAMESPACE).Get(),
       policies =>
         policies.items.length === 1 &&
         policies.items[0].metadata?.name?.startsWith(`deny-${IDPS_PACKAGE}-`) === true,
-      `Package ${IDPS_NAMESPACE}/${IDPS_PACKAGE} allow NetworkPolicies removed`,
+      `All ${IDPS_NAMESPACE} allow NetworkPolicies removed`,
       120000,
       5000,
+    );
+    await expect(K8s(kind.NetworkPolicy).Apply(externalAllow)).rejects.toThrow(
+      /cannot add access while Package idps-test is quarantined/,
     );
 
     const oldPodUid = await idpsPodUid();

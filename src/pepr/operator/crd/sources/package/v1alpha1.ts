@@ -834,11 +834,13 @@ export const v1alpha1: V1CustomResourceDefinitionVersion = {
                         type: "object",
                         required: ["name", "uid"],
                         properties: {
+                          controllerUid: { type: "string" },
                           labels: {
                             type: "object",
                             additionalProperties: { type: "string" },
                           },
                           name: { type: "string" },
+                          replacementRequired: { type: "boolean" },
                           uid: { type: "string" },
                         },
                       },

@@ -127,20 +127,28 @@ async function applyNetworkPolicies(
 // @lulaStart a9d420a8-1ad2-479f-a438-aa4ca0f57473
 export async function networkPolicies(pkg: UDSPackage, namespace: string, istioMode: string) {
   const customPolicies = pkg.spec?.network?.allow ?? [];
+  const quarantined = isPackageQuarantined(pkg);
 
   // Get the current generation of the package
   const packageGeneration = (pkg.metadata?.generation ?? 0).toString();
-  const generation = isPackageQuarantined(pkg)
-    ? `${packageGeneration}-idps-quarantine`
-    : packageGeneration;
+  const generation = quarantined ? `${packageGeneration}-idps-quarantine` : packageGeneration;
 
   log.debug(pkg.metadata, `Generating NetworkPolicies for generation ${generation}`);
 
-  // A quarantined namespace keeps only the default deny policy. The distinct generation label
-  // causes purgeOrphans to remove every package-managed allow policy from the previous state.
+  // Apply default deny before removing every other policy so containment has no open interval.
   const policies = [defaultDenyAll(namespace)];
-  if (isPackageQuarantined(pkg)) {
-    return applyNetworkPolicies(pkg, namespace, policies, generation);
+  if (quarantined) {
+    const applied = await applyNetworkPolicies(pkg, namespace, policies, generation);
+    const denyName = applied[0].metadata?.name;
+    const existing = await K8s(kind.NetworkPolicy).InNamespace(namespace).Get();
+
+    await Promise.all(
+      existing.items
+        .filter(policy => policy.metadata?.name !== denyName)
+        .map(policy => K8s(kind.NetworkPolicy).Delete(policy)),
+    );
+
+    return applied;
   }
 
   policies.push(allowEgressDNS(namespace));

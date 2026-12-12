@@ -1391,6 +1391,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "controllerUid": {
+          "type": "string"
+        },
         "labels": {
           "type": "object",
           "additionalProperties": {
@@ -1400,6 +1403,9 @@
         },
         "name": {
           "type": "string"
+        },
+        "replacementRequired": {
+          "type": "boolean"
         },
         "uid": {
           "type": "string"

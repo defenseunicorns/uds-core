@@ -65,15 +65,15 @@ spec:
     enabled: true
 ```
 
-Critical or higher Falco findings replace HTTP routes with 503 responses and remove the
-`Package`-managed NetworkPolicy allows. The default-deny policy continues to block ingress and
-egress. If the affected Pod cannot be read, every Istio expose in the `Package` is quarantined.
-NetworkPolicy still blocks UDP traffic even though UDP cannot return an HTTP response.
+Critical or higher Falco findings replace HTTP routes with 503 responses. The operator applies the
+`Package` default-deny policy, then removes every other `NetworkPolicy` in the namespace. If the
+affected Pod cannot be read, every Istio expose in the `Package` is quarantined. `NetworkPolicy`
+still blocks UDP traffic even though UDP cannot return an HTTP response.
 
 > [!IMPORTANT]
-> Guaranteed network quarantine requires every NetworkPolicy that selects an IDPS-enabled
-> workload to be managed by UDS. Kubernetes combines the allows from all matching NetworkPolicies,
-> so an externally managed allow policy can preserve access after UDS removes its generated allows.
+> While the `Package` is quarantined, the admission webhook rejects `NetworkPolicy` creates and
+> updates that add ingress or egress access. Recovery restores only `Package`-managed policies.
+> Reapply independently managed policies from their source after recovery begins.
 
 Quarantine does not modify AuthorizationPolicies. Whether NetworkPolicy changes terminate existing
 connections depends on the cluster network plugin.
@@ -86,9 +86,9 @@ uds zarf tools kubectl annotate package -n <namespace> <package> \
 ```
 
 The operator removes affected Pods, restores UDS-managed NetworkPolicies after they exit, and keeps
-HTTP routes at 503 until replacements are ready. If no affected Pod remains, recovery does not wait
-for a replacement. Package redeployments and disabling `spec.idps.enabled` do not clear an active
-quarantine.
+HTTP routes at 503 until controller-owned replacements are ready. Recovery does not wait for a
+replacement when an affected Pod is standalone, terminal, or already gone. Package redeployments
+and disabling `spec.idps.enabled` do not clear an active quarantine.
 
 ## Defense in depth
 

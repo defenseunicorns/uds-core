@@ -42,6 +42,12 @@ describe("IDPS watcher RBAC", () => {
     );
   });
 
+  it("can replace NetworkPolicies during quarantine and recovery", () => {
+    expect(ruleFor("networking.k8s.io", "networkpolicies")?.verbs).toEqual(
+      expect.arrayContaining(["create", "delete", "get", "list", "patch"]),
+    );
+  });
+
   it("can consume Package recovery annotations", () => {
     expect(ruleFor("uds.dev", "packages")?.verbs).toEqual(
       expect.arrayContaining(["get", "list", "patch", "watch"]),

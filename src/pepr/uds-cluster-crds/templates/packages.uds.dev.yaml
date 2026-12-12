@@ -200,12 +200,16 @@ spec:
                               - name
                               - uid
                             properties:
+                              controllerUid:
+                                type: string
                               labels:
                                 type: object
                                 additionalProperties:
                                   type: string
                               name:
                                 type: string
+                              replacementRequired:
+                                type: boolean
                               uid:
                                 type: string
                     quarantines:

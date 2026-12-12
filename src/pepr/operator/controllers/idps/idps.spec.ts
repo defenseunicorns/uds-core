@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
-import { K8s, kind } from "pepr";
+import { K8s, kind, type PeprValidateRequest } from "pepr";
 import { beforeEach, describe, expect, it, Mock, vi } from "vitest";
 
 import { Direction, IdpsState, UDSPackage } from "../../crd";
@@ -22,6 +22,7 @@ import {
   reconcilePendingIdpsEnforcement,
   reconcilePodIdpsRecovery,
   reconcilePolicyReport,
+  validateIdpsNetworkPolicy,
 } from "./idps";
 
 vi.mock("pepr", () => ({
@@ -82,7 +83,16 @@ const report = {
   ],
 } as PolicyReport;
 
-describe("Falco PolicyReport reconciliation", () => {
+function networkPolicyRequest(policy: kind.NetworkPolicy) {
+  return {
+    Raw: policy,
+    Request: { namespace: "demo" },
+    Approve: vi.fn(() => ({ allowed: true })),
+    Deny: vi.fn(statusMessage => ({ allowed: false, statusMessage })),
+  } as unknown as PeprValidateRequest<kind.NetworkPolicy>;
+}
+
+describe("IDPS reconciliation", () => {
   let patchStatus: ReturnType<typeof vi.fn>;
   let podGet: ReturnType<typeof vi.fn>;
   let podDelete: ReturnType<typeof vi.fn>;
@@ -144,6 +154,62 @@ describe("Falco PolicyReport reconciliation", () => {
       },
     ]);
     expect(istioResources).toHaveBeenCalledWith(pkg, "demo");
+  });
+
+  it("denies NetworkPolicies that add access while quarantined", async () => {
+    pkg.status!.idps!.quarantines = [
+      {
+        event: {
+          id: "event-id",
+          policy: "test-policy",
+          priority: "critical",
+          timestamp: new Date("2026-01-01T00:00:00Z"),
+        },
+        key: PACKAGE_WIDE_KEY,
+        state: IdpsState.Quarantined,
+      },
+    ];
+    const request = networkPolicyRequest({
+      metadata: { name: "external-allow", namespace: "demo" },
+      spec: { podSelector: {}, ingress: [{}] },
+    });
+
+    await expect(validateIdpsNetworkPolicy(request)).resolves.toEqual({
+      allowed: false,
+      statusMessage:
+        "NetworkPolicy demo/external-allow cannot add access while Package demo is quarantined",
+    });
+  });
+
+  it("allows deny-only NetworkPolicies without querying Packages", async () => {
+    const request = networkPolicyRequest({
+      metadata: { name: "additional-deny", namespace: "demo" },
+      spec: { podSelector: {}, ingress: [], egress: [] },
+    });
+
+    await expect(validateIdpsNetworkPolicy(request)).resolves.toEqual({ allowed: true });
+    expect(packageGet).not.toHaveBeenCalled();
+  });
+
+  it("allows NetworkPolicies while recovery is active", async () => {
+    pkg.status!.idps!.quarantines = [
+      {
+        event: {
+          id: "event-id",
+          policy: "test-policy",
+          priority: "critical",
+          timestamp: new Date("2026-01-01T00:00:00Z"),
+        },
+        key: PACKAGE_WIDE_KEY,
+        state: IdpsState.Recovering,
+      },
+    ];
+    const request = networkPolicyRequest({
+      metadata: { name: "restored-allow", namespace: "demo" },
+      spec: { podSelector: {}, egress: [{}] },
+    });
+
+    await expect(validateIdpsNetworkPolicy(request)).resolves.toEqual({ allowed: true });
   });
 
   it("quarantines exposes using the deprecated podLabels selector", async () => {
@@ -308,9 +374,18 @@ describe("Falco PolicyReport reconciliation", () => {
             labels: { app: "demo", "app.kubernetes.io/version": "1.0.0" },
             name: "app-123",
             namespace: "demo",
+            ownerReferences: [
+              {
+                apiVersion: "apps/v1",
+                controller: true,
+                kind: "ReplicaSet",
+                name: "app",
+                uid: "replicaset-uid",
+              },
+            ],
             uid: "old-uid",
           },
-          status: { conditions: [{ type: "Ready", status: "True" }] },
+          status: { phase: "Running", conditions: [{ type: "Ready", status: "True" }] },
         },
       ],
     });
@@ -319,13 +394,160 @@ describe("Falco PolicyReport reconciliation", () => {
 
     expect(pkg.status?.idps?.quarantines).toMatchObject([{ state: IdpsState.Recovering }]);
     expect(pkg.status?.idps?.recovery?.pods).toMatchObject([
-      { labels: { app: "demo" }, name: "app-123", uid: "old-uid" },
+      {
+        labels: { app: "demo" },
+        name: "app-123",
+        replacementRequired: true,
+        uid: "old-uid",
+      },
     ]);
     expect(pkg.status?.idps?.retryAt).toEqual(expect.any(Date));
     expect(packagePatch).toHaveBeenCalledWith([
       { op: "remove", path: "/metadata/annotations/uds.dev~1idps-recover" },
     ]);
     expect(podDelete).toHaveBeenCalledOnce();
+  });
+
+  it("does not wait for standalone or completed Job replacements", async () => {
+    pkg.metadata!.annotations = { [IDPS_RECOVER_ANNOTATION]: IDPS_RECOVER_REQUESTED };
+    pkg.status!.idps!.quarantines = [
+      {
+        event: {
+          id: "event-id",
+          pod: "standalone",
+          policy: "Terminal shell in container",
+          priority: "critical",
+          timestamp: new Date("2026-01-01T00:00:00Z"),
+        },
+        key: selectorKey({ app: "demo" }),
+        selector: { app: "demo" },
+        state: IdpsState.Quarantined,
+      },
+    ];
+    podGet.mockResolvedValueOnce({
+      items: [
+        {
+          metadata: { labels: { app: "demo" }, name: "standalone", uid: "standalone-uid" },
+          status: { phase: "Running" },
+        },
+        {
+          metadata: {
+            labels: { app: "demo" },
+            name: "completed-job",
+            ownerReferences: [
+              {
+                apiVersion: "batch/v1",
+                controller: true,
+                kind: "Job",
+                name: "completed-job",
+                uid: "job-uid",
+              },
+            ],
+            uid: "completed-job-uid",
+          },
+          status: { phase: "Succeeded" },
+        },
+      ],
+    });
+
+    await reconcileIdpsRecovery(pkg);
+
+    expect(pkg.status?.idps?.recovery?.pods).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "standalone", replacementRequired: false }),
+        expect.objectContaining({ name: "completed-job", replacementRequired: false }),
+      ]),
+    );
+    expect(podDelete).toHaveBeenCalledTimes(2);
+
+    pkg.status!.idps!.retryAt = new Date(0);
+    podGet.mockResolvedValue({ items: [] });
+    await reconcileIdpsRecovery(pkg);
+    await reconcileIdpsRecovery(pkg);
+
+    expect(pkg.status?.idps?.quarantines).toMatchObject([
+      { state: IdpsState.Acknowledged, acknowledgedAt: expect.any(Date) },
+    ]);
+    expect(pkg.status?.idps?.recovery).toBeUndefined();
+  });
+
+  it("matches recreated Job Pods by controller identity", async () => {
+    pkg.metadata!.annotations = { [IDPS_RECOVER_ANNOTATION]: IDPS_RECOVER_REQUESTED };
+    pkg.status!.idps!.quarantines = [
+      {
+        event: {
+          id: "event-id",
+          pod: "job-old-abcde",
+          policy: "Terminal shell in container",
+          priority: "critical",
+          timestamp: new Date("2026-01-01T00:00:00Z"),
+        },
+        key: PACKAGE_WIDE_KEY,
+        state: IdpsState.Quarantined,
+      },
+    ];
+    const replacement = (uid: string) => ({
+      metadata: {
+        labels: {
+          "batch.kubernetes.io/controller-uid": uid,
+          "batch.kubernetes.io/job-name": "job",
+        },
+        name: "job-new-fghij",
+        ownerReferences: [
+          {
+            apiVersion: "batch/v1",
+            controller: true,
+            kind: "Job",
+            name: "job",
+            uid,
+          },
+        ],
+        uid: "new-uid",
+      },
+      status: { conditions: [{ type: "Ready", status: "True" }] },
+    });
+
+    podGet.mockResolvedValueOnce({
+      items: [
+        {
+          ...replacement("job-uid"),
+          metadata: {
+            ...replacement("job-uid").metadata,
+            name: "job-old-abcde",
+            uid: "old-uid",
+          },
+          status: { phase: "Running" },
+        },
+      ],
+    });
+    await reconcileIdpsRecovery(pkg);
+
+    expect(pkg.status?.idps?.recovery?.pods).toEqual([
+      {
+        controllerUid: "job-uid",
+        labels: {},
+        name: "job-old-abcde",
+        replacementRequired: true,
+        uid: "old-uid",
+      },
+    ]);
+
+    pkg.status!.idps!.retryAt = new Date(0);
+    podGet.mockResolvedValueOnce({ items: [] });
+    await reconcileIdpsRecovery(pkg);
+
+    podGet.mockResolvedValueOnce({ items: [replacement("other-job-uid")] });
+    await reconcileIdpsRecovery(pkg);
+
+    expect(pkg.status?.idps?.quarantines).toMatchObject([{ state: IdpsState.Recovering }]);
+
+    podGet.mockResolvedValueOnce({ items: [replacement("job-uid")] });
+    await reconcileIdpsRecovery(pkg);
+
+    expect(pkg.status?.idps?.quarantines).toMatchObject([
+      { state: IdpsState.Acknowledged, acknowledgedAt: expect.any(Date) },
+    ]);
+    expect(pkg.status?.idps?.recovery).toBeUndefined();
   });
 
   it("restores network access after replacement Pods are ready", async () => {

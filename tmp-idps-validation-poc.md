@@ -3,12 +3,14 @@
 This validates critical Falco event quarantine and explicit recovery for a UDS `Package`.
 
 > [!IMPORTANT]
-> Every NetworkPolicy selecting the workload must be managed by UDS. External allow policies can
-> preserve access because Kubernetes combines matching policies.
+> Quarantine removes every `NetworkPolicy` in the namespace except the `Package` default-deny
+> policy and rejects new policies that add ingress or egress access. Reapply independently managed
+> policies from their source after recovery begins.
 
 Quarantine leaves AuthorizationPolicies unchanged. Existing connections may remain open depending
 on the network plugin. Recovery restores package networking after affected Pods exit and restores
-HTTP routes after replacements are ready.
+HTTP routes after controller-owned replacements are ready. Standalone and terminal Pods do not
+require replacements.
 
 ## Deploy
 
@@ -68,11 +70,11 @@ Wait for `status.idps.quarantines[].state: Quarantined` before testing ingress:
 uds zarf tools kubectl get packages -n keycloak keycloak -o yaml
 ```
 
-Confirm ingress returns `503` and only the package-managed default-deny NetworkPolicy remains:
+Confirm ingress returns `503` and only the package-managed default-deny `NetworkPolicy` remains:
 
 ```bash
 curl -sk -o /dev/null -w "%{http_code}\n" https://sso.uds.dev/realms/uds
-uds zarf tools kubectl get networkpolicies -n keycloak -l uds/package=keycloak
+uds zarf tools kubectl get networkpolicies -n keycloak
 ```
 
 ## Recover
