@@ -41,10 +41,10 @@ components:
     images:
       - "quay.io/prometheus/node-exporter:v1.13.1-distroless"
       - "quay.io/prometheus-operator/prometheus-operator:v0.95.2"
-      - "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0"
+      - "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0"
       - "quay.io/prometheus/alertmanager:v0.35.1"
       - "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2"
-      - "quay.io/prometheus/prometheus:v3.16.0"
+      - "quay.io/prometheus/prometheus:v3.17.0"
       - "registry.k8s.io/ingress-nginx/kube-webhook-certgen:v1.6.9"
 
   - name: kube-prometheus-stack
@@ -61,11 +61,11 @@ components:
     images:
       - "cgr.dev/defenseunicorns.com/prometheus-node-exporter-fips:v1.13.1"
       - "cgr.dev/defenseunicorns.com/prometheus-operator-fips:v0.95.2"
-      - "cgr.dev/defenseunicorns.com/kube-state-metrics-fips:v2.20.0"
+      - "cgr.dev/defenseunicorns.com/kube-state-metrics-fips:v2.21.0"
       - "cgr.dev/defenseunicorns.com/prometheus-alertmanager-fips:v0.35.1"
       - "cgr.dev/defenseunicorns.com/prometheus-config-reloader-fips:v0.95.2"
-      - "cgr.dev/defenseunicorns.com/prometheus-fips:v3.16.0"
-      - "cgr.dev/defenseunicorns.com/kube-webhook-certgen-fips:v1.15.17" # Chainguard provides kube-webhook-certgen from their ingress-nginx package, which follows a different versioning scheme than upstream's ingress-nginx/kube-webhook-certgen
+      - "cgr.dev/defenseunicorns.com/prometheus-fips:v3.17.0"
+      - "cgr.dev/defenseunicorns.com/kube-webhook-certgen-fips:v1.15.19" # Chainguard provides kube-webhook-certgen from their ingress-nginx package, which follows a different versioning scheme than upstream's ingress-nginx/kube-webhook-certgen
 
   - name: prometheus-blackbox-exporter
     required: true
@@ -79,7 +79,7 @@ components:
         valuesFiles:
           - "values/upstream/blackbox-exporter.yaml"
     images:
-      - "quay.io/prometheus/blackbox-exporter:v0.29.1"
+      - "quay.io/prometheus/blackbox-exporter:v0.30.0"
       - "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2"
 
   - name: prometheus-blackbox-exporter
@@ -94,5 +94,5 @@ components:
         valuesFiles:
           - "values/unicorn/blackbox-exporter.yaml"
     images:
-      - "cgr.dev/defenseunicorns.com/prometheus-blackbox-exporter-fips:v0.29.1"
+      - "cgr.dev/defenseunicorns.com/prometheus-blackbox-exporter-fips:v0.30.0"
       - "cgr.dev/defenseunicorns.com/prometheus-config-reloader-fips:v0.95.2"
