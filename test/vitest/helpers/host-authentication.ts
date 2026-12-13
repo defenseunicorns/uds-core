@@ -4,6 +4,7 @@
  */
 import { request as httpsRequest } from "node:https";
 import type { IncomingMessage } from "node:http";
+import { isIPv6 } from "node:net";
 import { once } from "node:events";
 import { buffer } from "node:stream/consumers";
 import { connect as connectHttp2 } from "node:http2";
@@ -40,11 +41,14 @@ export async function wireHostRequest(
   } = {},
 ): Promise<Response> {
   const target = new URL(origin);
+  // Cloud setup maps only static hosts. Keep the fixture hostname for TLS and HTTP.
+  const gateway = process.env.TENANT_GW_IP || target.hostname;
   const port = Number(process.env.NATIVE_AUTH_GATEWAY_PORT || target.port || 443);
   const path = options.path ?? "/";
   const method = options.method ?? "GET";
   if (options.http2) {
-    const session = connectHttp2(`https://${target.hostname}:${port}`, {
+    const host = isIPv6(gateway) ? `[${gateway}]` : gateway;
+    const session = connectHttp2(`https://${host}:${port}`, {
       servername: target.hostname,
     });
     const request = session.request({
@@ -75,7 +79,7 @@ export async function wireHostRequest(
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     const request = httpsRequest(
       {
-        hostname: target.hostname,
+        hostname: gateway,
         servername: target.hostname,
         port,
         path,
