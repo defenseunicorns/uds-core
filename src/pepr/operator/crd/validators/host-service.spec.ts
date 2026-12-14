@@ -134,6 +134,27 @@ describe("host-protected Services", () => {
     expect(await validateHostService(deletion)).toBe("allow");
   });
 
+  it("allows deleting the Istio control-plane Service without an API lookup", async () => {
+    const istiod = svc("istiod", { app: "istiod" });
+    istiod.metadata!.namespace = "istio-system";
+    expect(await validateHostService(request(istiod, istiod, true))).toBe("allow");
+    expect(read).not.toHaveBeenCalled();
+
+    istiod.metadata!.namespace = "app";
+    await validateHostService(request(istiod, istiod, true));
+    expect(read).toHaveBeenCalledWith(UDSPackage);
+  });
+
+  it.each(["admission", "reconcile"] as const)(
+    "rejects host auth targeting the Istio control-plane Service during %s",
+    async mode => {
+      pkg.metadata!.namespace = "istio-system";
+      pkg.spec!.network!.expose![0].service = "istiod";
+      await expect(validateHostServices(pkg, mode)).resolves.toMatch(/istio-system\/istiod/);
+      expect(read).not.toHaveBeenCalled();
+    },
+  );
+
   it("retains the old Service identity until the previous protected route is withdrawn", async () => {
     pkg.metadata!.generation = 2;
     pkg.spec!.sso = [];

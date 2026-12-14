@@ -13,6 +13,9 @@ import { validateHostAuthentication } from "./host-authentication";
 const tcpPort = (service: kind.Service | undefined, port?: number) =>
   service?.spec?.ports?.find(p => p.port === port && (p.protocol ?? "TCP") === "TCP");
 
+const isIstiodService = (namespace?: string, name?: string) =>
+  namespace === "istio-system" && name === "istiod";
+
 export type ProtectedServiceErrorCode =
   | "service-not-found"
   | "external-name-service"
@@ -106,7 +109,10 @@ export async function validateHostServices(pkg: UDSPackage, mode: "admission" | 
     .filter(expose => expose !== undefined);
   if (!targets.length) return;
 
-  const { items } = await K8s(kind.Service).InNamespace(pkg.metadata!.namespace!).Get();
+  const namespace = pkg.metadata!.namespace!;
+  if (targets.some(expose => isIstiodService(namespace, expose.service)))
+    return "Host authentication cannot protect the Istio control-plane Service istio-system/istiod";
+  const { items } = await K8s(kind.Service).InNamespace(namespace).Get();
   for (const expose of targets) {
     const service = items.find(s => s.metadata?.name === expose.service);
     if (!service && mode === "admission") continue;
@@ -164,6 +170,8 @@ export async function validateHostService(req: PeprValidateRequest<kind.Service>
   const name = service.metadata?.name;
   const old = req.OldResource as kind.Service | undefined;
   const deleting = req.Request.operation === "DELETE";
+  // Istiod can be removed after the mesh stops carrying Pepr's API traffic.
+  if (deleting && isIstiodService(namespace, name)) return req.Approve();
   if (
     !deleting &&
     old &&
