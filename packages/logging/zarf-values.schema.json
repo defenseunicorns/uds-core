@@ -4625,6 +4625,32 @@
             },
             "gateway": {
               "properties": {
+                "admin": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "password": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "passwordHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "username": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
                 "affinity": {
                   "properties": {
                     "podAntiAffinity": {
