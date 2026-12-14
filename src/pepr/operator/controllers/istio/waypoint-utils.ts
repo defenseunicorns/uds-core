@@ -1,6 +1,6 @@
 /**
  * Waypoint utility module for standardized waypoint operations
- * Copyright 2024 Defense Unicorns
+ * Copyright 2024-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
@@ -22,7 +22,7 @@ export const shouldUseAmbientWaypoint = (pkg: UDSPackage): boolean => {
  * Checks if a package has authservice SSO configuration
  */
 export const hasAuthserviceSSO = (pkg: UDSPackage): boolean =>
-  pkg.spec?.sso?.some(s => s.enableAuthserviceSelector !== undefined) || false;
+  !!pkg.spec?.sso?.some(s => s.enableAuthserviceSelector !== undefined || s.authservice);
 
 /**
  * Generates a consistent waypoint name from an ID
@@ -77,4 +77,9 @@ export function matchesLabels(
   selector: Record<string, string>,
 ): boolean {
   return Object.entries(selector).every(([k, v]) => labels[k] === v);
+}
+
+/** Whether a pod can satisfy both selectors. Shared keys must have equal values. */
+export function selectorsOverlap(a: Record<string, string>, b: Record<string, string>) {
+  return Object.entries(a).every(([key, value]) => !Object.hasOwn(b, key) || b[key] === value);
 }

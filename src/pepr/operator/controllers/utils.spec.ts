@@ -6,7 +6,7 @@
 import { K8s, kind } from "pepr";
 import { Logger } from "pino";
 import { afterEach, beforeEach, describe, expect, it, Mock, vi } from "vitest";
-import { UDSPackage } from "../crd";
+import { IstioAuthorizationPolicy, UDSPackage } from "../crd";
 import {
   createEvent,
   deleteResourceIfUnchanged,
@@ -570,6 +570,58 @@ describe("purgeOrphans", () => {
     expect(kubernetesObjectApiMocks.delete).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["conflict", "terminating", "promoted", "deleted"])(
+    "verifies removal after a %s outcome and preserves newer generations",
+    async outcome => {
+      const resource = (generation: string, name = "old") => ({
+        apiVersion: "v1",
+        kind: "Pod",
+        metadata: {
+          name,
+          uid: "uid",
+          resourceVersion: "1",
+          labels: { "uds/package": "pkg", "uds/generation": generation },
+        },
+      });
+      const stale = resource("1");
+      const newer = resource("3", "new");
+      const promoted = resource("3");
+      const remaining: kind.Pod[] = [newer];
+      if (outcome === "conflict") {
+        kubernetesObjectApiMocks.delete.mockRejectedValueOnce({ code: 409 });
+        remaining.push(stale);
+      } else if (outcome === "terminating") {
+        remaining.push({
+          ...stale,
+          metadata: { ...stale.metadata, deletionTimestamp: new Date() },
+        });
+      } else if (outcome === "promoted") {
+        remaining.push(promoted);
+      }
+      const get = vi
+        .fn()
+        .mockResolvedValueOnce({ items: [stale, newer] })
+        .mockResolvedValueOnce(outcome === "promoted" ? promoted : stale)
+        .mockResolvedValueOnce({ items: remaining });
+      vi.mocked(K8s).mockReturnValue(createMockK8sClient({ Get: get }));
+      const purge = purgeOrphans(
+        "2",
+        "test-ns",
+        "pkg",
+        kind.Pod as never,
+        createMockLogger(),
+        undefined,
+        true,
+      );
+      if (outcome === "conflict" || outcome === "terminating") {
+        await expect(purge).rejects.toThrow("Waiting for orphaned Pod test-ns/old");
+      } else {
+        await expect(purge).resolves.toBeUndefined();
+      }
+      expect(kubernetesObjectApiMocks.delete).toHaveBeenCalledTimes(outcome === "promoted" ? 0 : 1);
+    },
+  );
+
   it("treats a missing fresh resource as already cleaned up", async () => {
     const listedResource = {
       kind: "Pod",
@@ -670,6 +722,58 @@ describe("purgeOrphans", () => {
     );
 
     expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it("deletes unclassified legacy policies and preserves a policy classified after listing", async () => {
+    const policy = (name: string) => ({
+      apiVersion: "security.istio.io/v1",
+      kind: "AuthorizationPolicy",
+      metadata: {
+        name,
+        uid: name,
+        resourceVersion: "1",
+        labels: { "uds/package": "pkg", "uds/generation": "1" },
+      },
+    });
+    const legacy = policy("legacy");
+    const listed = policy("host-guard");
+    const hostGuard = {
+      ...listed,
+      metadata: {
+        ...listed.metadata,
+        resourceVersion: "2",
+        labels: { ...listed.metadata.labels, "uds/for": "host-auth" },
+      },
+    };
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [legacy, listed] })
+      .mockResolvedValueOnce(legacy)
+      .mockResolvedValueOnce(hostGuard)
+      .mockResolvedValueOnce({ items: [] });
+    const client = createMockK8sClient({ Get: get });
+    vi.mocked(K8s).mockReturnValue(client);
+
+    await purgeOrphans(
+      "2",
+      "test-ns",
+      "pkg",
+      IstioAuthorizationPolicy,
+      createMockLogger(),
+      { "uds/for": null },
+      true,
+    );
+
+    expect(client.WithLabel).toHaveBeenCalledWith("!uds/for");
+    expect(kubernetesObjectApiMocks.delete).toHaveBeenCalledExactlyOnceWith(
+      legacy,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { preconditions: { uid: "legacy", resourceVersion: "1" } },
+    );
   });
 });
 

@@ -28,6 +28,14 @@ tasks:
           # Make the schema strict on additionalProperties
           uds zarf tools yq -i '(.. | select(has("additionalProperties") and .additionalProperties | select(length==0))) |= .additionalProperties = false' schemas/package-v1alpha1.schema.json
           uds zarf tools yq -i '.definitions.Package.additionalProperties = {}' schemas/package-v1alpha1.schema.json
+          # Keep route constraints that the TypeScript round trip drops.
+          uds zarf tools yq -i '
+            load("src/pepr/uds-cluster-crds/templates/packages.uds.dev.yaml")
+              .spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.sso.items.properties.authservice.properties.host.properties.excludedRoutes.items as $rule |
+            .definitions.ExcludedRoute = $rule | del(.definitions.Path) |
+            with(.definitions.ExcludedRoute;
+              del(."x-kubernetes-preserve-unknown-fields", .properties.path."x-kubernetes-preserve-unknown-fields", .properties.methods."x-kubernetes-list-type") |
+              .additionalProperties = false | .properties.path.additionalProperties = false | .properties.methods.uniqueItems = true)' schemas/package-v1alpha1.schema.json
         description: "Generate JSON schema for packages.uds.dev"
 
       - cmd: |

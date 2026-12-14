@@ -12,7 +12,13 @@ import * as utils from "../utils";
 import { getPackageId, getSharedAnnotationKey, istioResources } from "./istio-resources";
 import * as seMod from "./service-entry";
 import * as vsMod from "./virtual-service";
+import { waitForHostRouteRetirement } from "../keycloak/authservice/host-routes";
+import { hostAuthRouteName } from "../keycloak/authservice/host-manifests";
+import { UDSConfig } from "../config/config";
 
+vi.mock("../keycloak/authservice/host-routes", () => ({
+  waitForHostRouteRetirement: vi.fn(),
+}));
 vi.mock("pepr", () => {
   return {
     K8s: vi.fn(() => ({
@@ -37,13 +43,15 @@ vi.mock("pepr", () => {
 });
 
 describe("istio-resources (ingress)", () => {
+  const originalDomain = UDSConfig.domain;
+  const protectedExpose = { host: "a", service: "web", port: 80, selector: { app: "web" } };
   const pkgBase: UDSPackage = {
     apiVersion: "uds.dev/v1alpha1",
     kind: "Package",
-    metadata: { name: "pkg", namespace: "ns", generation: 7 },
+    metadata: { name: "pkg", namespace: "ns", generation: 7, uid: "pkg-uid" },
     spec: {
       network: {
-        expose: [{ host: "a" }, { host: "b" }],
+        expose: [protectedExpose, { host: "b" }],
         allow: [],
         serviceMesh: { mode: Mode.Sidecar },
       },
@@ -52,20 +60,54 @@ describe("istio-resources (ingress)", () => {
     },
   } as unknown as UDSPackage;
 
+  function protectedPackage() {
+    const pkg = structuredClone(pkgBase);
+    pkg.spec!.network!.expose = [{ ...protectedExpose }];
+    pkg.spec!.sso = [
+      { name: "Browser", clientId: "browser", authservice: { host: { exposeHost: "a" } } },
+    ];
+    return pkg;
+  }
+
+  function catchall(name: string, routeName?: string): IstioVirtualService {
+    return {
+      metadata: {
+        name,
+        namespace: "ns",
+        ownerReferences: utils.getOwnerRef(pkgBase),
+        labels: { "uds/generation": "6", ...(routeName && { "uds/for": "host-auth" }) },
+      },
+      spec: {
+        hosts: ["a.uds.dev"],
+        gateways: ["istio-tenant-gateway/tenant-gateway"],
+        http: [routeName ? { name: routeName } : {}],
+      },
+    };
+  }
+
   let applyVS: ReturnType<typeof vi.fn>;
   let applySE: ReturnType<typeof vi.fn>;
+  const listProtectedRoutes = vi.fn();
 
   beforeEach(() => {
+    vi.clearAllMocks();
+    UDSConfig.domain = "uds.dev";
     // Create stable spies once per test
     applyVS = vi.fn(async () => undefined);
     applySE = vi.fn(async () => undefined);
+    listProtectedRoutes.mockReset().mockResolvedValue({ items: [] });
 
     // Reset K8s mock Apply per kind
     const k8sMock = K8s as unknown as Mock;
     type K8sApply = { Apply: (obj: unknown) => Promise<void> };
     k8sMock.mockImplementation((k: unknown): K8sApply => {
       if (k === IstioVirtualService) {
-        return { Apply: applyVS } as K8sApply;
+        return {
+          Apply: applyVS,
+          InNamespace: vi.fn().mockReturnThis(),
+          WithLabel: vi.fn().mockReturnThis(),
+          Get: listProtectedRoutes,
+        } as K8sApply;
       }
       if (k === IstioServiceEntry) {
         return { Apply: applySE } as K8sApply;
@@ -77,19 +119,22 @@ describe("istio-resources (ingress)", () => {
     vi.spyOn(utils, "purgeOrphans").mockResolvedValue();
 
     // Stub generators with predictable payloads
-    let vsIdx = 0;
     vi.spyOn(vsMod, "generateIngressVirtualService").mockImplementation(
-      (_expose, ns, pkgName, gen): IstioVirtualService => {
-        const name = `vs-${++vsIdx}`;
+      (expose, ns, pkgName, gen, ownerReferences): IstioVirtualService => {
         return {
           apiVersion: "networking.istio.io/v1",
           kind: "VirtualService",
           metadata: {
-            name,
+            name: `vs-${expose.host}`,
             namespace: ns,
             labels: { "uds/package": pkgName, "uds/generation": gen },
+            ownerReferences,
           },
-          spec: { hosts: [vsIdx === 1 ? "a.uds.dev" : "b.uds.dev"] },
+          spec: {
+            hosts: [`${expose.host}.uds.dev`],
+            gateways: ["istio-tenant-gateway/tenant-gateway"],
+            http: [{}],
+          },
         } as unknown as IstioVirtualService;
       },
     );
@@ -113,6 +158,7 @@ describe("istio-resources (ingress)", () => {
   });
 
   afterEach(() => {
+    UDSConfig.domain = originalDomain;
     vi.restoreAllMocks();
   });
 
@@ -124,7 +170,7 @@ describe("istio-resources (ingress)", () => {
     expect(applySE).toHaveBeenCalledTimes(2);
     expect(hosts.sort()).toEqual(["a.uds.dev", "b.uds.dev"]);
 
-    // purgeOrphans should be invoked for VS, SE, Sidecar, and AuthorizationPolicy
+    // Purge stale VirtualServices, ServiceEntries, and Sidecars.
     const gen = String(pkgBase.metadata!.generation!);
     expect(utils.purgeOrphans).toHaveBeenCalledWith(
       gen,
@@ -166,6 +212,139 @@ describe("istio-resources (ingress)", () => {
     expect(applyVS).toHaveBeenCalledTimes(1);
     expect(applySE).toHaveBeenCalledTimes(1);
     expect(hosts).toEqual(["a.uds.dev"]);
+  });
+
+  it.each([
+    ["a delete conflict", { name: "old", labels: { "uds/generation": "6" } }],
+    [
+      "termination",
+      { name: "old", labels: { "uds/generation": "6" }, deletionTimestamp: new Date() },
+    ],
+  ])(
+    "retains protection after %s until the obsolete route disappears",
+    async (_reason, metadata) => {
+      const pkg = { ...pkgBase, spec: { network: { expose: [] } } };
+      listProtectedRoutes
+        .mockResolvedValueOnce({ items: [] })
+        .mockResolvedValueOnce({ items: [{ metadata }] });
+      await expect(istioResources(pkg, "ns")).rejects.toThrow(
+        "Waiting for protected VirtualServices",
+      );
+      expect(utils.purgeOrphans).toHaveBeenCalledTimes(1);
+      await expect(istioResources(pkg, "ns")).resolves.toEqual([]);
+    },
+  );
+
+  it("accepts only active protected routes for the current generation", async () => {
+    const pkg = {
+      ...pkgBase,
+      spec: {
+        ...pkgBase.spec,
+        sso: [{ name: "Browser", clientId: "browser", authservice: { host: { exposeHost: "a" } } }],
+      },
+    };
+    const metadata = { name: "vs-a", labels: { "uds/generation": "7" } };
+    listProtectedRoutes
+      .mockResolvedValueOnce({ items: [] })
+      .mockResolvedValueOnce({ items: [{ metadata }] });
+    expect(await istioResources(pkg, "ns")).toEqual(["a.uds.dev", "b.uds.dev"]);
+    listProtectedRoutes.mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({
+      items: [{ metadata: { ...metadata, deletionTimestamp: new Date() } }],
+    });
+    await expect(istioResources(pkg, "ns")).rejects.toThrow(
+      "Waiting for protected VirtualServices",
+    );
+  });
+
+  it.each(["description", "service", "port"] as const)(
+    "reuses the owned host route after a %s change",
+    async field => {
+      const pkg = protectedPackage();
+      pkg.spec!.network!.expose![0].description = "original";
+      if (field === "port") pkg.spec!.network!.expose![0].port = 8080;
+      else pkg.spec!.network!.expose![0][field] = "changed";
+      const old = catchall(
+        `old-${field}`,
+        hostAuthRouteName(pkg, protectedExpose, pkg.spec!.sso![0]),
+      );
+      const previousName = old.spec!.http![0].name;
+      listProtectedRoutes.mockImplementation(async () => ({ items: [old] }));
+      applyVS.mockImplementation(async payload => {
+        Object.assign(old, structuredClone(payload));
+      });
+      await istioResources(pkg, "ns");
+      expect(old.metadata!.name).toBe(`old-${field}`);
+      expect(old.spec!.http![0].name === previousName).toBe(field === "description");
+    },
+  );
+
+  it("reuses the route across opt-in and renamed opt-out", async () => {
+    const pkg = protectedPackage();
+    const route = catchall("original-public-route");
+    listProtectedRoutes.mockImplementation(async () => ({ items: [route] }));
+    applyVS.mockImplementation(async payload => {
+      Object.assign(route, structuredClone(payload));
+    });
+    await istioResources(pkg, "ns");
+    expect(route.metadata!.name).toBe("original-public-route");
+    expect(route.metadata!.labels!["uds/for"]).toBe("host-auth");
+    pkg.metadata!.generation = 8;
+    pkg.spec!.sso = [];
+    pkg.spec!.network!.expose![0].description = "renamed";
+    await istioResources(pkg, "ns");
+    expect(route.metadata!.name).toBe("original-public-route");
+    expect(route.spec!.http![0].name).toContain("uds-host-retired-");
+  });
+
+  it.each(["6", "7"])(
+    "retires duplicate owned catch-alls from generation %s before publishing",
+    async generation => {
+      const pkg = protectedPackage();
+      let routes = ["old-a", "old-b"].map(name => {
+        const route = catchall(name, `uds-host-auth-pkg-uid-${generation}-0`);
+        route.metadata!.labels!["uds/generation"] = generation;
+        return route;
+      });
+      listProtectedRoutes.mockImplementation(async () => ({ items: [...routes] }));
+      vi.spyOn(utils, "deleteResourceIfUnchanged").mockImplementation(async resource => {
+        routes = routes.filter(route => route.metadata!.name !== resource.metadata!.name);
+        return true;
+      });
+      vi.mocked(waitForHostRouteRetirement).mockImplementationOnce(async () => {
+        expect(routes).toHaveLength(0);
+      });
+      applyVS.mockImplementation(async payload => {
+        routes.push(structuredClone(payload));
+      });
+      await istioResources(pkg, "ns");
+      expect(routes).toHaveLength(1);
+      expect(routes[0].metadata!.name).toBe("old-a");
+      expect(applyVS).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("retries a failed route publication with the same name", async () => {
+    const pkg = protectedPackage();
+    const routes = new Map<string, IstioVirtualService>();
+    listProtectedRoutes.mockImplementation(async () => ({ items: [...routes.values()] }));
+    applyVS.mockRejectedValueOnce(new Error("API unavailable")).mockImplementation(async route => {
+      routes.set(route.metadata.name, structuredClone(route));
+    });
+    await expect(istioResources(pkg, "ns")).rejects.toThrow("API unavailable");
+    expect(routes.size).toBe(0);
+    const attempted = structuredClone(applyVS.mock.calls[0][0]);
+    await istioResources(pkg, "ns");
+    expect([...routes.values()]).toEqual([attempted]);
+    expect(applyVS).toHaveBeenLastCalledWith(attempted, { force: true });
+  });
+
+  it("does not publish a replacement while duplicate deletion is incomplete", async () => {
+    const pkg = protectedPackage();
+    const routes = ["old-a", "old-b"].map(name => catchall(name));
+    listProtectedRoutes.mockImplementation(async () => ({ items: routes }));
+    vi.spyOn(utils, "deleteResourceIfUnchanged").mockResolvedValue(false);
+    await expect(istioResources(pkg, "ns")).rejects.toThrow("duplicate protected routes");
+    expect(applyVS).not.toHaveBeenCalled();
+    expect(utils.purgeOrphans).not.toHaveBeenCalled();
   });
 });
 

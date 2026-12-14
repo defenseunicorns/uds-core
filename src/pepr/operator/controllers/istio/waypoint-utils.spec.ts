@@ -1,5 +1,5 @@
 /**
- * Copyright 2024 Defense Unicorns
+ * Copyright 2024-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
@@ -12,6 +12,7 @@ import {
   getWaypointName,
   hasAuthserviceSSO,
   matchesLabels,
+  selectorsOverlap,
   serviceMatchesSelector,
   shouldUseAmbientWaypoint,
 } from "./waypoint-utils";
@@ -147,6 +148,13 @@ describe("matchesLabels", () => {
     expect(
       matchesLabels(labels as Record<string, string>, selector as Record<string, string>),
     ).toBe(expected);
+  });
+});
+
+describe("selectorsOverlap", () => {
+  it("treats an inherited JavaScript property as an absent Kubernetes label", () => {
+    expect(selectorsOverlap({ constructor: "web" }, { tier: "backend" })).toBe(true);
+    expect(selectorsOverlap({ constructor: "web" }, { constructor: "api" })).toBe(false);
   });
 });
 

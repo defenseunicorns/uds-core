@@ -1,0 +1,160 @@
+---
+title: Protect tenant hosts with Authservice
+description: Protect browser access to a tenant host while letting explicit routes use application credentials.
+sidebar:
+  order: 3.022
+---
+
+import LikeC4View from '@components/LikeC4View.astro';
+import { Steps } from '@astrojs/starlight/components';
+
+## What you'll accomplish
+
+Configure Authservice to protect a tenant HTTP host. Browser requests go through Keycloak. Explicit path and method exclusions let application clients keep using their existing credentials without another platform token or custom header.
+
+## Prerequisites
+
+- UDS Core deployed with Identity & Authorization
+- [UDS CLI](https://github.com/defenseunicorns/uds-cli/releases) installed
+- Access to a Kubernetes cluster
+- An application deployed as a UDS `Package` with a selector-backed Kubernetes Service
+
+Check the exposure before adding protection. V1 supports tenant HTTP only. Custom domains, wildcard hosts, path-matched exposures, advanced routing, other gateways, and public uptime probes are unsupported. Host-based and selector-based Authservice cannot protect the same workload. Other unprotected hostnames cannot point at that workload.
+
+The Service may use a named target port. For Sidecar enforcement, set the Package exposure's numeric `targetPort` to the application's resolved port when it differs from `port`. Core does not resolve named ports. Ambient enforcement uses the Service port.
+
+## Browser flow
+
+Core checks the managed route at ingress and sends requests without a matching exclusion to Authservice. After login, Core validates the token at ingress and again at the workload's Sidecar or Ambient waypoint. Both checks require the expected issuer, audience, protecting client, signature, and expiration.
+
+<LikeC4View viewId="host-browser-authentication-flow" />
+
+<Steps>
+
+1. **Configure the protected host and browser client**
+
+   Set `authservice.host.exposeHost` on a confidential OIDC client with standard flow enabled in the same `Package` as the exposure. Do not set `enableAuthserviceSelector` on this client.
+
+   Merge these fields into your application's existing manifest. Retain its `apiVersion`, `kind`, `metadata`, and other configuration. Replace the Service, ports, and selector with your deployment's values. This example protects `my-app.uds.dev`:
+
+   ```yaml title="package.yaml"
+   spec:
+     network:
+       expose:
+         - host: my-app
+           service: my-app
+           port: 8181
+           selector:
+             app: my-app
+     sso:
+       - name: my-app Authservice
+         clientId: my-app-authservice
+         protocol: openid-connect
+         publicClient: false
+         standardFlowEnabled: true
+         authservice:
+           host:
+             exposeHost: my-app
+             # Keep the platform token out of application code and logs.
+             forwardToken: false
+   ```
+
+   Core registers `https://my-app.uds.dev/authservice/callback` by default. To override it, set the first `redirectUris` entry to an exact HTTPS path on that host. Reserve that callback and `/logout` for Authservice. Application callbacks must use another path.
+
+2. **Apply the `Package` CR**
+
+   **(Recommended)** Include the complete manifest in your Zarf package. See [Packaging applications](/how-to-guides/packaging-applications/overview/).
+
+   ```bash
+   uds zarf package create --confirm
+   uds zarf package deploy zarf-package-*.tar.zst --confirm
+   ```
+
+   **Or** apply the complete manifest directly for testing:
+
+   ```bash
+   uds zarf tools kubectl apply -f package.yaml
+   ```
+
+   Core marks the current Package generation Ready after resource reconciliation. It does not send runtime HTTP probes to verify protection. Proxies may still be applying changes; test access separately from Package readiness.
+
+</Steps>
+
+## Native OIDC flow
+
+Keep the application's native OIDC client separate from the Authservice client. Give it a distinct callback path, such as `/auth/callback`. Native SSO does not require a public exclusion for that callback: the browser returns through the authenticated host. Both clients can reuse the Keycloak session without another login prompt. Each protected hostname still has its own Authservice session, and the application keeps its own session.
+
+<LikeC4View viewId="host-native-oidc-flow" />
+
+Core preserves application credentials and cookies. It removes the protecting client's Authservice cookie and, by default, `x-uds-authservice-token` before forwarding. Set `authservice.host.forwardToken: true` only if the application needs the validated token. Protect that token from application logging and disclosure.
+
+## Machine client flow
+
+Add explicit exclusions for the application's supported machine operations. Both the HTTP method and literal path must match. Core rechecks the gateway identity, host, port, path, and method at the workload proxy or waypoint. Excluded requests require no platform token; the application checks its own credentials and permissions.
+
+<LikeC4View viewId="host-machine-authentication-flow" />
+
+> [!WARNING]
+> An exclusion does not authenticate the caller. Matching requests reach the application before Keycloak login, exposing anonymous routes and pre-login vulnerabilities. Broad exclusions can expose unrelated routes, including admin APIs. Disabling a Keycloak account does not revoke application credentials.
+
+For an application that serves OIDC discovery at `/.well-known/openid-configuration`, the following example permits unauthenticated discovery requests. Add it only if clients need discovery before host login. Merge the configuration into the protecting SSO client:
+
+```yaml title="package.yaml"
+authservice:
+  host:
+    exposeHost: my-app
+    excludedRoutes:
+      - name: oidc-discovery
+        methods: [GET]
+        path:
+          # Expose only the discovery endpoint to pre-login clients.
+          exact: /.well-known/openid-configuration
+```
+
+Each rule needs a unique, nonempty name without control characters and exactly one matcher: `exact`, `prefix`, `suffix`, or `contains`. Exact, prefix, and suffix values start with `/`; prefix and contains values end with `/`. Regex, wildcards, encoded matcher values, and header conditions are unsupported. Query strings, cookies, headers, bodies, and User-Agent do not narrow an exclusion.
+
+Exclusions cannot cover the Authservice callback or `/logout`. Core reserves `/.well-known/uds-host-auth/` and `/.well-known/uds-host-route/`; requests under either prefix never reach the application. Add explicit exclusions for OIDC discovery or JWKS endpoints only when clients need them before login. Core does not exempt all of `/.well-known/`. Each additional hostname needs its own protection and exclusions.
+
+Istio merges repeated slashes, resolves dot segments, and converts backslashes before matching. Encoded separators remain literal and cannot replace configured separators. Core rejects remaining unsafe encodings, including double encoding. The application receives the processed path with its query string. Protected hosts accept HTTPS authority with or without `:443`; other explicit ports are rejected.
+
+Reference the [Package SSO fields](/reference/operator-and-crds/packages-v1alpha1-cr/#Sso) for the API.
+
+## Internal access and monitoring
+
+Internal calls use existing Core network rules, including `network.allow`. They need neither a public exclusion nor a platform token. A supplied `x-uds-authservice-token` must still validate. An internal grant does not open the same path through ingress. An allowed internal caller can reach the application directly, so application authentication remains necessary and this boundary does not eliminate SSRF risk.
+
+In Ambient, an overlapping ingress destination selector in `network.allow` must cover every pod the protected Service selector can select. For Service selector `{app: web}`, allow selector `{app: web, version: v1}` is unsupported even if all current pods are `v1`. Service selector `{app: web, version: v1}` works with either allow selector. Source restrictions and ports still apply. This restriction does not change Sidecar or selector-based Authservice behavior.
+
+Configured Prometheus metrics retain their monitoring grants on the declared paths and ports. No public exclusion is needed. Application health paths remain protected by default. Keep readiness probes inside the cluster; public blackbox uptime probes are unsupported for protected exposures.
+
+## Verify access
+
+Verify browser and native access after proxies converge. Use the application's supported clients and test credentials:
+
+- Open an unlisted path in a fresh browser session. Expect Keycloak login before application access.
+- Test an excluded path with the configured method, then an unlisted method. Only the matching request should bypass Authservice.
+- Test missing, invalid, expired, revoked, and insufficiently privileged app credentials on excluded routes. Verify the application's expected response.
+- Verify native SSO and the application operations that your exclusions support.
+- Call an internal path from an allowed workload without a platform token. Confirm that the same public path still requires Authservice unless explicitly excluded.
+- Verify configured metrics remain accessible to Prometheus and that application logs do not disclose credentials or forwarded tokens.
+
+## Troubleshooting
+
+### Problem: Requests fail after the Package becomes Ready
+
+**Symptom:** A request returns an authorization error immediately after an update.
+
+**Solution:** Check proxy convergence and retest. Ready describes resource reconciliation, not live routing. Removed exclusions may remain effective until proxies update. Reconciliation failures can make the application unavailable while retaining protection. Core applies protection before publishing routes and withdraws routes before removing protection.
+
+### Problem: Browser requests fail during an Authservice outage
+
+**Symptom:** Requests requiring Authservice fail while excluded requests still reach the application.
+
+**Solution:** Restore Authservice availability. Excluded requests continue to use application authentication; do not broaden exclusions to bypass an outage.
+
+## Related documentation
+
+- [Identity and authorization concepts](/concepts/core-features/identity-and-authorization/) - authentication boundaries
+- [Protect applications with Authservice](/how-to-guides/identity-and-authorization/protect-apps-with-authservice/) - selector-based protection
+- [Register and customize SSO clients](/how-to-guides/identity-and-authorization/register-and-customize-sso-clients/) - native application SSO
+- [Package CR reference](/reference/operator-and-crds/packages-v1alpha1-cr/) - supported configuration

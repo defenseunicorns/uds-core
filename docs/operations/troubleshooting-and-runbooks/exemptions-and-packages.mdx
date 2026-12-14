@@ -56,6 +56,14 @@ This is typically caused by one of the following:
    > [!NOTE]
    > Create `Exemption` CRs in the `uds-policy-exemptions` namespace unless your cluster operator has [configured exemptions to be allowed in all namespaces](/how-to-guides/policy-and-compliance/allow-exemptions-all-namespaces/).
 
+   If a `Package` is in `Retrying` or `Failed`, inspect its events for the reconciliation error. For stale Keycloak SSO clients, look for `Failed to remove client`, which names the client that cleanup could not remove:
+
+   ```bash
+   uds zarf tools kubectl describe package <package-name> -n <namespace>
+   ```
+
+   Reconciliation creates the currently declared clients before it removes stale clients, so a replacement client can exist even when cleanup fails. The operator retains the stale client ID in `status.ssoClients` until cleanup succeeds, so it can retry removal. The `Package` enters `Retrying` after a failed attempt and `Failed` after four retries. This cleanup applies to any Package that no longer needs a previously recorded client, including Packages without Authservice host protection.
+
 3. **Check exemption processing logs**
 
    ```bash

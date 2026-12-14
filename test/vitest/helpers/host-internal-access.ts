@@ -1,0 +1,313 @@
+/**
+ * Copyright 2026 Defense Unicorns
+ * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+ */
+import { expect, vi } from "vitest";
+import { createJwtTestIdentity } from "./host-jwt";
+import { Direction } from "../../../src/pepr/operator/crd/generated/package-v1alpha1";
+import { hostAuthenticationFixture, kubectl } from "./host-authentication";
+
+export async function checkInternalAccess(
+  fixture: ReturnType<typeof hostAuthenticationFixture>,
+  mode: string,
+) {
+  const { ns, spec } = fixture;
+  const peer = ns + "-peer";
+  const path = "/anything/internal-only";
+  const original = spec.network.allow;
+  const host = spec.sso[0].authservice.host as (typeof spec.sso)[0]["authservice"]["host"] & {
+    forwardToken?: boolean;
+  };
+  const originalForward = host.forwardToken;
+  let podIP: string;
+  // Raw pod-IP HTTP already fails Sidecar mTLS routing without host protection.
+  const targets =
+    mode === "sidecar" ? (["service", "alias"] as const) : (["service", "alias", "pod"] as const);
+  const clients = [
+    { namespace: ns, name: "internal-good", access: "allowed" },
+    { namespace: ns, name: "internal-other", access: "denied" },
+    { namespace: peer, name: "internal-peer", access: "allowed" },
+  ];
+  const query = async (
+    client: (typeof clients)[number],
+    token?: string,
+    cookie?: string,
+    target: (typeof targets)[number] = "service",
+  ) => {
+    const headers = {
+      Authorization: fixture.basic,
+      ...(token && { "x-uds-authservice-token": token }),
+      ...(cookie && { Cookie: cookie }),
+    };
+    const url =
+      target === "alias"
+        ? `http://httpbin-internal.${ns}.svc.cluster.local:8081/`
+        : target === "pod"
+          ? `http://${podIP}:80${path}`
+          : `http://httpbin.${ns}.svc.cluster.local:8000${path}`;
+    const code = `import urllib.request,urllib.error,json\nr=urllib.request.Request(${JSON.stringify(url)},headers=${JSON.stringify(headers)})
+try:
+ x=urllib.request.urlopen(r,timeout=3); body=x.read(); h={k.lower():v for k,v in (json.loads(body) if body else {}).get('headers',{}).items()}; print(json.dumps({'status':x.status,'platformToken':'x-uds-authservice-token' in h,'appAuth':h.get('authorization')==${JSON.stringify(fixture.basic)},'cookie':h.get('cookie','')}))
+except urllib.error.HTTPError as e: print(json.dumps({'status':e.code,'detail':e.read(160).decode(errors='replace')}))
+except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'status':0}))`;
+    return JSON.parse(
+      await fixture.kube(
+        ["exec", client.name, "-c", "httpbin", "--", "python3", "-c", code],
+        client.namespace,
+      ),
+    );
+  };
+  const assertAllowed = async (client: (typeof clients)[number]) => {
+    for (const target of targets) {
+      const response = await query(client, undefined, undefined, target);
+      expect(response.status, `${client.namespace}/${client.name}: ${target} access`).toBe(
+        target === "alias" ? 204 : 200,
+      );
+      if (target !== "alias") expect(response.appAuth).toBe(true);
+    }
+  };
+  const assertDenied = async (client: (typeof clients)[number]) => {
+    for (const target of targets) {
+      const response = await query(client, undefined, undefined, target);
+      const connectionFailure =
+        /^upstream connect error or disconnect\/reset before headers\./.test(
+          response.detail ?? "",
+        ) &&
+        /(?:remote connection failure|connection failure|connection timeout)/.test(
+          response.detail ?? "",
+        );
+      // Report only the status and known proxy failure class, never arbitrary response bodies.
+      const diagnostic = `${client.namespace}/${client.name}: ${target} HTTP ${response.status}, upstream connection failure=${connectionFailure}`;
+      expect([0, 403, 503], diagnostic).toContain(response.status);
+      if (response.status === 503) expect(connectionFailure, diagnostic).toBe(true);
+    }
+  };
+  let validated = false;
+  let authentication:
+    | {
+        metadata: { name: string };
+        spec: { jwtRules: { issuer: string; jwksUri?: string; jwks?: string }[] };
+      }
+    | undefined;
+  try {
+    if (mode === "sidecar") {
+      // Exercise new connections. NetworkPolicy changes need not close established connections.
+      await fixture.apply({
+        apiVersion: "networking.istio.io/v1",
+        kind: "DestinationRule",
+        metadata: { name: "internal-fresh-connections", namespace: ns },
+        spec: {
+          host: `httpbin.${ns}.svc.cluster.local`,
+          trafficPolicy: { connectionPool: { http: { maxRequestsPerConnection: 1 } } },
+        },
+      });
+    }
+    await fixture.createNamespace(peer, {
+      "zarf.dev/agent": "ignore",
+      ...(mode === "sidecar"
+        ? { "istio-injection": "enabled" }
+        : { "istio.io/dataplane-mode": "ambient" }),
+    });
+    // Pod selectors retain their normal meaning. No extra service-account field is required.
+    host.forwardToken = true;
+    spec.network.allow = [
+      ...original,
+      ...[ns, peer].flatMap(remoteNamespace =>
+        [80, 8081].map(port => ({
+          direction: Direction.Ingress,
+          description: `internal-${port}-${remoteNamespace === ns ? "local" : "peer"}`,
+          selector: { app: "httpbin" },
+          remoteNamespace,
+          remoteSelector: { "client-access": "allowed" },
+          port,
+        })),
+      ),
+    ];
+    await fixture.update();
+    const server =
+      "from http.server import HTTPServer,BaseHTTPRequestHandler\nclass H(BaseHTTPRequestHandler):\n def do_GET(self): self.send_response(204); self.end_headers()\n def log_message(self,*args): pass\nHTTPServer(('0.0.0.0',8081),H).serve_forever()";
+    await kubectl([
+      "exec",
+      "deployment/httpbin",
+      "-n",
+      ns,
+      "-c",
+      "httpbin",
+      "--",
+      "python3",
+      "-c",
+      `import subprocess,sys; subprocess.Popen([sys.executable,'-c',${JSON.stringify(server)}],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)`,
+    ]);
+    const service = await fixture.read("service/httpbin");
+    await fixture.apply({
+      apiVersion: "v1",
+      kind: "Service",
+      metadata: {
+        name: "httpbin-internal",
+        namespace: ns,
+      },
+      spec: {
+        selector: service.spec.selector,
+        ports: [{ name: "http", port: 8081, targetPort: 8081 }],
+      },
+    });
+    const deployment = await fixture.read("deployment/httpbin");
+    if (mode === "ambient")
+      podIP = (await fixture.read("pods", "app=httpbin")).items[0].status.podIP;
+    for (const namespace of [ns, peer]) {
+      // Only caller egress is supplied here. Ingress must come from the Package's real rules.
+      await fixture.apply({
+        apiVersion: "networking.k8s.io/v1",
+        kind: "NetworkPolicy",
+        metadata: { name: "internal-client-egress", namespace },
+        spec: {
+          podSelector: { matchLabels: { app: "internal-client" } },
+          policyTypes: ["Egress"],
+          egress: [{}],
+        },
+      });
+    }
+    const createClient = (client: (typeof clients)[number]) =>
+      fixture.apply({
+        apiVersion: "v1",
+        kind: "Pod",
+        metadata: {
+          name: client.name,
+          namespace: client.namespace,
+          labels: {
+            app: "internal-client",
+            "client-access": client.access,
+            "zarf.dev/agent": "ignore",
+          },
+        },
+        spec: {
+          ...deployment.spec.template.spec,
+          serviceAccountName: client.name,
+          ...(!process.env.NATIVE_AUTH_TEST_IMAGE && {
+            imagePullSecrets: [{ name: "private-registry" }],
+          }),
+        },
+      });
+    for (const client of clients) {
+      await fixture.apply({
+        apiVersion: "v1",
+        kind: "ServiceAccount",
+        metadata: { name: client.name, namespace: client.namespace },
+      });
+      await createClient(client);
+    }
+    await Promise.all(
+      clients.map(client =>
+        fixture.kube(
+          ["wait", "pod/" + client.name, "--for=condition=Ready", "--timeout=120s"],
+          client.namespace,
+        ),
+      ),
+    );
+    for (const client of [clients[0], clients[2]]) {
+      await vi.waitFor(() => assertAllowed(client), { timeout: 30000 });
+    }
+    await vi.waitFor(() => assertDenied(clients[1]), { timeout: 30000 });
+    // Prove this caller can reach the app when its selector matches, then deny it again.
+    await fixture.kube(["label", "pod/internal-other", "client-access=allowed", "--overwrite"]);
+    await vi.waitFor(() => assertAllowed(clients[1]), { timeout: 30000 });
+    await fixture.kube(["label", "pod/internal-other", "client-access=denied", "--overwrite"]);
+    if (mode === "ambient") {
+      // A new caller pod avoids reusing the previously authorized Ambient connection.
+      await fixture.kube(["delete", "pod/internal-other", "--wait=true", "--timeout=120s"]);
+      await createClient(clients[1]);
+      await fixture.kube(["wait", "pod/internal-other", "--for=condition=Ready", "--timeout=120s"]);
+    }
+    await vi.waitFor(() => assertDenied(clients[1]), { timeout: 30000 });
+    for (const client of [clients[0], clients[2]]) await assertAllowed(client);
+    // The internal API was not added to excludedRoutes and still requires browser login externally.
+    expect([302, 303]).toContain((await fixture.get(path)).status);
+    const pending = (await fixture.get("/")).headers.get("set-cookie")!.split(";")[0];
+    const received = await query(clients[0], undefined, pending + "; app-session=keep");
+    expect(received.status).toBe(200);
+    expect(received.appAuth).toBe(true);
+    expect(received.cookie).toContain("app-session=keep");
+    expect(received.cookie.includes("authservice-session-id-cookie")).toBe(false);
+
+    // Use a temporary key only on this fixture's RequestAuthentication to isolate JWT checks.
+    // Real Keycloak keys and browser sessions are exercised by the browser tests.
+    authentication = (
+      await fixture.read("requestauthentication", `uds/package=${ns},uds/for=host-auth`)
+    ).items[0];
+    expect(authentication).toBeDefined();
+    const jwtRule = { ...authentication!.spec.jwtRules[0] };
+    const identity = createJwtTestIdentity(jwtRule.issuer, fixture.browser);
+    const jwt = (changes?: Record<string, unknown>, unsigned = false) =>
+      "Bearer " + identity.token(changes, unsigned);
+    delete jwtRule.jwksUri;
+    jwtRule.jwks = identity.jwks;
+    for (const client of [clients[0], clients[2]]) {
+      expect((await query(client)).status).toBe(200);
+      expect((await query(client, undefined, undefined, "alias")).status).toBe(204);
+      // The Service and alias listeners can observe the test key at different times.
+      await vi.waitFor(
+        async () => {
+          // Reconciliation after a watcher restart restores the managed Keycloak keys.
+          const current = await fixture.read(
+            `requestauthentication/${authentication!.metadata.name}`,
+          );
+          if (current.spec.jwtRules[0].jwks !== identity.jwks)
+            await fixture.patch("requestauthentication", authentication!.metadata.name, [
+              { op: "replace", path: "/spec/jwtRules", value: [jwtRule] },
+            ]);
+          const valid = await query(client, jwt());
+          expect(valid.status, `${mode} ${client.name}: ${valid.detail ?? ""}`).toBe(200);
+          expect(valid.platformToken).toBe(true);
+          expect((await query(client, jwt(), undefined, "alias")).status).toBe(204);
+        },
+        { timeout: 30000 },
+      );
+      for (const token of [jwt({ azp: "another-app" }), jwt() + "corrupt", "unrecognized-format"]) {
+        expect([401, 403]).toContain((await query(client, token, undefined, "alias")).status);
+      }
+      for (const token of [
+        jwt({ aud: "another-app" }),
+        jwt({ azp: "another-app" }),
+        jwt({ iss: "https://another-issuer.invalid" }),
+        jwt({ exp: 1 }),
+        jwt({ exp: undefined }),
+        jwt({}, true),
+        jwt() + "corrupt",
+        "unrecognized-format",
+        jwt() + ", Bearer forged-token",
+      ]) {
+        expect([401, 403]).toContain((await query(client, token)).status);
+      }
+    }
+    validated = true;
+  } finally {
+    try {
+      if (authentication) {
+        await fixture.patch("requestauthentication", authentication.metadata.name, [
+          { op: "replace", path: "/spec", value: authentication.spec },
+        ]);
+      }
+      spec.network.allow = original;
+      if (originalForward === undefined) delete host.forwardToken;
+      else host.forwardToken = originalForward;
+      await fixture.update();
+      if (validated) {
+        // A healthy public native route distinguishes revoked access from a backend outage.
+        await vi.waitFor(
+          async () =>
+            expect(
+              (await fixture.get("/basic-auth/native/password", { Authorization: fixture.basic }))
+                .status,
+            ).toBe(200),
+          { timeout: 30000 },
+        );
+        for (const client of [clients[0], clients[2]]) {
+          await vi.waitFor(() => assertDenied(client), { timeout: 30000 });
+        }
+      }
+    } finally {
+      // The fixture owns cleanup of the local namespace and its temporary resources.
+      await kubectl(["delete", "namespace", peer, "--ignore-not-found", "--wait=false"]);
+    }
+  }
+}

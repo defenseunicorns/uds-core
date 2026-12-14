@@ -4,11 +4,15 @@
  */
 
 import { K8s } from "pepr";
+import { createHash } from "node:crypto";
 
 import { Component, setupLogger } from "../../../logger";
 import { IstioServiceEntry, IstioSidecar, IstioVirtualService, UDSPackage } from "../../crd";
 import { ExposeProtocol } from "../../crd/generated/package-v1alpha1";
-import { getOwnerRef, purgeOrphans } from "../utils";
+import { waitForHostRouteRetirement } from "../keycloak/authservice/host-routes";
+import { hostAuthRouteName } from "../keycloak/authservice/host-manifests";
+import { getFqdn } from "../domain-utils";
+import { deleteResourceIfUnchanged, getOwnerRef, purgeOrphans } from "../utils";
 import { generateIngressServiceEntry } from "./service-entry";
 import { generateIngressVirtualService } from "./virtual-service";
 
@@ -42,6 +46,14 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
   // Create a Set of processed hosts (to maintain uniqueness)
   const hosts = new Set<string>();
 
+  const existingRoutes = (
+    await K8s(IstioVirtualService).InNamespace(namespace).WithLabel("uds/package", pkgName).Get()
+  ).items;
+  const previousProtectedRoutes = existingRoutes.filter(
+    route => route.metadata?.labels?.["uds/for"] === "host-auth",
+  );
+  const retiredRouteNames = new Set<string>();
+
   // Track which ServiceEntries we've created
   const serviceEntryNames: Map<string, boolean> = new Map();
 
@@ -56,10 +68,64 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
       ownerRefs,
     );
 
+    const protectingClient = pkg.spec?.sso?.find(
+      s => s.authservice?.host?.exposeHost === expose.host,
+    );
+    const catchalls = existingRoutes
+      .filter(
+        route =>
+          route.metadata?.ownerReferences?.some(owner => owner.uid === pkg.metadata!.uid) &&
+          route.spec?.hosts?.length === 1 &&
+          route.spec.hosts[0] === getFqdn(expose) &&
+          route.spec.gateways?.length === 1 &&
+          route.spec.gateways[0] === "istio-tenant-gateway/tenant-gateway" &&
+          route.spec.http?.some(http => !http.match?.length),
+      )
+      .sort((a, b) => a.metadata!.name!.localeCompare(b.metadata!.name!));
+    if (
+      protectingClient ||
+      catchalls.some(route => route.metadata?.labels?.["uds/for"] === "host-auth")
+    ) {
+      const hostId = createHash("sha256").update(getFqdn(expose)).digest("hex").slice(0, 12);
+      // Reuse existing routes during opt-in and opt-out. New protected hosts have stable names.
+      vsPayload.metadata!.name =
+        catchalls[0]?.metadata?.name ?? `host-auth-${pkg.metadata!.uid}-${hostId}`;
+      if (catchalls.length > 1) {
+        // Withdraw duplicate routes from the API while keeping their guards installed.
+        // A retry after interruption can publish one protected catch-all.
+        for (const route of catchalls) await deleteResourceIfUnchanged(route);
+        const remaining = (await K8s(IstioVirtualService).InNamespace(namespace).Get()).items;
+        if (
+          remaining.some(route =>
+            catchalls.some(old => old.metadata?.name === route.metadata?.name),
+          )
+        )
+          throw new Error(`Waiting for duplicate protected routes on ${getFqdn(expose)} to retire`);
+        await waitForHostRouteRetirement(catchalls, pkg.metadata!.uid!);
+        for (const route of catchalls) retiredRouteNames.add(route.metadata!.name!);
+      }
+    }
+    if (protectingClient) {
+      vsPayload.metadata!.labels!["uds/for"] = "host-auth";
+      vsPayload.spec!.http![0].name = hostAuthRouteName(pkg, expose, protectingClient);
+    }
     log.debug(vsPayload, `Applying VirtualService ${vsPayload.metadata?.name}`);
+
+    if (
+      !protectingClient &&
+      previousProtectedRoutes.some(route => route.metadata?.name === vsPayload.metadata?.name)
+    ) {
+      vsPayload.spec!.http![0].name = `uds-host-retired-${pkg.metadata!.uid}-${generation}-${exposeList.indexOf(expose)}`;
+    }
 
     // Apply the VirtualService and force overwrite any existing policy
     await K8s(IstioVirtualService).Apply(vsPayload, { force: true });
+    if (!protectingClient) {
+      await waitForHostRouteRetirement(
+        previousProtectedRoutes.filter(route => route.metadata?.name === vsPayload.metadata?.name),
+        pkg.metadata!.uid!,
+      );
+    }
 
     vsPayload.spec!.hosts!.forEach(h => hosts.add(h));
 
@@ -87,6 +153,31 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
 
   // Purge any orphaned resources
   await purgeOrphans(generation, namespace, pkgName, IstioVirtualService, log);
+  // A conflicted or terminating route can survive deletion. Keep its policies until it is gone.
+  const routes = await K8s(IstioVirtualService)
+    .InNamespace(namespace)
+    .WithLabel("uds/package", pkgName)
+    .WithLabel("uds/for", "host-auth")
+    .Get();
+  if (
+    routes.items.some(
+      route =>
+        route.metadata?.deletionTimestamp ||
+        route.metadata?.labels?.["uds/generation"] !== generation,
+    )
+  ) {
+    throw new Error(
+      `Waiting for protected VirtualServices to match ${namespace}/${pkgName} generation ${generation}`,
+    );
+  }
+  await waitForHostRouteRetirement(
+    previousProtectedRoutes.filter(
+      route =>
+        !retiredRouteNames.has(route.metadata!.name!) &&
+        !routes.items.some(current => current.metadata?.name === route.metadata?.name),
+    ),
+    pkg.metadata!.uid!,
+  );
   await purgeOrphans(generation, namespace, pkgName, IstioServiceEntry, log); // for ingress and egress
   await purgeOrphans(generation, namespace, pkgName, IstioSidecar, log); // for egress only
 

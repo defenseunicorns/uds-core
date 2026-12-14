@@ -1,0 +1,110 @@
+/**
+ * Copyright 2026 Defense Unicorns
+ * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+ */
+import { K8s, kind } from "pepr";
+import {
+  IstioAuthorizationPolicy,
+  IstioEnvoyFilter,
+  IstioRequestAuthentication,
+  IstioVirtualService,
+  IstioTelemetry,
+  UDSPackage,
+} from "../../../crd";
+import { TrafficExtension } from "../../../crd/generated/istio/trafficextension-v1alpha1";
+import { validateHostServices } from "../../../crd/validators/host-service";
+import { getFqdn } from "../../domain-utils";
+import { Component, setupLogger } from "../../../../logger";
+import { deleteResourceIfUnchanged, getHostExposure, retryWithDelay } from "../../utils";
+import { waitForHostRouteRetirement } from "./host-routes";
+import { gatewayNamespace, hostManifests } from "./host-manifests";
+
+const log = setupLogger(Component.OPERATOR_AUTHSERVICE);
+const resourceTypes = {
+  Telemetry: IstioTelemetry,
+  AuthorizationPolicy: IstioAuthorizationPolicy,
+  EnvoyFilter: IstioEnvoyFilter,
+  RequestAuthentication: IstioRequestAuthentication,
+  TrafficExtension,
+};
+
+export async function resolveHostSelectors(pkg: UDSPackage): Promise<void> {
+  const error = await validateHostServices(pkg, "reconcile");
+  if (error) throw new Error(error);
+}
+
+export async function applyHostPolicies(pkg: UDSPackage): Promise<void> {
+  const clients = pkg.spec?.sso ?? [];
+  const browsers = clients.filter(s => s.authservice);
+  if (!browsers.length) return;
+
+  const namespace = pkg.metadata!.namespace!;
+  const ns = await K8s(kind.Namespace).Get(namespace);
+  for (const browser of browsers) {
+    const expose = getHostExposure(pkg, browser)!;
+    const manifests = hostManifests(pkg, expose, browser, ns.metadata!.uid!);
+    for (const resource of manifests) {
+      await K8s(resourceTypes[resource.kind]).Apply(resource, { force: true });
+    }
+  }
+}
+
+export async function purgeHostPolicies(pkg: UDSPackage, deleting = false): Promise<void> {
+  const shouldRemove = (resource: {
+    metadata?: { name?: string; labels?: Record<string, string> };
+  }) =>
+    resource.metadata?.name?.startsWith(`host-auth-${pkg.metadata!.uid}-`) &&
+    (deleting || Number(resource.metadata.labels?.["uds/generation"]) < pkg.metadata!.generation!);
+  const protectedHosts = deleting
+    ? []
+    : (pkg.spec?.sso ?? []).filter(s => s.authservice).map(s => getFqdn(getHostExposure(pkg, s)!));
+  const guards = (
+    await K8s(TrafficExtension)
+      .InNamespace(pkg.metadata!.namespace!)
+      .WithLabel("uds/for", "host-auth")
+      .WithLabel("uds/package", pkg.metadata!.name!)
+      .Get()
+  ).items.filter(shouldRemove);
+  const retiringHosts = [
+    ...new Set(
+      guards
+        .map(g => g.metadata?.annotations?.["uds/protected-host"])
+        .filter((host): host is string => !!host && !protectedHosts.includes(host)),
+    ),
+  ];
+  await waitForHostRouteRetirement(
+    retiringHosts.map(host => ({
+      metadata: { namespace: pkg.metadata!.namespace! },
+      spec: { hosts: [host] },
+    })),
+    pkg.metadata!.uid!,
+  );
+  for (const namespace of [gatewayNamespace, pkg.metadata!.namespace!]) {
+    for (const type of Object.values(resourceTypes)) {
+      const query = K8s(type)
+        .InNamespace(namespace)
+        .WithLabel("uds/package", pkg.metadata!.name!)
+        .WithLabel("uds/for", "host-auth");
+      const stale = (await query.Get()).items.filter(shouldRemove);
+      for (const resource of stale) await deleteResourceIfUnchanged(resource);
+      if (stale.length && (await query.Get()).items.some(shouldRemove)) {
+        throw new Error(`Waiting for obsolete host policies in ${namespace} to be removed`);
+      }
+    }
+  }
+}
+
+export async function cleanupHostAuthentication(pkg: UDSPackage): Promise<void> {
+  const routes = K8s(IstioVirtualService)
+    .InNamespace(pkg.metadata!.namespace!)
+    .WithLabel("uds/package", pkg.metadata!.name!)
+    .WithLabel("uds/for", "host-auth");
+  await retryWithDelay(async () => {
+    const { items } = await routes.Get();
+    for (const route of items) await deleteResourceIfUnchanged(route);
+    if (items.length && (await routes.Get()).items.length)
+      throw new Error("Waiting for protected VirtualServices to be removed");
+    await waitForHostRouteRetirement(items, pkg.metadata!.uid!);
+  }, log);
+  await retryWithDelay(() => purgeHostPolicies(pkg, true), log);
+}

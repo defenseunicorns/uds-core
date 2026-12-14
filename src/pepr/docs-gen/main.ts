@@ -1,4 +1,4 @@
-// Copyright 2024 Defense Unicorns
+// Copyright 2024-2026 Defense Unicorns
 // SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -21,9 +21,17 @@ const SIDEBAR_ORDER: Record<string, string> = {
 const capitalizeFirstLetter = (text: string): string =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
+// Markdown code spans inside raw HTML tables need to be rendered as HTML.
+function formatDescription(description: string): string {
+  return description.replace(/`([^`\r\n]+)`/g, (_match, code: string) => {
+    const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return `<code>${escaped}</code>`;
+  });
+}
+
 // Helper to format a field row (avoiding extra spacing)
 const formatRow = (field: string, type: string, description: string): string =>
-  `<tr><td style="white-space: nowrap;">${field}</td><td style="white-space: nowrap;">${type}</td><td>${description}</td></tr>`;
+  `<tr><td style="white-space: nowrap;">${field}</td><td style="white-space: nowrap;">${type}</td><td>${formatDescription(description)}</td></tr>`;
 
 // Helper function to generate a header level (capped at MAX_HEADER_LEVEL)
 const getHeaderLevel = (depth: number): string => "#".repeat(Math.min(depth, MAX_HEADER_LEVEL));
