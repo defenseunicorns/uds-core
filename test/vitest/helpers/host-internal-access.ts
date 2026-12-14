@@ -14,6 +14,7 @@ export async function checkInternalAccess(
   const { ns, spec } = fixture;
   const peer = ns + "-peer";
   const path = "/anything/internal-only";
+  const aliasHost = `httpbin-internal.${ns}.svc.cluster.local`;
   const original = spec.network.allow;
   const host = spec.sso[0].authservice.host as (typeof spec.sso)[0]["authservice"]["host"] & {
     forwardToken?: boolean;
@@ -41,7 +42,7 @@ export async function checkInternalAccess(
     };
     const url =
       target === "alias"
-        ? `http://httpbin-internal.${ns}.svc.cluster.local:8081/`
+        ? `http://${aliasHost}:8081/`
         : target === "pod"
           ? `http://${podIP}:80${path}`
           : `http://httpbin.${ns}.svc.cluster.local:8000${path}`;
@@ -92,15 +93,20 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
   try {
     if (mode === "sidecar") {
       // Exercise new connections. NetworkPolicy changes need not close established connections.
-      await fixture.apply({
-        apiVersion: "networking.istio.io/v1",
-        kind: "DestinationRule",
-        metadata: { name: "internal-fresh-connections", namespace: ns },
-        spec: {
-          host: `httpbin.${ns}.svc.cluster.local`,
-          trafficPolicy: { connectionPool: { http: { maxRequestsPerConnection: 1 } } },
-        },
-      });
+      for (const [name, host] of [
+        ["httpbin", `httpbin.${ns}.svc.cluster.local`],
+        ["httpbin-internal", aliasHost],
+      ]) {
+        await fixture.apply({
+          apiVersion: "networking.istio.io/v1",
+          kind: "DestinationRule",
+          metadata: { name: `internal-fresh-connections-${name}`, namespace: ns },
+          spec: {
+            host,
+            trafficPolicy: { connectionPool: { http: { maxRequestsPerConnection: 1 } } },
+          },
+        });
+      }
     }
     await fixture.createNamespace(peer, {
       "zarf.dev/agent": "ignore",
