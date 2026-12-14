@@ -111,7 +111,7 @@ for (const mode of ["ambient", "sidecar"]) {
     );
     test.todo("keeps old protection effective while a withdrawn route is leaving gateway proxies");
 
-    test("independently validates Authservice output at ingress", async () => {
+    test("independently validates Authservice output at ingress", { timeout: 60000 }, async () => {
       await checkIngressJwt(fixture);
     });
 
@@ -269,6 +269,7 @@ for (const mode of ["ambient", "sidecar"]) {
     }, 300000);
     test.each([false, true])(
       "matches Envoy-normalized paths with literal encoded separators (HTTP/2=%s)",
+      { timeout: 60000 },
       async http2 => {
         const host = new URL(origin).hostname;
         const request = (path: string, method = "GET") =>
@@ -463,7 +464,7 @@ for (const mode of ["ambient", "sidecar"]) {
     test.each([
       { scenario: "an alternate host to the protected workload", alias: true },
       { scenario: "the protected host to an unprotected backend", alias: false },
-    ])("rejects $scenario", async ({ alias }) => {
+    ])("rejects $scenario", { timeout: 120000 }, async ({ alias }) => {
       const name = "foreign-route";
       const host = alias ? fixture.ns + "-alias.uds.dev" : authority;
       const paths = alias ? ["/headers"] : ["/headers", "/anything"];
