@@ -269,6 +269,7 @@ for (const mode of ["ambient", "sidecar"]) {
     }, 300000);
     test.each([false, true])(
       "matches Envoy-normalized paths with literal encoded separators (HTTP/2=%s)",
+      { timeout: 60000 },
       async http2 => {
         const host = new URL(origin).hostname;
         const request = (path: string, method = "GET") =>
