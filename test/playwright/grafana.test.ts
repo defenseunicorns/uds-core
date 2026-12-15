@@ -68,7 +68,10 @@ test("validate alertmanager datasource", async ({ page }) => {
 test("validate namespace dashboard", async ({ page }) => {
   await test.step("check dashboard", async () => {
     await gotoGrafana(page, `/dashboards`);
-    await page.click('text="Kubernetes / Compute Resources / Namespace (Pods)"');
+    await page.getByPlaceholder("Search for dashboards and folders").fill("Namespace (Pods)");
+    await page
+      .getByRole("link", { name: "Kubernetes / Compute Resources / Namespace (Pods)", exact: true })
+      .click();
     // Grafana 13+ does not eagerly load dropdown options even when a variable has a
     // preselected value. Re-navigate with the namespace set in the URL to bypass this.
     await page.waitForURL(/\/d\//);
