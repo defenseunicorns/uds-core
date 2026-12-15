@@ -44,7 +44,7 @@ tasks:
             exit 1
           fi
 
-          set -- --skip-signature-verification
+          set -- --skip-signature-verification ${UDS_K3D_HTTPS_PORT:+--set=k3d_https_port="$UDS_K3D_HTTPS_PORT"}
           if [ -n "${{ .inputs.configFile }}" ]; then
             set -- "$@" --config "${{ .inputs.configFile }}"
           fi
@@ -117,7 +117,7 @@ tasks:
   - name: k3d-slim-dev-bundle-next
     actions:
       - description: "Deploy the UDS Core Slim Dev Only Bundle with UDS CLI Next"
-        cmd: CLI_FEATURES=NextMode=true ./uds bundle deploy bundles/k3d-slim-dev-next/uds-bundle-k3d-core-slim-dev-next-${UDS_ARCH}-${VERSION}.tar.zst --skip-signature-verification
+        cmd: CLI_FEATURES=NextMode=true ./uds bundle deploy bundles/k3d-slim-dev-next/uds-bundle-k3d-core-slim-dev-next-${UDS_ARCH}-${VERSION}.tar.zst ${UDS_K3D_HTTPS_PORT:+--set=k3d_https_port="$UDS_K3D_HTTPS_PORT"} --skip-signature-verification
 
   - name: k3d-slim-dev-bundle-ha
     actions:
@@ -228,7 +228,7 @@ tasks:
     actions:
       - task: resolve-latest-core-release
       - description: "Deploy the latest UDS Core Standard Bundle with UDS CLI Next"
-        cmd: CLI_FEATURES=NextMode=true ./uds bundle deploy oci://${TARGET_REPO}/bundles/k3d-core-demo-next:${LATEST_CORE_TAG} --config ${{ .inputs.configFile }} --skip-signature-verification
+        cmd: CLI_FEATURES=NextMode=true ./uds bundle deploy oci://${TARGET_REPO}/bundles/k3d-core-demo-next:${LATEST_CORE_TAG} --config ${{ .inputs.configFile }} ${UDS_K3D_HTTPS_PORT:+--set=k3d_https_port="$UDS_K3D_HTTPS_PORT"} --skip-signature-verification
 
   - name: latest-release-test-resources
     actions:
