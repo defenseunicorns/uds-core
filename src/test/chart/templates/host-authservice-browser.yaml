@@ -69,7 +69,7 @@ spec:
         version: v1
     spec:
       containers:
-        - image: docker.io/kong/httpbin:0.2.3
+        - image: docker.io/kong/httpbin:0.3.0
           imagePullPolicy: IfNotPresent
           name: httpbin
           resources:
