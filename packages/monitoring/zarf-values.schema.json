@@ -2232,6 +2232,7 @@
                     "enableHttp2": {
                       "type": "boolean"
                     },
+                    "extraScrapeMetrics": {},
                     "interval": {
                       "type": "string"
                     },
@@ -2416,6 +2417,7 @@
                     "enabled": {
                       "type": "boolean"
                     },
+                    "extraScrapeMetrics": {},
                     "interval": {
                       "type": "string"
                     },
@@ -3390,6 +3392,7 @@
                     "enabled": {
                       "type": "boolean"
                     },
+                    "extraScrapeMetrics": {},
                     "interval": {
                       "type": "string"
                     },
@@ -3558,6 +3561,7 @@
                     "enabled": {
                       "type": "boolean"
                     },
+                    "extraScrapeMetrics": {},
                     "https": {},
                     "interval": {
                       "type": "string"
@@ -3712,6 +3716,7 @@
                     "dnsmasqRelabelings": {
                       "type": "array"
                     },
+                    "extraScrapeMetrics": {},
                     "interval": {
                       "type": "string"
                     },
@@ -3825,6 +3830,7 @@
                     "enabled": {
                       "type": "boolean"
                     },
+                    "extraScrapeMetrics": {},
                     "interval": {
                       "type": "string"
                     },
@@ -3955,6 +3961,7 @@
                     "enabled": {
                       "type": "boolean"
                     },
+                    "extraScrapeMetrics": {},
                     "https": {
                       "type": "boolean"
                     },
@@ -4094,6 +4101,7 @@
                     "enabled": {
                       "type": "boolean"
                     },
+                    "extraScrapeMetrics": {},
                     "https": {},
                     "interval": {
                       "type": "string"
@@ -4292,6 +4300,7 @@
                     "enabled": {
                       "type": "boolean"
                     },
+                    "extraScrapeMetrics": {},
                     "honorLabels": {
                       "type": "boolean"
                     },
@@ -5532,6 +5541,7 @@
                       "type": "object"
                     },
                     "bearerTokenFile": {},
+                    "extraScrapeMetrics": {},
                     "interval": {
                       "type": "string"
                     },
@@ -6414,6 +6424,9 @@
                 "denyNamespaces": {
                   "type": "array"
                 },
+                "disablePprof": {
+                  "type": "boolean"
+                },
                 "dnsConfig": {
                   "properties": {},
                   "type": "object"
@@ -6726,6 +6739,7 @@
                       "properties": {},
                       "type": "object"
                     },
+                    "extraScrapeMetrics": {},
                     "interval": {
                       "type": "string"
                     },
@@ -7049,6 +7063,7 @@
                       "type": "object"
                     },
                     "bearerTokenFile": {},
+                    "extraScrapeMetrics": {},
                     "interval": {
                       "type": "string"
                     },
