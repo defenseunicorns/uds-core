@@ -20,6 +20,12 @@ runs:
     - name: Setup Tools
       uses: ./.github/actions/setup-tools
 
+    # GitHub's runner proxy can occupy 127.0.0.2:443.
+    # https://github.com/actions/runner-images/issues/15496
+    - name: Bind k3d HTTPS to localhost
+      shell: bash
+      run: echo "UDS_K3D_HTTPS_PORT=127.0.0.1:443" >> "$GITHUB_ENV"
+
     - name: GHCR Login
       if: ${{ inputs.ghToken != '' }}
       env:
