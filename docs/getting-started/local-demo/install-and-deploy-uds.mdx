@@ -1,16 +1,16 @@
 ---
 title: Install and Deploy UDS
-description: Install the UDS CLI and deploy the k3d-core-demo bundle to create a running local UDS Core cluster.
+description: Install the UDS CLI and deploy UDS Core on a local k3d cluster with UDS CLI Next or UDS CLI Legacy.
 prev: true
 next: true
 sidebar:
   order: 2.002
 ---
 
-import { Steps } from '@astrojs/starlight/components';
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
 > [!CAUTION]
-> The `k3d-core-demo` bundle is for local development and evaluation only. It is **not intended for production use**.
+> Use these demo bundles only for local development and evaluation. **Do not use them in production.**
 
 ## Install the UDS CLI
 
@@ -35,38 +35,53 @@ import { Steps } from '@astrojs/starlight/components';
 
 ## Deploy UDS Core
 
-> [!IMPORTANT]
-> Before deploying, confirm your Kubernetes context is not pointing at a real cluster such as AKS, EKS, or GKE:
+> [!CAUTION]
+> The demo replaces the local k3d cluster named `uds`. Check your clusters and Kubernetes context before deploying.
 >
 > ```bash
+> k3d cluster list
 > uds zarf tools kubectl config current-context
 > ```
 >
-> The `k3d-core-demo` bundle creates and targets a local k3d cluster. If your active context points somewhere unexpected, stop and switch context before continuing. If you are redeploying to an existing cluster or using a locally built demo bundle, also confirm the bundle architecture matches your node architecture:
->
-> ```bash
-> uds zarf tools kubectl get nodes -o custom-columns=NAME:.metadata.name,ARCH:.status.nodeInfo.architecture
-> ```
+> Stop if you need to keep an existing `uds` cluster or your context points to a real cluster such as AKS, EKS, or GKE. On a fresh setup, `current-context is not set` is expected.
 
 <Steps>
 
-1. **Deploy the [`k3d-core-demo`](https://github.com/defenseunicorns/uds-core/blob/main/bundles/k3d-standard/README.md) bundle**
+1. **Deploy the demo bundle**
 
-   This creates a local k3d cluster and installs the full UDS Core stack on top of it.
+   Choose one CLI mode to deploy the full UDS Core stack. The first deployment takes about **10-15 minutes**.
 
-   ```bash
-   uds deploy k3d-core-demo:latest
-   ```
+   <Tabs>
+     <TabItem label="Next Mode">
+       Next mode verifies the UDS Core release signature and deploys without prompting.
 
-   Confirm with `y` when prompted. The first run takes approximately **10-15 minutes** while images are pulled.
+       ```bash
+       CLI_FEATURES=NextMode=true uds bundle deploy \
+         oci://ghcr.io/defenseunicorns/packages/uds/bundles/k3d-core-demo-next \
+         --certificate-identity-regexp '^https://github\.com/defenseunicorns/uds-core/\.github/workflows/publish\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+         --certificate-oidc-issuer https://token.actions.githubusercontent.com
+       ```
 
-   > [!NOTE]
-   > To deploy a specific version, replace `latest` with a version tag. See all versions on the [package registry](https://github.com/defenseunicorns/uds-core/pkgs/container/packages%2Fuds%2Fbundles%2Fk3d-core-demo).
-   >
-   > To update UDS Core on an existing cluster without recreating it:
-   > ```bash
-   > uds deploy k3d-core-demo:<new-version> --packages core
-   > ```
+       > [!TIP]
+       > For Base and Identity & Authorization only, replace `k3d-core-demo-next` with `k3d-core-slim-dev-next`. The slim bundle omits Grafana, which you need for the metrics exercise in [Integrate Your Package](/getting-started/local-demo/integrate-your-package/).
+     </TabItem>
+     <TabItem label="Legacy Mode">
+       Deploy [`k3d-core-demo`](https://github.com/defenseunicorns/uds-core/blob/main/bundles/k3d-standard/README.md) and enter `y` when prompted.
+
+       ```bash
+       uds deploy k3d-core-demo:latest
+       ```
+
+       > [!NOTE]
+       > To update UDS Core on an existing Legacy demo cluster without recreating it, replace `<new-version>` with a [version tag](https://github.com/defenseunicorns/uds-core/pkgs/container/packages%2Fuds%2Fbundles%2Fk3d-core-demo).
+       >
+       > ```bash
+       > uds deploy k3d-core-demo:<new-version> --packages core
+       > ```
+     </TabItem>
+   </Tabs>
+
+   Both commands deploy the latest release. To pin a version, append `:<version>` to the Next bundle path (signed releases from `1.14.0` onward) or replace `latest` in the Legacy command.
 
 2. **Watch the rollout** *(optional)*
 
@@ -80,21 +95,20 @@ import { Steps } from '@astrojs/starlight/components';
 
 ## Verify
 
-Once deployment completes, confirm UDS Core is healthy:
+After deployment, list the pods across all namespaces.
 
 ```bash
-# All pods should be Running or Completed
-uds zarf tools kubectl get pods -A --no-headers | grep -Ev '(Running|Completed)'
+uds zarf tools kubectl get pods -A
 ```
 
-No output means all pods are healthy.
+Check that each pod shows `Running` with all containers ready or `Completed`.
 
 **Access the platform UIs:**
 
 | Service | URL |
 |---|---|
 | Keycloak | https://keycloak.admin.uds.dev |
-| Grafana | https://grafana.admin.uds.dev |
+| Grafana (full demo only) | https://grafana.admin.uds.dev |
 
 > [!NOTE]
 > The `*.uds.dev` domain resolves to your local cluster automatically. No DNS configuration required.
