@@ -71,13 +71,5 @@ echo "Saving busybox helper image ..."
 docker pull cgr.dev/chainguard/busybox:latest
 docker save cgr.dev/chainguard/busybox:latest -o busybox.tar
 
-# Pack the three tarballs into a single bundle for Zarf to embed.
-echo "Creating bundle ..."
-tar --blocking-factor=64 -cf uds-checkpoint.tar \
-  k3s_data.tar \
-  kubelet_data.tar \
-  uds-k3d-checkpoint-latest.tar
-
-rm -f k3s_data.tar kubelet_data.tar uds-k3d-checkpoint-latest.tar
-
+# Leave each artifact separate so Zarf can place it in its own component layer.
 echo "Successfully checkpointed the cluster!"
