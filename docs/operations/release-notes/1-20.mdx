@@ -1,0 +1,121 @@
+---
+title: UDS Core 1.20
+description: UDS Core 1.20 makes Keycloak pushed authorization requests opt-in, adds tenant-host Authservice protection, and updates Istio to 1.32.1.
+sidebar:
+  order: 3.975
+---
+
+import { Steps } from "@astrojs/starlight/components";
+
+> [!NOTE]
+> For general upgrade procedures, see the [Upgrade Overview](/operations/upgrades/overview/).
+
+UDS Core 1.20.0 disables Keycloak Pushed Authorization Requests (PAR) by default and changes the access log format for the entire tenant gateway. This release also adds opt-in Authservice protection for tenant hostnames and ships security fixes in Istio and Keycloak.
+
+## ⚠ Breaking changes
+
+Check whether your applications use PAR or your log pipeline depends on the previous tenant gateway format.
+
+| Change | Impact | Action required |
+| --- | --- | --- |
+| [Keycloak PAR is opt-in](https://github.com/defenseunicorns/uds-core/pull/3173) | Keycloak disables PAR in all realms, omits the endpoint from OpenID Connect discovery, and returns HTTP `404` for requests to it. | If your clients require PAR, [set the override before upgrading](#pre-upgrade-steps). |
+| [Tenant gateway access logs use a new JSON format](https://github.com/defenseunicorns/uds-core/pull/3279) | Logs omit raw URLs and arbitrary request headers on every tenant hostname, even if you do not enable host-based Authservice. | Update downstream parsers, queries, and alerts that depend on the old format or omitted fields. For client IP checks, use `downstream_remote_address`. |
+
+## Notable features
+
+This release expands application authentication options and improves classification banners.
+
+- **Tenant-host Authservice:** Opt in on a tenant HTTP hostname. Authservice protects the hostname by default, and explicit method and path exceptions let Git, API, runner, and registry clients use application credentials. The application still authenticates and authorizes those requests. See [Protect tenant hosts with Authservice](/how-to-guides/identity-and-authorization/protect-apps-with-authservice-host/).
+- **OpenID Connect backchannel logout:** Set `backchannel.logout.url` on a `Package` SSO client so Keycloak can notify your application when a user logs out. See [Register and customize SSO clients](/how-to-guides/identity-and-authorization/register-and-customize-sso-clients/#steps).
+- **Classification banners:** Add descriptive text after a classification label with ` - `, as in `UNCLASSIFIED - Demo environment`, without changing the classification color. See [Enable the classification banner](/how-to-guides/platform-features/enable-classification-banner/).
+
+## Dependency updates
+
+The table shows changes from UDS Core 1.19.0. The Loki application remains at 3.7.11, and the optional Envoy Gateway component retains its Envoy proxy image at 1.40.2.
+
+| Package | Previous | Updated |
+| --- | --- | --- |
+| Blackbox Exporter | 0.29.1 | [0.30.0](https://github.com/prometheus/blackbox_exporter/releases/tag/v0.30.0) |
+| curl (Grafana dashboard downloader) | 8.23.0 | [8.24.0](https://curl.se/changes.html#8_24_0) |
+| Envoy Gateway and Helm chart (optional) | 1.10.0 | [1.10.1](https://gateway.envoyproxy.io/news/releases/notes/v1.10.1/) |
+| Grafana | 13.3.2 | [13.4.0](https://github.com/grafana/grafana/releases/tag/v13.4.0) |
+| Grafana Helm chart | 14.7.0 | [15.0.0](https://github.com/grafana-community/helm-charts/releases/tag/grafana-15.0.0) |
+| Istio | 1.32.0 | [1.32.1](https://istio.io/latest/news/releases/1.32.x/announcing-1.32.1/) |
+| Keycloak | 26.8.2 | [26.8.3](https://github.com/keycloak/keycloak/releases/tag/26.8.3) |
+| kube-prometheus-stack Helm chart | 94.3.0 | [96.2.2](https://github.com/prometheus-community/helm-charts/releases/tag/kube-prometheus-stack-96.2.2) |
+| kube-state-metrics | 2.20.0 | [2.21.0](https://github.com/kubernetes/kube-state-metrics/releases/tag/v2.21.0) |
+| Loki Helm chart | 21.6.4 | [22.1.0](https://github.com/grafana-community/helm-charts/releases/tag/loki-22.1.0) |
+| Memcached (Loki, upstream) | 1.6.45 | [1.6.46](https://github.com/memcached/memcached/wiki/ReleaseNotes1646) |
+| Memcached (Loki, Unicorn) | 1.6.46 | [1.6.47](https://github.com/memcached/memcached/wiki/ReleaseNotes1647) |
+| NGINX (Loki gateway, Unicorn) | 1.31.10 | [1.31.11](https://github.com/nginx/nginx/releases/tag/release-1.31.11) |
+| Pepr | 2.0.7 | [2.0.9](https://github.com/defenseunicorns/pepr/releases/tag/v2.0.9) |
+| Prometheus | 3.16.0 | [3.17.0](https://github.com/prometheus/prometheus/releases/tag/v3.17.0) |
+| Prometheus Blackbox Exporter Helm chart | 12.0.0 | [12.1.1](https://github.com/prometheus-community/helm-charts/releases/tag/prometheus-blackbox-exporter-12.1.1) |
+| Prometheus Operator and Config Reloader | 0.95.2 | [0.96.0](https://github.com/prometheus-operator/prometheus-operator/releases/tag/v0.96.0) |
+| prometheus-operator-crds Helm chart | 33.0.2 | [34.0.0](https://github.com/prometheus-community/helm-charts/releases/tag/prometheus-operator-crds-34.0.0) |
+| Prometheus webhook certificate generator (Unicorn) | 1.15.17 | 1.15.20 |
+| UDS Identity Config | 0.33.0 | [0.34.0](https://github.com/defenseunicorns/uds-identity-config/releases/tag/v0.34.0) |
+| Vector and Helm chart | 0.61.0 | [0.63.0](https://vector.dev/releases/0.63.0/) |
+
+## Upgrade considerations
+
+Follow the checks that apply to your deployment.
+
+### Pre-upgrade steps
+
+<Steps>
+
+1. **Check Keycloak clients and authentication flows**
+
+   If your clients require PAR, set `allowPushedAuthorizationRequests: true` in direct Helm values or `keycloak.keycloak.allowPushedAuthorizationRequests: true` in native Zarf values. In a bundle, set the `allowPushedAuthorizationRequests` Helm value under `overrides.keycloak.keycloak`. Changing this value restarts Keycloak. See [Pushed authorization requests](/reference/configuration/identity-and-authorization/#pushed-authorization-requests) for the bundle example.
+
+   If you customize clients or authentication flows, retest them against the stricter validation described in the [Keycloak 26.8.3 migration notes](https://github.com/keycloak/keycloak/blob/26.8.3/docs/documentation/upgrading/topics/changes/changes-26_8_3.adoc).
+
+2. **Review custom Istio configuration**
+
+   If you run Istio in ambient mode and manage custom `AuthorizationPolicy` rules that use trust domains or principals, review those rules before upgrading. Focus on rules that use trust domain aliases, `trustDomains`, `notTrustDomains`, or `source.trustDomain`. Istio 1.32.1 can allow or deny different traffic for these rules. Update your own policy manifests rather than editing policies that the UDS Operator manages.
+
+   If your JSON Web Key Set (JWKS) or OpenID discovery responses exceed the new 1 MiB default limit, set `env.PILOT_JWKS_RESOLVER_MAX_RESPONSE_BYTES` on the `istiod` Helm chart to accommodate the legitimate response size.
+
+   If your Istio resources carry `internal.istio.io/gateway-semantics` or `internal.istio.io/service-account-name`, remove those annotations. Istio rejects updates to resources that still carry them. See the [Istio 1.32.1 upgrade notice](https://istio.io/latest/news/releases/1.32.x/announcing-1.32.1/#upgrade-notice).
+
+3. **Review custom logging and monitoring**
+
+   If your tooling uses Loki operational endpoints such as `/ring` or `/config` through `loki-gateway`, switch to direct, authorized access to the relevant Loki component. The [Loki chart removes those gateway routes](https://github.com/grafana-community/helm-charts/blob/loki-22.1.0/charts/loki/README.md#from-21x-to-2200); normal log ingestion and queries do not use those endpoints.
+
+   If you customize Vector pipelines or monitor Vector itself, check the [0.62.0](https://vector.dev/releases/0.62.0/#upgrade-guide) and [0.63.0](https://vector.dev/releases/0.63.0/#upgrade-guide) upgrade guides for removed metrics and configuration changes.
+
+   If you customize monitoring, check the [kube-state-metrics 2.21.0](https://github.com/kubernetes/kube-state-metrics/releases/tag/v2.21.0) and [Prometheus 3.17.0](https://github.com/prometheus/prometheus/releases/tag/v3.17.0) release notes for changes to configuration, metric labels, scrape relabeling, and queries.
+
+</Steps>
+
+### Identity Config updates (0.34)
+
+UDS Identity Config [0.34.0](https://github.com/defenseunicorns/uds-identity-config/releases/tag/v0.34.0) adds live password feedback to the Keycloak theme. The Identity Config release notes do not list any manual realm changes.
+
+### Post-upgrade verification
+
+If you use any of the configurations below, verify their behavior after upgrading.
+
+<Steps>
+
+1. **Verify custom ambient authorization**
+
+   Check the status of the `AuthorizationPolicy` resources you reviewed before upgrading. Verify that authorized connections still succeed and that the policies still deny traffic you intend to block.
+
+2. **Verify Grafana provisioning**
+
+   If you provision dashboards or data sources through ConfigMaps, verify that Grafana loads changes without a restart. The [Grafana Helm chart changes how sidecars trigger reloads](https://github.com/grafana-community/helm-charts/blob/grafana-15.0.0/charts/grafana/README.md#to-1500).
+
+3. **Verify optional Envoy Gateway routes**
+
+   If you enabled Envoy Gateway, confirm that the managed proxies in each Gateway namespace reconnect to the controller and that your UDP routes still work. Follow [Expose UDP applications](/how-to-guides/networking/expose-udp-apps/#verification) to test traffic. If you manage additional Envoy Gateway resources outside the Core UDP workflow, review the [Envoy Gateway 1.10.1 release notes](https://gateway.envoyproxy.io/news/releases/notes/v1.10.1/) for security-related compatibility changes.
+
+</Steps>
+
+## Related documentation
+
+- [Upgrade Overview](/operations/upgrades/overview/) - general upgrade procedures and checklists
+- [UDS Core 1.20.0 changelog](https://github.com/defenseunicorns/uds-core/blob/main/CHANGELOG.md#1200-2026-12-16) - all Core release entries
+- [UDS Identity Config 0.34.0 changelog](https://github.com/defenseunicorns/uds-identity-config/blob/v0.34.0/CHANGELOG.md#0340-2026-12-15) - identity changes included with Core
+- [Full diff (1.19.0...1.20.0)](https://github.com/defenseunicorns/uds-core/compare/v1.19.0...v1.20.0) - all changes since 1.19.0
