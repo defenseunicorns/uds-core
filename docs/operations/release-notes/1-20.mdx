@@ -28,6 +28,7 @@ This release expands application authentication options and improves classificat
 - **Tenant-host Authservice:** Opt in on a tenant HTTP hostname. Authservice protects the hostname by default, and explicit method and path exceptions let Git, API, runner, and registry clients use application credentials. The application still authenticates and authorizes those requests. See [Protect tenant hosts with Authservice](/how-to-guides/identity-and-authorization/protect-apps-with-authservice-host/).
 - **OpenID Connect backchannel logout:** Set `backchannel.logout.url` on a `Package` SSO client so Keycloak can notify your application when a user logs out. See [Register and customize SSO clients](/how-to-guides/identity-and-authorization/register-and-customize-sso-clients/#steps).
 - **Classification banners:** Add descriptive text after a classification label with ` - `, as in `UNCLASSIFIED - Demo environment`, without changing the classification color. See [Enable the classification banner](/how-to-guides/platform-features/enable-classification-banner/).
+- **Local demo downloads:** When you pull a newer `k3d-core-slim-dev` package, Zarf can reuse unchanged checkpoint layers from its local cache. The deploy command is unchanged. [#3299](https://github.com/defenseunicorns/uds-core/pull/3299)
 
 ## Dependency updates
 
