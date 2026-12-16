@@ -9,7 +9,7 @@ import { Steps } from '@astrojs/starlight/components';
 
 ## What you'll accomplish
 
-Monitor HTTPS endpoint availability using Blackbox Exporter probes. Probes are configured through the UDS `Package` CR's `uptime` block. The operator automatically creates Prometheus Probe resources and configures Blackbox Exporter. You can monitor simple health checks, custom paths, and even Authservice-protected applications without additional setup.
+Monitor HTTPS endpoint availability using Blackbox Exporter probes. Probes are configured through the UDS `Package` CR's `uptime` block. The operator automatically creates Prometheus Probe resources and configures Blackbox Exporter. Selector-based Authservice-protected applications are supported; public uptime probes are not supported for host-based Authservice protection. See [Protect tenant hosts with Authservice](/how-to-guides/identity-and-authorization/protect-apps-with-authservice-host/) for host-based requirements and limitations.
 
 ## Prerequisites
 
@@ -23,7 +23,7 @@ Monitor HTTPS endpoint availability using Blackbox Exporter probes. Probes are c
 > The UDS Operator fully manages the Blackbox Exporter configuration via the `uds-prometheus-blackbox-config` secret in the `monitoring` namespace. Probe modules are generated automatically; do not manually edit this secret, as the operator will reconcile any changes.
 
 > [!NOTE]
-> Uptime checks for Authservice-protected applications are fully supported. The UDS Operator automatically creates a dedicated Keycloak service account client and configures OAuth2 authentication for the probe.
+> For selector-based Authservice protection, the UDS Operator automatically creates a dedicated Keycloak service account client and configures OAuth2 authentication for the probe.
 >
 > UDS Core also ships default probe alerts (`UDSProbeEndpointDown`, `UDSProbeTLSExpiryWarning`, and `UDSProbeTLSExpiryCritical`) through `PrometheusRule` resources in the `uds-prometheus-config` chart. To tune or disable these defaults, see [Create metric alerting rules](/how-to-guides/monitoring-and-observability/create-metric-alerting-rules/).
 
@@ -114,7 +114,7 @@ Monitor HTTPS endpoint availability using Blackbox Exporter probes. Probes are c
 
 4. **(Optional) Monitor Authservice-protected applications**
 
-   For applications protected by Authservice, add `uptime.checks` to the expose entry as normal. The UDS Operator detects the `enableAuthserviceSelector` on the matching SSO entry and automatically:
+   For applications protected by selector-based Authservice, add `uptime.checks` to the expose entry as normal. Public uptime probes are not supported for host-based Authservice protection; see [Protect tenant hosts with Authservice](/how-to-guides/identity-and-authorization/protect-apps-with-authservice-host/). The UDS Operator detects the `enableAuthserviceSelector` on the matching SSO entry and automatically:
 
    - Creates a Keycloak service account client (`<clientId>-probe`) with an audience mapper scoped to the application's SSO client
    - Configures the Blackbox Exporter with an OAuth2 module that obtains a token via client credentials before probing

@@ -15,7 +15,13 @@ import {
 import { Mode } from "../../crd/generated/package-v1alpha1";
 import { RemoteProtocol } from "../../crd/generated/package-v1alpha1";
 import { IstioState } from "../istio/namespace";
-import { getWaypointName, shouldUseAmbientWaypoint } from "../istio/waypoint-utils";
+import {
+  getWaypointName,
+  matchesLabels,
+  selectorsOverlap,
+  shouldUseAmbientWaypoint,
+} from "../istio/waypoint-utils";
+import { monitorWaypoints } from "../monitoring/monitor-exemptions";
 import {
   PROMETHEUS_PRINCIPAL,
   getAuthserviceClients,
@@ -23,6 +29,7 @@ import {
   purgeOrphans,
   sanitizeResourceName,
 } from "../utils";
+import { ingressAllowTargets } from "./allow-waypoints";
 import { META_IP } from "./generators/cloudMetadata";
 import { kubeAPI } from "./generators/kubeAPI";
 import { kubeNodes } from "./generators/kubeNodes";
@@ -166,13 +173,14 @@ function buildAuthPolicy(
   source: Source,
   ports: string[],
   additionalLabels?: Record<string, string>,
+  path?: string,
 ): AuthorizationPolicy {
   const ruleEntry: Rule = {};
   if (!isEmpty(source)) {
     ruleEntry.from = [{ source }];
   }
   if (ports.length > 0) {
-    ruleEntry.to = [{ operation: { ports } }];
+    ruleEntry.to = [{ operation: { ports, ...(path && { paths: [path] }) } }];
   }
 
   const pkgName = pkg.metadata?.name ?? "unknown";
@@ -271,48 +279,18 @@ export async function generateAuthorizationPolicies(
       // Skip UDP - authorization policies do not handle UDP traffic
       if (rule.remoteProtocol === RemoteProtocol.UDP) continue;
 
-      const sso = findMatchingSsoClient(pkg, rule.selector);
       const { source, ports } = processAllowRule(rule, pkgNamespace);
-
-      if (sso) {
-        // Waypoint service handling for allow rules
-        const waypointName = getWaypointName(sso.clientId);
-        const waypointSelector = { "istio.io/gateway-name": waypointName };
-
-        const policyName = sanitizeResourceName(
-          `protect-${pkgName}-allow-${generateAllowName(rule)}-${waypointName}`,
+      for (const { selector, waypoint, grantName } of ingressAllowTargets(pkg, rule)) {
+        const name = sanitizeResourceName(
+          `protect-${pkgName}-${grantName ?? generateAllowName(rule)}`,
         );
-
-        const additionalLabels: Record<string, string> | undefined = rule.remoteGenerated
-          ? { "uds/generated": rule.remoteGenerated, "uds/waypoint": waypointName }
-          : { "uds/waypoint": waypointName };
-
-        const authPolicy = buildAuthPolicy(
-          policyName,
-          pkg,
-          waypointSelector,
-          source,
-          ports,
-          additionalLabels,
+        policies.push(
+          buildAuthPolicy(name, pkg, selector, source, ports, {
+            ...(rule.remoteGenerated && { "uds/generated": rule.remoteGenerated }),
+            ...(waypoint && { "uds/waypoint": waypoint }),
+          }),
         );
-        policies.push(authPolicy);
-        log.trace(`Generated waypoint allow authpol: ${authPolicy.metadata?.name}`);
-      } else {
-        // Regular allow rule processing
-        const policyName = sanitizeResourceName(`protect-${pkgName}-${generateAllowName(rule)}`);
-        const additionalLabels: Record<string, string> | undefined = rule.remoteGenerated
-          ? { "uds/generated": rule.remoteGenerated }
-          : undefined;
-        const authPolicy = buildAuthPolicy(
-          policyName,
-          pkg,
-          rule.selector,
-          source,
-          ports,
-          additionalLabels,
-        );
-        policies.push(authPolicy);
-        log.trace(`Generated allow authpol: ${authPolicy.metadata?.name}`);
+        log.trace(`Generated allow authpol: ${name}`);
       }
     }
   }
@@ -368,45 +346,41 @@ export async function generateAuthorizationPolicies(
     }
   }
 
-  // Process monitor rules.
-  if (pkg.spec?.monitor) {
-    for (const monitor of pkg.spec.monitor) {
-      const selector = monitor.podSelector ?? monitor.selector;
-      const source: Source = { principals: [PROMETHEUS_PRINCIPAL] };
-      const ports: string[] = [monitor.targetPort.toString()];
-
-      // Check if this monitor's selector matches an SSO client
-      const sso = findMatchingSsoClient(pkg, selector);
-
-      if (sso) {
-        // Waypoint service handling for monitor rules
-        const waypointName = getWaypointName(sso.clientId);
-        const waypointSelector = { "istio.io/gateway-name": waypointName };
-
-        const policyName = sanitizeResourceName(
-          `protect-${pkgName}-monitor-${generateMonitorName(monitor)}-${waypointName}`,
-        );
-
-        const authPolicy = buildAuthPolicy(policyName, pkg, waypointSelector, source, ports, {
-          "uds/waypoint": waypointName,
-        });
-        policies.push(authPolicy);
-        log.trace(`Generated waypoint monitor authpol: ${authPolicy.metadata?.name}`);
-      } else {
-        // Regular monitor rule processing
-        const policyName = sanitizeResourceName(
-          `protect-${pkgName}-${generateMonitorName(monitor)}`,
-        );
-        const authPolicy = buildAuthPolicy(policyName, pkg, selector, source, ports);
-        policies.push(authPolicy);
-        log.trace(`Generated monitor authpol: ${authPolicy.metadata?.name}`);
-      }
+  const monitorPolicyNames = new Set<string>();
+  const sidecarHostClients =
+    istioMode === IstioState.Sidecar
+      ? getAuthserviceClients(pkg).filter(client => client.authservice)
+      : [];
+  for (const [index, monitor] of (pkg.spec?.monitor ?? []).entries()) {
+    const name = generateMonitorName(monitor);
+    const selector = monitor.podSelector ?? monitor.selector;
+    const hostSidecar = sidecarHostClients.some(client =>
+      selectorsOverlap(selector, client.enableAuthserviceSelector!),
+    );
+    for (const waypoint of monitorWaypoints(pkg, monitor)) {
+      const suffix = waypoint ? `monitor-${name}-${waypoint}` : name;
+      const policyName = sanitizeResourceName(`protect-${pkgName}-${suffix}`);
+      const uniqueName = monitorPolicyNames.has(policyName)
+        ? sanitizeResourceName(`protect-${pkgName}-${index + 1}-${suffix}`)
+        : policyName;
+      monitorPolicyNames.add(policyName);
+      policies.push(
+        buildAuthPolicy(
+          uniqueName,
+          pkg,
+          waypoint ? { "istio.io/gateway-name": waypoint } : selector,
+          { principals: [PROMETHEUS_PRINCIPAL] },
+          [monitor.targetPort.toString()],
+          waypoint ? { "uds/waypoint": waypoint } : undefined,
+          hostSidecar ? monitor.path || "/metrics" : undefined,
+        ),
+      );
     }
   }
 
   // Process waypoint deny-all policies for SSO clients
   if (pkg.spec?.sso && shouldUseAmbientWaypoint(pkg)) {
-    for (const sso of pkg.spec.sso) {
+    for (const sso of getAuthserviceClients(pkg)) {
       if (!sso.enableAuthserviceSelector) continue;
 
       const waypointName = getWaypointName(sso.clientId);
@@ -415,6 +389,21 @@ export async function generateAuthorizationPolicies(
       // Add deny-all policy that only allows traffic from the waypoint
       const denyPolicy = createDenyAllExceptWaypointPolicy(pkg, waypointName, appSelector);
       policies.push(denyPolicy);
+      // Any overlapping ingress ALLOW activates ztunnel's allowlist. Keep the waypoint's
+      // connection allowed while DENY still prevents direct access to the protected app.
+      if (sso.authservice) {
+        policies.push(
+          buildAuthPolicy(
+            `allow-from-${waypointName}`,
+            pkg,
+            appSelector,
+            {
+              principals: [waypointPrincipal(pkgNamespace, waypointName)],
+            },
+            [],
+          ),
+        );
+      }
     }
   }
 
@@ -479,18 +468,9 @@ export function findMatchingSsoClient(
     return undefined;
   }
 
-  const authserviceClients = getAuthserviceClients(pkg);
-  return authserviceClients.find(client => {
-    const waypointSelector = client.enableAuthserviceSelector;
-
-    // Empty object means namespace-wide protection
-    if (Object.keys(waypointSelector!).length === 0) {
-      return true;
-    }
-
-    // For non-empty selectors, require all labels to match
-    return Object.entries(waypointSelector!).every(([key, value]) => selector[key] === value);
-  });
+  return getAuthserviceClients(pkg).find(client =>
+    matchesLabels(selector, client.enableAuthserviceSelector!),
+  );
 }
 
 /**
@@ -529,7 +509,9 @@ export function createDenyAllExceptWaypointPolicy(
           from: [
             {
               source: {
-                notPrincipals: [`cluster.local/ns/${pkg.metadata?.namespace}/sa/${waypointName}`],
+                notPrincipals: [
+                  waypointPrincipal(pkg.metadata?.namespace ?? "default", waypointName),
+                ],
               },
             },
           ],
@@ -547,4 +529,8 @@ export function createDenyAllExceptWaypointPolicy(
   }
 
   return policy;
+}
+
+function waypointPrincipal(namespace: string, name: string) {
+  return `cluster.local/ns/${namespace}/sa/${name}`;
 }

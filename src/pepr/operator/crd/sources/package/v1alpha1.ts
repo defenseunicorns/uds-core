@@ -5,6 +5,11 @@
 
 import { V1CustomResourceDefinitionVersion, V1JSONSchemaProps } from "@kubernetes/client-node";
 
+import {
+  httpMethod,
+  unsafeExclusionName,
+  unsafeExclusionPath,
+} from "../../../controllers/keycloak/authservice/native-auth";
 import { advancedHTTP } from "../istio/virtualservice-v1";
 
 const AuthorizationSchema: V1JSONSchemaProps = {
@@ -90,19 +95,18 @@ const allow = {
         enum: ["KubeAPI", "KubeNodes", "IntraNamespace", "CloudMetadata", "Anywhere"],
       },
       remoteCidr: {
-        description: "Custom generated policy CIDR",
+        description: "Destination or source CIDR. Use a `/32` for a single IPv4 address.",
         type: "string",
       },
       remoteHost: {
-        description: "Remote host to allow traffic out to",
+        description:
+          "Exact DNS hostname for HTTP or TLS egress through Istio. Use `remoteCidr` for a literal IP address.",
         type: "string",
       },
       remoteProtocol: {
         description:
-          "The protocol for this Allow entry. " +
-          "When using `remoteHost`, prefer `TLS` or `HTTP`; `TLS` is the default if omitted. " +
-          "For all other remotes, use `TCP` or `UDP` based on the connection type; `TCP` is the default if omitted. " +
-          "`UDP` cannot be combined with `remoteHost`.",
+          "Protocol for this allow rule. With `remoteHost`, use `TLS` (default) or `HTTP`. " +
+          "For other remotes, use `TCP` (default) or `UDP` where supported.",
         type: "string",
         enum: ["TLS", "HTTP", "TCP", "UDP"],
       },
@@ -360,9 +364,78 @@ const sso = {
     type: "object",
     required: ["clientId", "name"],
     properties: {
+      authservice: {
+        type: "object",
+        description: "Protect a tenant HTTP exposure with Authservice.",
+        required: ["host"],
+        properties: {
+          host: {
+            type: "object",
+            required: ["exposeHost"],
+            properties: {
+              exposeHost: {
+                type: "string",
+                minLength: 1,
+                description:
+                  "Host from spec.network.expose in this Package. In Ambient, overlapping network.allow ingress selectors must cover the protected Service's full selector.",
+              },
+              forwardToken: {
+                type: "boolean",
+                description:
+                  "Forward the validated Authservice token to the application. Disabled by default. The application must protect the token from logging and disclosure.",
+              },
+              excludedRoutes: {
+                type: "array",
+                description:
+                  "Explicit routes delegated to application authentication. Matching requests are publicly reachable before application authentication; an exclusion does not authenticate the caller.",
+                items: {
+                  type: "object",
+                  required: ["name", "methods", "path"],
+                  "x-kubernetes-preserve-unknown-fields": true,
+                  properties: {
+                    name: {
+                      type: "string",
+                      minLength: 1,
+                      not: { pattern: unsafeExclusionName.source },
+                    },
+                    methods: {
+                      type: "array",
+                      minItems: 1,
+                      "x-kubernetes-list-type": "set",
+                      items: {
+                        type: "string",
+                        pattern: httpMethod.source,
+                      },
+                    },
+                    path: {
+                      type: "object",
+                      "x-kubernetes-preserve-unknown-fields": true,
+                      minProperties: 1,
+                      maxProperties: 1,
+                      description:
+                        "Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not participate in matching. Exact, prefix, and suffix start with /. Prefix and contains end with /.",
+                      properties: Object.fromEntries(
+                        Object.entries({
+                          exact: "^/",
+                          prefix: "^/(.*/)?$",
+                          suffix: "^/",
+                          contains: "/$",
+                        }).map(([kind, pattern]) => [
+                          kind,
+                          { type: "string", pattern, not: { pattern: unsafeExclusionPath.source } },
+                        ]),
+                      ),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       enableAuthserviceSelector: {
         description:
-          "Labels to match pods to automatically protect with authservice. Leave empty to disable authservice protection",
+          "Pod labels for selector-based Authservice protection. Omit when using authservice.host.exposeHost.",
         type: "object",
         additionalProperties: {
           type: "string",
@@ -509,7 +582,7 @@ const sso = {
       },
       redirectUris: {
         description:
-          "Valid URI pattern a browser can redirect to after a successful login. Simple wildcards are allowed. For example, a wildcard may follow the path prefix 'https://unicorns.uds.dev/'",
+          "Valid URI pattern a browser can redirect to after a successful login. For host Authservice clients, Core registers https://<exposed-host>/authservice/callback when this field is omitted. The first explicit URI overrides that default. Simple wildcards are allowed for other clients. For example, a wildcard may follow the path prefix 'https://unicorns.uds.dev/'",
         type: "array",
         items: {
           type: "string",

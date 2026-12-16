@@ -8,6 +8,40 @@ templates:
   - classification-banner.yaml
 
 tests:
+  - it: should preserve descriptive text with a dash separator in CSS-only banners
+    set:
+      classificationBanners:
+        - text: "UNCLASSIFIED - Demo environment"
+          cssOnly: true
+          enabledHosts:
+            - app.uds.test
+    asserts:
+      - matchRegex:
+          path: spec.configPatches[1].patch.value.typed_config.inlineCode
+          pattern: 'classification = "UNCLASSIFIED - Demo environment",'
+
+  - it: should preserve descriptive text with a dash separator in legacy banners
+    set:
+      classificationBanner:
+        text: "UNCLASSIFIED - Demo environment"
+        enabledHosts:
+          - app.uds.test
+    asserts:
+      - matchRegex:
+          path: spec.configPatches[1].patch.value.typed_config.inlineCode
+          pattern: 'classification = "UNCLASSIFIED - Demo environment",'
+
+  - it: should preserve classification control markings verbatim
+    set:
+      classificationBanners:
+        - text: "TOP SECRET//SCI//NOFORN"
+          enabledHosts:
+            - app.uds.test
+    asserts:
+      - matchRegex:
+          path: spec.configPatches[1].patch.value.typed_config.inlineCode
+          pattern: 'classification = "TOP SECRET//SCI//NOFORN",'
+
   - it: should not render without enabled hosts
     asserts:
       - hasDocuments:

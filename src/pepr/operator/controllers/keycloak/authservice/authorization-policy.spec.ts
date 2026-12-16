@@ -14,10 +14,11 @@ import { PROMETHEUS_PRINCIPAL } from "../../utils";
 import {
   authNRequestAuthentication,
   authserviceAuthorizationPolicy,
-  computeMonitorExemptions,
   jwtAuthZAuthorizationPolicy,
   UDSConfig,
 } from "./authorization-policy";
+
+import { computeMonitorExemptions } from "../../monitoring/monitor-exemptions";
 
 // Patch UDSConfig for deterministic output
 beforeAll(() => {

@@ -22,6 +22,24 @@ meshConfig:
       envoyExtAuthzGrpc:
         service: "authservice.authservice.svc.cluster.local"
         port: "10003"
+    # Allowlisted fields only: URLs and arbitrary request headers can contain credentials.
+    - name: uds-safe-request-logs
+      envoyFileAccessLog:
+        path: /dev/stdout
+        logFormat:
+          labels:
+            timestamp: "%START_TIME%"
+            host: "%DYNAMIC_METADATA(uds.host_auth:host)%"
+            method: "%DYNAMIC_METADATA(uds.host_auth:method)%"
+            route: "%ROUTE_NAME%"
+            channel: "%DYNAMIC_METADATA(uds.host_auth:channel)%"
+            exception: "%DYNAMIC_METADATA(uds.host_auth:rule)%"
+            status: "%RESPONSE_CODE%"
+            flags: "%RESPONSE_FLAGS%"
+            downstream_remote_address: "%DOWNSTREAM_REMOTE_ADDRESS%"
+            duration_ms: "%DURATION%"
+            bytes_received: "%BYTES_RECEIVED%"
+            bytes_sent: "%BYTES_SENT%"
   outboundTrafficPolicy:
     mode: "ALLOW_ANY"
 

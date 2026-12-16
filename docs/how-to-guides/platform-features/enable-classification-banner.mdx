@@ -78,7 +78,7 @@ The `classificationBanners` array configures one or more banners. UDS Core conti
    | `SAMPLE BANNER`   | Black (demo placeholder) |
 
    > [!TIP]
-   > The `text` field also supports additional markings appended with `//` (for example, `SECRET//NOFORN`). The banner color is determined by the base classification level.
+   > Use `//` in the `text` field for additional classification markings (for example, `SECRET//NOFORN`), or ` - ` for descriptive text (for example, `UNCLASSIFIED - Demo environment`). The banner displays the text exactly as you enter it, including the separator. Descriptive text does not change the classification color.
 
    > [!TIP]
    > Host values support Helm templating. Use `{{ .Values.adminDomain }}` for hosts on the admin gateway and `{{ .Values.domain }}` for tenant-facing applications.
