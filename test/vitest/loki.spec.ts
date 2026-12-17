@@ -166,13 +166,13 @@ describe("Loki Tests", () => {
   }, 65000);
 
   const podLabelQueries = {
-    namespace: '{collector="vector", namespace=~".+"}',
-    app: '{collector="vector", namespace=~".+", app=~".+"}',
-    job: '{collector="vector", namespace=~".+", job=~".+/.+"}',
-    container: '{collector="vector", namespace=~".+", container=~".+"}',
-    component: '{collector="vector", namespace=~".+", component=~".+"}',
-    host: '{collector="vector", namespace=~".+", host=~".+"}',
-    filename: '{collector="vector", namespace=~".+", filename=~".+"}',
+    namespace: '{collector="vector", namespace="loki"}',
+    app: '{collector="vector", namespace="loki", app=~".+"}',
+    job: '{collector="vector", namespace="loki", job=~".+/.+"}',
+    container: '{collector="vector", namespace="loki", container=~".+"}',
+    component: '{collector="vector", namespace="loki", component=~".+"}',
+    host: '{collector="vector", namespace="loki", host=~".+"}',
+    filename: '{collector="vector", namespace="loki", filename=~".+"}',
   };
 
   test.each(Object.entries(podLabelQueries))(
