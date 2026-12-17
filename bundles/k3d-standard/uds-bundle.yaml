@@ -59,6 +59,10 @@ packages:
               description: "Memory requests for the pepr watcher pod"
               path: "watcher.resources.requests.memory"
               default: "256Mi"
+            - name: PEPR_WATCHER_MEMORY_LIMIT
+              description: "Memory limit for the pepr watcher pod"
+              path: "watcher.resources.limits.memory"
+              default: "1536Mi"
             - name: PEPR_ADMISSION_MEMORY_REQUEST
               description: "Memory requests for the pepr admission pods"
               path: "admission.resources.requests.memory"
