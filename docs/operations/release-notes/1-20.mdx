@@ -20,7 +20,7 @@ Check whether your applications use PAR, your log pipeline depends on the previo
 | --- | --- | --- |
 | [Keycloak PAR is opt-in](https://github.com/defenseunicorns/uds-core/pull/3173) | Keycloak disables PAR in all realms, omits the endpoint from OpenID Connect discovery, and returns HTTP `404` for requests to it. | If your clients require PAR, [set the override before upgrading](#pre-upgrade-steps). |
 | [Tenant gateway access logs use a new JSON format](https://github.com/defenseunicorns/uds-core/pull/3279) | Logs omit raw URLs and arbitrary request headers on every tenant hostname, even if you do not enable host-based Authservice. | Update downstream parsers, queries, and alerts that depend on the old format or omitted fields. For client IP checks, use `downstream_remote_address`. |
-| [Identity Config rejects custom protocol mappers that target `nonce`](https://github.com/defenseunicorns/uds-core/pull/3323) | Keycloak already ignored these assignments when issuing tokens. The UDS client policy now rejects them during client or mapper validation. | If a client governed by the UDS client policy has an affected mapper, [remove it before upgrading](#manual-realm-changes-identity-config-035). Otherwise, no action is required. |
+| [Identity Config rejects custom protocol mappers that target `nonce`](https://github.com/defenseunicorns/uds-core/pull/3323) | Keycloak already ignored these assignments when issuing tokens. The UDS client policy now rejects them during client or mapper validation. | If a client governed by the UDS client policy has an affected mapper, remove it before upgrading. Standard OpenID Connect use of `nonce` requires no changes. |
 
 ## Notable features
 
@@ -105,22 +105,6 @@ UDS Core includes UDS Identity Config [0.35.0](https://github.com/defenseunicorn
 
 - **Keycloak client policy:** The policy now uses Keycloak's list of protected token claims. This fixes a regression that blocked the protocol mapper Mattermost uses to preserve existing account associations. [Identity Config #988](https://github.com/defenseunicorns/uds-identity-config/pull/988)
 - **Live password feedback:** The Keycloak theme shows password requirement feedback as users type. This change first shipped in [Identity Config 0.34.0](https://github.com/defenseunicorns/uds-identity-config/releases/tag/v0.34.0).
-
-#### Manual realm changes (Identity Config 0.35)
-
-Complete these steps before upgrading only if you configure custom protocol mappers for clients governed by the UDS client policy. Standard OpenID Connect use of `nonce` does not require any changes.
-
-<Steps>
-
-1. **Check for mappers that target `nonce`**
-
-   Review custom protocol mappers on the affected Keycloak clients. For clients managed by a `Package`, check `spec.sso[].protocolMappers` in the manifest for a `claim.name` that targets `nonce`.
-
-2. **Remove affected mappers from their source configuration**
-
-   Remove only the mappers that target `nonce`. If a manifest or realm configuration manages a mapper, remove it there and apply the change before upgrading. Keycloak supplies its own `nonce` when the authentication flow requires it.
-
-</Steps>
 
 ### Post-upgrade verification
 
