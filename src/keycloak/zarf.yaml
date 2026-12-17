@@ -36,7 +36,7 @@ components:
           - "values/upstream-values.yaml"
     images:
       - quay.io/keycloak/keycloak:26.8.3
-      - ghcr.io/defenseunicorns/uds/identity-config:0.34.0
+      - ghcr.io/defenseunicorns/uds/identity-config:0.35.0
 
   - name: keycloak
     required: true
@@ -50,4 +50,4 @@ components:
           - "values/unicorn-values.yaml"
     images:
       - cgr.dev/defenseunicorns.com/keycloak-fips:v26.8.3
-      - ghcr.io/defenseunicorns/uds/identity-config:0.34.0
+      - ghcr.io/defenseunicorns/uds/identity-config:0.35.0
