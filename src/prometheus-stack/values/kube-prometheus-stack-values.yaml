@@ -82,6 +82,9 @@ prometheus-node-exporter:
   podAnnotations:
     cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
 prometheusOperator:
+  # Helm can remove the operator before it clears the workload status finalizers.
+  featureGates:
+    StatusForConfigurationResources: false
   kubeletEndpointsEnabled: true
   kubeletEndpointSliceEnabled: true
   # Kubelet healthprobes on FIPS nodes fail when this is set to 1.3

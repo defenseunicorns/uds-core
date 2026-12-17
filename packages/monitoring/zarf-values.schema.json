@@ -6452,7 +6452,11 @@
                   "type": "array"
                 },
                 "featureGates": {
-                  "properties": {},
+                  "properties": {
+                    "StatusForConfigurationResources": {
+                      "type": "boolean"
+                    }
+                  },
                   "type": "object"
                 },
                 "fullnameOverride": {
