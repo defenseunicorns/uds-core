@@ -48,8 +48,8 @@
     "format:check": "eslint \"**/*.ts\" && prettier --check \"**/*.ts\""
   },
   "dependencies": {
-    "kubernetes-fluent-client": "3.12.8",
-    "pepr": "2.0.9"
+    "kubernetes-fluent-client": "3.12.9",
+    "pepr": "2.1.0"
   },
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
