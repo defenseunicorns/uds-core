@@ -1,6 +1,6 @@
 ---
 title: UDS Core 1.20
-description: UDS Core 1.20 makes Keycloak pushed authorization requests opt-in, adds tenant-host Authservice protection, and updates Istio to 1.32.1.
+description: UDS Core 1.20 makes Keycloak pushed authorization requests opt-in, adds tenant-host Authservice protection, and changes the tenant gateway access log format.
 sidebar:
   order: 3.975
 ---
@@ -14,12 +14,13 @@ UDS Core 1.20.0 disables Keycloak Pushed Authorization Requests (PAR) by default
 
 ## ⚠ Breaking changes
 
-Check whether your applications use PAR or your log pipeline depends on the previous tenant gateway format.
+Check whether your applications use PAR, your log pipeline depends on the previous tenant gateway format, or your managed Keycloak clients use custom protocol mappers.
 
 | Change | Impact | Action required |
 | --- | --- | --- |
 | [Keycloak PAR is opt-in](https://github.com/defenseunicorns/uds-core/pull/3173) | Keycloak disables PAR in all realms, omits the endpoint from OpenID Connect discovery, and returns HTTP `404` for requests to it. | If your clients require PAR, [set the override before upgrading](#pre-upgrade-steps). |
 | [Tenant gateway access logs use a new JSON format](https://github.com/defenseunicorns/uds-core/pull/3279) | Logs omit raw URLs and arbitrary request headers on every tenant hostname, even if you do not enable host-based Authservice. | Update downstream parsers, queries, and alerts that depend on the old format or omitted fields. For client IP checks, use `downstream_remote_address`. |
+| [Identity Config rejects custom protocol mappers that target `nonce`](https://github.com/defenseunicorns/uds-core/pull/3323) | Keycloak already ignored these assignments when issuing tokens. The UDS client policy now rejects them during client or mapper validation. | If a client governed by the UDS client policy has an affected mapper, [remove it before upgrading](#manual-realm-changes-identity-config-035). Otherwise, no action is required. |
 
 ## Notable features
 
@@ -29,6 +30,13 @@ This release expands application authentication options and improves classificat
 - **OpenID Connect backchannel logout:** Set `backchannel.logout.url` on a `Package` SSO client so Keycloak can notify your application when a user logs out. See [Register and customize SSO clients](/how-to-guides/identity-and-authorization/register-and-customize-sso-clients/#steps).
 - **Classification banners:** Add descriptive text after a classification label with ` - `, as in `UNCLASSIFIED - Demo environment`, without changing the classification color. See [Enable the classification banner](/how-to-guides/platform-features/enable-classification-banner/).
 - **Local demo downloads:** When you pull a newer `k3d-core-slim-dev` package, Zarf can reuse unchanged checkpoint layers from its local cache. The deploy command is unchanged. [#3299](https://github.com/defenseunicorns/uds-core/pull/3299)
+
+## Notable fixes
+
+This release fixes a monitoring uninstall hang and raises the memory limit for local development bundles.
+
+- **Prometheus stack uninstall:** UDS Core disables `StatusForConfigurationResources` so Helm does not wait indefinitely for finalizers after it removes the Prometheus Operator. [#3316](https://github.com/defenseunicorns/uds-core/pull/3316)
+- **Pepr watcher memory:** The `k3d-standard` and `k3d-standard-next` bundles now default to a `1536Mi` watcher memory limit. [#3317](https://github.com/defenseunicorns/uds-core/pull/3317), [#3318](https://github.com/defenseunicorns/uds-core/pull/3318)
 
 ## Dependency updates
 
@@ -49,13 +57,13 @@ The table shows changes from UDS Core 1.19.0. The Loki application remains at 3.
 | Memcached (Loki, upstream) | 1.6.45 | [1.6.46](https://github.com/memcached/memcached/wiki/ReleaseNotes1646) |
 | Memcached (Loki, Unicorn) | 1.6.46 | [1.6.47](https://github.com/memcached/memcached/wiki/ReleaseNotes1647) |
 | NGINX (Loki gateway, Unicorn) | 1.31.10 | [1.31.11](https://github.com/nginx/nginx/releases/tag/release-1.31.11) |
-| Pepr | 2.0.7 | [2.0.9](https://github.com/defenseunicorns/pepr/releases/tag/v2.0.9) |
+| Pepr | 2.0.7 | [2.1.0](https://github.com/defenseunicorns/pepr/releases/tag/v2.1.0) |
 | Prometheus | 3.16.0 | [3.17.0](https://github.com/prometheus/prometheus/releases/tag/v3.17.0) |
 | Prometheus Blackbox Exporter Helm chart | 12.0.0 | [12.1.1](https://github.com/prometheus-community/helm-charts/releases/tag/prometheus-blackbox-exporter-12.1.1) |
 | Prometheus Operator and Config Reloader | 0.95.2 | [0.96.0](https://github.com/prometheus-operator/prometheus-operator/releases/tag/v0.96.0) |
 | prometheus-operator-crds Helm chart | 33.0.2 | [34.0.0](https://github.com/prometheus-community/helm-charts/releases/tag/prometheus-operator-crds-34.0.0) |
 | Prometheus webhook certificate generator (Unicorn) | 1.15.17 | 1.15.20 |
-| UDS Identity Config | 0.33.0 | [0.34.0](https://github.com/defenseunicorns/uds-identity-config/releases/tag/v0.34.0) |
+| UDS Identity Config | 0.33.0 | [0.35.0](https://github.com/defenseunicorns/uds-identity-config/releases/tag/v0.35.0) |
 | UDS Portal and Helm chart | 0.6.3 | [0.6.4](https://github.com/defenseunicorns/uds-portal/releases/tag/v0.6.4) |
 | Vector and Helm chart | 0.61.0 | [0.63.0](https://vector.dev/releases/0.63.0/) |
 
@@ -91,9 +99,28 @@ Follow the checks that apply to your deployment.
 
 </Steps>
 
-### Identity Config updates (0.34)
+### Identity Config updates (0.35)
 
-UDS Identity Config [0.34.0](https://github.com/defenseunicorns/uds-identity-config/releases/tag/v0.34.0) adds live password feedback to the Keycloak theme. The Identity Config release notes do not list any manual realm changes.
+UDS Core includes UDS Identity Config [0.35.0](https://github.com/defenseunicorns/uds-identity-config/releases/tag/v0.35.0), which includes these changes since 0.33.0:
+
+- **Keycloak client policy:** The policy now uses Keycloak's list of protected token claims. This fixes a regression that blocked the protocol mapper Mattermost uses to preserve existing account associations. [Identity Config #988](https://github.com/defenseunicorns/uds-identity-config/pull/988)
+- **Live password feedback:** The Keycloak theme shows password requirement feedback as users type. This change first shipped in [Identity Config 0.34.0](https://github.com/defenseunicorns/uds-identity-config/releases/tag/v0.34.0).
+
+#### Manual realm changes (Identity Config 0.35)
+
+Complete these steps before upgrading only if you configure custom protocol mappers for clients governed by the UDS client policy. Standard OpenID Connect use of `nonce` does not require any changes.
+
+<Steps>
+
+1. **Check for mappers that target `nonce`**
+
+   Review custom protocol mappers on the affected Keycloak clients. For clients managed by a `Package`, check `spec.sso[].protocolMappers` in the manifest for a `claim.name` that targets `nonce`.
+
+2. **Remove affected mappers from their source configuration**
+
+   Remove only the mappers that target `nonce`. If a manifest or realm configuration manages a mapper, remove it there and apply the change before upgrading. Keycloak supplies its own `nonce` when the authentication flow requires it.
+
+</Steps>
 
 ### Post-upgrade verification
 
@@ -118,6 +145,6 @@ If you use any of the configurations below, verify their behavior after upgradin
 ## Related documentation
 
 - [Upgrade Overview](/operations/upgrades/overview/) - general upgrade procedures and checklists
-- [UDS Core 1.20.0 changelog](https://github.com/defenseunicorns/uds-core/blob/main/CHANGELOG.md#1200-2026-12-16) - all Core release entries
-- [UDS Identity Config 0.34.0 changelog](https://github.com/defenseunicorns/uds-identity-config/blob/v0.34.0/CHANGELOG.md#0340-2026-12-15) - identity changes included with Core
+- [UDS Core 1.20.0 changelog](https://github.com/defenseunicorns/uds-core/blob/main/CHANGELOG.md#1200-2026-12-17) - all Core release entries
+- [UDS Identity Config 0.35.0 changelog](https://github.com/defenseunicorns/uds-identity-config/blob/v0.35.0/CHANGELOG.md#0350-2026-12-17) - identity changes included with Core
 - [Full diff (1.19.0...1.20.0)](https://github.com/defenseunicorns/uds-core/compare/v1.19.0...v1.20.0) - all changes since 1.19.0
