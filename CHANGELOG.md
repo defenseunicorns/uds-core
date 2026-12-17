@@ -5,6 +5,54 @@ All notable changes to this project will be documented in this file.
 > [!IMPORTANT]
 > This changelog only tracks changes across minor versions and is automatically generated, ensuring all commits are captured. The [GitHub Releases](https://github.com/defenseunicorns/uds-core/releases) provide a summary of changes for each release and list all patch releases as well.
 
+## [1.20.0](https://github.com/defenseunicorns/uds-core/compare/v1.19.0...v1.20.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **keycloak:** Keycloak PAR is disabled by default for all realms. Deployments using PAR must set `keycloak.keycloak.allowPushedAuthorizationRequests: true` in Zarf values, or `allowPushedAuthorizationRequests: true` in direct Helm values. Changing this setting restarts Keycloak.
+
+### Features
+
+* add backchannel.logout.url to allowed keycloak attributes ([#3262](https://github.com/defenseunicorns/uds-core/issues/3262)) ([104571d](https://github.com/defenseunicorns/uds-core/commit/104571d3bfc97d54324be3d103015d340799c0ae))
+* **keycloak:** make PAR access opt-in ([e7462dc](https://github.com/defenseunicorns/uds-core/commit/e7462dca3c87e17b0a1ab6f2b707693d51cc60f5))
+* protect tenant hosts with Authservice and native-auth exceptions ([#3279](https://github.com/defenseunicorns/uds-core/issues/3279)) ([94d8717](https://github.com/defenseunicorns/uds-core/commit/94d8717e3dc8b8a7ac558cb079415d011ec9ee61))
+
+
+### Bug Fixes
+
+* allow descriptive text after classification banner labels ([#3283](https://github.com/defenseunicorns/uds-core/issues/3283)) ([2b4fbd9](https://github.com/defenseunicorns/uds-core/commit/2b4fbd9289d0d3f958c7ee23252965aa42a997eb))
+* **ci:** bind k3d HTTPS to localhost on hosted runners ([#3304](https://github.com/defenseunicorns/uds-core/issues/3304)) ([ac02cff](https://github.com/defenseunicorns/uds-core/commit/ac02cffb5a8097de0fe58a5597e0397094218515))
+* **ci:** route native authentication tests through the tenant gateway ([#3302](https://github.com/defenseunicorns/uds-core/issues/3302)) ([3b0cfae](https://github.com/defenseunicorns/uds-core/commit/3b0cfae56c6ab819f90c3dc108827efa4588062d))
+* **dev:** raise the Pepr watcher memory limit for k3d-standard-next ([#3318](https://github.com/defenseunicorns/uds-core/issues/3318)) ([04f3447](https://github.com/defenseunicorns/uds-core/commit/04f3447a8be4219ad77fa34ca426ca2498088f0c))
+* **dev:** raise the Pepr watcher memory limit for legacy k3d-standard ([#3317](https://github.com/defenseunicorns/uds-core/issues/3317)) ([7b5dabd](https://github.com/defenseunicorns/uds-core/commit/7b5dabd442473c60bdd267beec09e355780df068))
+* **docs:** use inline code and update CRD descriptions ([#3298](https://github.com/defenseunicorns/uds-core/issues/3298)) ([b6b1628](https://github.com/defenseunicorns/uds-core/commit/b6b1628c4a2327b419bb1980092d3e9d2565717f))
+* **monitoring:** prevent Prometheus stack uninstall from hanging ([#3316](https://github.com/defenseunicorns/uds-core/issues/3316)) ([2617d8f](https://github.com/defenseunicorns/uds-core/commit/2617d8fda7bc69a408b38127cae81e74bc59d73e))
+
+
+### Miscellaneous
+
+* **deps:** update envoy-gateway to v1.10.1 ([#3300](https://github.com/defenseunicorns/uds-core/issues/3300)) ([7faf535](https://github.com/defenseunicorns/uds-core/commit/7faf53514f532a456610057fa09034a51222110a))
+* **deps:** update grafana ([#3276](https://github.com/defenseunicorns/uds-core/issues/3276)) ([aec1263](https://github.com/defenseunicorns/uds-core/commit/aec1263c5365215f698631f1efa546824c2aa8e1))
+* **deps:** update istio to v1.32.1 ([#3277](https://github.com/defenseunicorns/uds-core/issues/3277)) ([345ead6](https://github.com/defenseunicorns/uds-core/commit/345ead688f5c3ee3ed63993c7c20f6c1ae00b7cc))
+* **deps:** update k3s test matrix ([#3301](https://github.com/defenseunicorns/uds-core/issues/3301)) ([2cbadd1](https://github.com/defenseunicorns/uds-core/commit/2cbadd1f2054f68f98e5806da0c503d8c75f80a5))
+* **deps:** update keycloak ([#3306](https://github.com/defenseunicorns/uds-core/issues/3306)) ([3808aa8](https://github.com/defenseunicorns/uds-core/commit/3808aa8fc7c92a39d54966e13075536a8268243c))
+* **deps:** update keycloak to v0.35.0 ([#3323](https://github.com/defenseunicorns/uds-core/issues/3323)) ([295fe99](https://github.com/defenseunicorns/uds-core/commit/295fe9920b602e4ff0e7d1e81d446f9fcddbe2da))
+* **deps:** update loki ([#3278](https://github.com/defenseunicorns/uds-core/issues/3278)) ([5f03147](https://github.com/defenseunicorns/uds-core/commit/5f03147894caa44ecb9e1b3c31ef8727c05269d0))
+* **deps:** update pepr ([#3258](https://github.com/defenseunicorns/uds-core/issues/3258)) ([48e8f1f](https://github.com/defenseunicorns/uds-core/commit/48e8f1fb0146711afd66be89a5e9f448b0aadd8e))
+* **deps:** update pepr ([#3322](https://github.com/defenseunicorns/uds-core/issues/3322)) ([3f0bf84](https://github.com/defenseunicorns/uds-core/commit/3f0bf849e8efbbf2fd2a1729973de1b2ec52b818))
+* **deps:** update portal to v0.6.4 ([#3310](https://github.com/defenseunicorns/uds-core/issues/3310)) ([026c8b8](https://github.com/defenseunicorns/uds-core/commit/026c8b8487d2079077678e81e157db94a4ab7330))
+* **deps:** update prometheus-stack ([#3271](https://github.com/defenseunicorns/uds-core/issues/3271)) ([e768048](https://github.com/defenseunicorns/uds-core/commit/e768048b7c29a34ca3d89f638a41742f1f933c4e))
+* **deps:** update support-deps ([#3269](https://github.com/defenseunicorns/uds-core/issues/3269)) ([340bc0b](https://github.com/defenseunicorns/uds-core/commit/340bc0badb810c3356eb66721071b4ac9a0eb4e1))
+* **deps:** update vector to v0.63.0 ([#3235](https://github.com/defenseunicorns/uds-core/issues/3235)) ([b873391](https://github.com/defenseunicorns/uds-core/commit/b87339140ca088e0a9dc94f9f164bebf0b9c012f))
+* split up k3d-core-slim-dev for OCI layer caching ([#3299](https://github.com/defenseunicorns/uds-core/issues/3299)) ([a4d150a](https://github.com/defenseunicorns/uds-core/commit/a4d150a22bdac8b63e58130da7ee45f2bd062703))
+
+
+### Documentation
+
+* add UDS Core 1.20 release notes ([#3315](https://github.com/defenseunicorns/uds-core/issues/3315)) ([7ec720b](https://github.com/defenseunicorns/uds-core/commit/7ec720b552e4d1f560d64bbe0bf910b8213a1163))
+* update v1.20.0 release notes ([#3324](https://github.com/defenseunicorns/uds-core/issues/3324)) ([c37d8f2](https://github.com/defenseunicorns/uds-core/commit/c37d8f212cb4c20c64f807db1bcd0a935d79224b))
+
 ## [1.19.0](https://github.com/defenseunicorns/uds-core/compare/v1.18.0...v1.19.0) (2026-12-08)
 
 
