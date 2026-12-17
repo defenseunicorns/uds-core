@@ -4,13 +4,18 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Phase, Protocol, UDSPackage } from "../../../crd";
 import { KeycloakClientMode } from "../../config/types";
 
 const mockFetch = vi.fn();
 const mockK8sGet = vi.fn();
+const mockK8sApply = vi.fn();
+
+vi.mock("../../../reconcilers", () => ({ updateStatus: vi.fn() }));
 
 vi.mock("pepr", () => ({
   K8s: () => ({
+    Apply: mockK8sApply,
     InNamespace: () => ({
       Get: mockK8sGet,
     }),
@@ -37,8 +42,10 @@ vi.mock("fs", () => ({
 
 import fs from "fs";
 import { UDSConfig } from "../../config/config";
+import { keycloak } from "../client-sync";
 import {
   credentialsCreate,
+  credentialsCreateOrUpdate,
   credentialsDelete,
   credentialsGet,
   credentialsGetAccessToken,
@@ -66,6 +73,242 @@ function okTokenResponse(token: string) {
 function errorResponse(status: number, statusText: string) {
   return { ok: false, status, statusText, data: { error: statusText } };
 }
+
+describe("existing Mattermost client with a legacy subject mapper", () => {
+  const mapper = {
+    name: "mattermostid-sub",
+    protocol: Protocol.OpenidConnect,
+    protocolMapper: "oidc-usermodel-attribute-mapper",
+    consentRequired: false,
+    config: {
+      "introspection.token.claim": "true",
+      "userinfo.token.claim": "true",
+      "user.attribute": "mattermostid",
+      "id.token.claim": "true",
+      "lightweight.claim": "true",
+      "access.token.claim": "true",
+      "claim.name": "sub",
+      "jsonType.label": "String",
+    },
+  };
+  const sso = {
+    name: "Mattermost Login",
+    clientId: "uds-swf-mattermost-openid",
+    defaultClientScopes: ["openid", "profile", "email"],
+    redirectUris: ["https://chat.uds.dev/*"],
+    enabled: true,
+    alwaysDisplayInConsole: false,
+    standardFlowEnabled: true,
+    serviceAccountsEnabled: false,
+    publicClient: false,
+    protocolMappers: [mapper],
+  };
+  const client = {
+    ...sso,
+    attributes: { "uds.core.groups": "", "logout.confirmation.enabled": "true" },
+  };
+  const existing = {
+    id: "legacy-client-uuid",
+    name: "Mattermost Login",
+    clientId: "uds-swf-mattermost-openid",
+    protocol: "openid-connect",
+    enabled: true,
+    alwaysDisplayInConsole: false,
+    standardFlowEnabled: true,
+    serviceAccountsEnabled: false,
+    publicClient: false,
+    secret: "existing-client-secret",
+    defaultClientScopes: ["email", "openid", "profile"],
+    redirectUris: ["https://chat.uds.dev/*"],
+    attributes: { "created-by": "uds-operator", "logout.confirmation.enabled": "true" },
+    protocolMappers: [
+      {
+        id: "mapper-uuid",
+        name: "mattermostid-sub",
+        protocol: "openid-connect",
+        protocolMapper: "oidc-usermodel-attribute-mapper",
+        config: { ...mapper.config },
+      },
+    ],
+  };
+  const mattermostSso = {
+    ...sso,
+    secretConfig: {
+      name: "mattermost-sso",
+      template: { MM_OPENIDSETTINGS_SECRET: "clientField(secret)" },
+    },
+  };
+  const ok = { ok: true, status: 200, statusText: "OK" };
+
+  function mattermostPackage(defaultClientScopes = mattermostSso.defaultClientScopes): UDSPackage {
+    return {
+      apiVersion: "uds.dev/v1alpha1",
+      kind: "Package",
+      metadata: {
+        name: "mattermost",
+        namespace: "mattermost",
+        uid: "mattermost-package",
+        generation: 1,
+      },
+      spec: { sso: [{ ...mattermostSso, defaultClientScopes }] },
+      status: { phase: Phase.Ready, observedGeneration: 1, ssoClients: [sso.clientId] },
+    };
+  }
+
+  function mockStoredClient(stored: Partial<typeof existing> = existing) {
+    mockFetch.mockImplementation(async (_url, { method }) =>
+      method === "GET"
+        ? { ...ok, data: [{ ...stored }] }
+        : errorResponse(400, "Protected token claim"),
+    );
+  }
+
+  function adminMethods() {
+    return mockFetch.mock.calls
+      .filter(([url]) => url.includes("/admin/realms/uds/clients"))
+      .map(([, options]) => options.method);
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFetch.mockReset();
+    resetCachedToken();
+    UDSConfig.keycloakClientMode = KeycloakClientMode.SIGNED_JWT;
+    mockFetch.mockResolvedValueOnce(okTokenResponse(makeJwt(Math.floor(Date.now() / 1000) + 3600)));
+  });
+
+  it.each([
+    { name: "default scopes", scopes: ["openid", "profile", "email"] },
+    { name: "a repeated scope", scopes: ["openid", "profile", "email", "email"] },
+  ])("reuses an unchanged client and its secret with $name", async ({ scopes }) => {
+    mockStoredClient();
+
+    await expect(keycloak(mattermostPackage(scopes))).resolves.toEqual(
+      new Map([[existing.clientId, existing]]),
+    );
+
+    expect(adminMethods()).toEqual(["GET"]);
+    expect(mockK8sApply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ name: "mattermost-sso", namespace: "mattermost" }),
+        data: { MM_OPENIDSETTINGS_SECRET: Buffer.from(existing.secret).toString("base64") },
+      }),
+    );
+  });
+
+  it("requires the existing client to be recorded in the requesting Package status", async () => {
+    mockStoredClient();
+    const pkg = mattermostPackage();
+    delete pkg.status;
+
+    await expect(keycloak(pkg)).rejects.toThrow("400");
+
+    expect(adminMethods()).toContain("PUT");
+    expect(mockK8sApply).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "", "**********"])(
+    "fails before applying the Kubernetes Secret when Keycloak returns secret %j",
+    async secret => {
+      mockStoredClient({ ...existing, secret });
+
+      await expect(keycloak(mattermostPackage())).rejects.toThrow(
+        "Keycloak did not return a usable client secret for uds-swf-mattermost-openid",
+      );
+
+      expect(mockK8sApply).not.toHaveBeenCalled();
+      expect(adminMethods()).toEqual(["GET", "GET"]);
+    },
+  );
+
+  it.each([
+    {
+      field: "redirect URI",
+      requested: { ...client, redirectUris: ["https://other.uds.dev/*"] },
+      stored: existing,
+    },
+    {
+      field: "default scope",
+      requested: { ...client, defaultClientScopes: ["openid", "profile"] },
+      stored: existing,
+    },
+    {
+      field: "group restriction",
+      requested: client,
+      stored: {
+        ...existing,
+        attributes: { ...existing.attributes, "uds.core.groups": '{"anyOf":["team"]}' },
+      },
+    },
+    {
+      field: "requested mapper",
+      requested: {
+        ...client,
+        protocolMappers: [{ ...mapper, config: { ...mapper.config, "user.attribute": "other" } }],
+      },
+      stored: existing,
+    },
+    {
+      field: "stored mapper",
+      requested: client,
+      stored: {
+        ...existing,
+        protocolMappers: [
+          {
+            ...existing.protocolMappers[0],
+            config: { ...mapper.config, "id.token.claim": "false" },
+          },
+        ],
+      },
+    },
+    {
+      field: "owner",
+      requested: client,
+      stored: {
+        ...existing,
+        attributes: { ...existing.attributes, "created-by": "uds-fleet-admin" },
+      },
+    },
+    {
+      field: "client ID",
+      requested: { ...client, clientId: "other-client" },
+      stored: { ...existing, clientId: "other-client" },
+    },
+  ])("still sends the requested update when the $field differs", async ({ requested, stored }) => {
+    mockStoredClient(stored);
+
+    await expect(credentialsCreateOrUpdate(requested, true)).rejects.toThrow("400");
+
+    expect(adminMethods()).toEqual(["GET", "GET", "PUT"]);
+    expect(JSON.parse(mockFetch.mock.calls.at(-1)![1].body)).toEqual(requested);
+  });
+
+  it("still sends a create through Keycloak validation if the previously synced client is missing", async () => {
+    mockFetch
+      .mockResolvedValueOnce({ ...ok, data: [] })
+      .mockResolvedValueOnce(errorResponse(400, "Protected token claim"));
+
+    await expect(credentialsCreateOrUpdate(client, true)).rejects.toThrow("400");
+
+    expect(adminMethods()).toEqual(["GET", "POST"]);
+    expect(JSON.parse(mockFetch.mock.calls.at(-1)![1].body)).toEqual(client);
+  });
+
+  it("sends an explicit request to remove the legacy mapper", async () => {
+    const requested = { ...client, protocolMappers: [] };
+    const updated = { ...existing, protocolMappers: [] };
+    mockFetch
+      .mockResolvedValueOnce({ ...ok, data: [existing] })
+      .mockResolvedValueOnce({ ...ok, data: [existing] })
+      .mockResolvedValueOnce({ ok: true, status: 204, statusText: "No Content" })
+      .mockResolvedValueOnce({ ...ok, data: [updated] });
+
+    await expect(credentialsCreateOrUpdate(requested, true)).resolves.toEqual(updated);
+
+    expect(adminMethods()).toEqual(["GET", "GET", "PUT", "GET"]);
+    expect(JSON.parse(mockFetch.mock.calls.at(-2)![1].body)).toEqual(requested);
+  });
+});
 
 describe("parseKeycloakToken", () => {
   it("should parse a valid JWT payload", () => {

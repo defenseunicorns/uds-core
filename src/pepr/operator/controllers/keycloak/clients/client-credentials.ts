@@ -4,6 +4,7 @@
  */
 
 import fs from "fs";
+import { isDeepStrictEqual } from "node:util";
 import { fetch, K8s, kind } from "pepr";
 import { UDSConfig } from "../../config/config";
 import { KeycloakClientMode } from "../../config/types";
@@ -26,6 +27,7 @@ const clientsAdminUrl = `${baseUrl}/admin/realms/uds/clients`;
 const clientCredentialsUrl = `${baseUrl}/realms/uds/protocol/openid-connect/token`;
 const SECRET_NAMESPACE = "keycloak";
 const SECRET_NAME = "keycloak-client-secrets";
+const REDACTED_CLIENT_SECRET = "**********";
 export const UDS_OPERATOR_CLIENT_ID = "uds-operator";
 export const SA_TOKEN_PATH = "/var/run/secrets/keycloak/token";
 let cachedToken: string | null = null;
@@ -186,14 +188,33 @@ async function authenticatedFetch<T>(
   }
 }
 
-export async function credentialsCreateOrUpdate(client: Partial<Client>) {
+export async function credentialsCreateOrUpdate(
+  client: Partial<Client>,
+  previouslySyncedByPackage = false,
+) {
   log.info(`credentialsCreateOrUpdate: creating/updating client ${client.clientId}`);
-  const existingClient = await credentialsGet(client);
-  if (existingClient) {
-    return credentialsUpdate(client);
-  } else {
-    return credentialsCreate(client);
+  const existing = await credentialsGet(client);
+  if (!existing) return credentialsCreate(client);
+
+  // Skip rewriting the legacy mapper for a client this Package already synced.
+  if (
+    previouslySyncedByPackage &&
+    existing.id &&
+    existingMattermostClientMatches(client, existing)
+  ) {
+    if (
+      !existing.publicClient &&
+      (!existing.secret?.trim() || existing.secret === REDACTED_CLIENT_SECRET)
+    ) {
+      throw new Error(`Keycloak did not return a usable client secret for ${existing.clientId}`);
+    }
+    log.debug(
+      `credentialsCreateOrUpdate: reusing unchanged Mattermost client ${existing.clientId}`,
+    );
+    return existing;
   }
+
+  return credentialsUpdate(client);
 }
 
 export async function credentialsCreate(client: Partial<Client>) {
@@ -218,6 +239,67 @@ export async function credentialsGet(client: Partial<Client>) {
     headers: { "Content-Type": "application/json" },
   });
   return response.data[0];
+}
+
+const LEGACY_MATTERMOST_SUBJECT_CONFIG = {
+  "introspection.token.claim": "true",
+  "userinfo.token.claim": "true",
+  "user.attribute": "mattermostid",
+  "id.token.claim": "true",
+  "lightweight.claim": "true",
+  "access.token.claim": "true",
+  "claim.name": "sub",
+  "jsonType.label": "String",
+};
+
+function existingMattermostClientMatches(client: Partial<Client>, existing: ClientWithId): boolean {
+  const [requested] = client.protocolMappers ?? [];
+  const [stored] = existing.protocolMappers ?? [];
+  if (
+    client.clientId !== "uds-swf-mattermost-openid" ||
+    existing.attributes?.["created-by"] !== UDS_OPERATOR_CLIENT_ID ||
+    client.protocolMappers?.length !== 1 ||
+    existing.protocolMappers?.length !== 1 ||
+    requested?.name !== "mattermostid-sub" ||
+    requested.protocol !== "openid-connect" ||
+    requested.protocolMapper !== "oidc-usermodel-attribute-mapper" ||
+    !isDeepStrictEqual(requested.config, LEGACY_MATTERMOST_SUBJECT_CONFIG) ||
+    !stored ||
+    stored.name !== requested.name ||
+    stored.protocol !== requested.protocol ||
+    stored.protocolMapper !== requested.protocolMapper ||
+    (stored.consentRequired ?? false) !== (requested.consentRequired ?? false) ||
+    !isDeepStrictEqual(stored.config, requested.config)
+  ) {
+    return false;
+  }
+
+  const requestedKeys = Object.keys(client) as (keyof Client)[];
+  return requestedKeys.every(key => {
+    switch (key) {
+      case "protocolMappers":
+        // The mapper was compared above without Keycloak's generated ID.
+        return true;
+      case "attributes":
+        // Keycloak omits empty attributes, including the operator's empty group rule.
+        return Object.entries(client.attributes ?? {}).every(
+          ([name, value]) => (existing.attributes?.[name] ?? "") === value,
+        );
+      case "defaultClientScopes":
+      case "optionalClientScopes":
+      case "redirectUris":
+      case "webOrigins": {
+        const requestedValues = client[key];
+        const storedValues = existing[key];
+        // Keycloak stores scopes and URIs without ordering or duplicates.
+        if (Array.isArray(requestedValues) && Array.isArray(storedValues)) {
+          return isDeepStrictEqual(new Set(requestedValues), new Set(storedValues));
+        }
+        break;
+      }
+    }
+    return isDeepStrictEqual(client[key], existing[key]);
+  });
 }
 
 export async function credentialsUpdate(client: Partial<Client>) {

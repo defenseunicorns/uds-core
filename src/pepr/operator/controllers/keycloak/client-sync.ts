@@ -169,19 +169,21 @@ export async function syncClient({ secretConfig, ...clientReq }: Sso, pkg: UDSPa
     delete keycloakClient.fullScopeAllowed;
   }
   const pkgRef = `${pkg.metadata?.namespace}/${pkg.metadata?.name}`;
+  const ssoClients = pkg.status?.ssoClients ?? [];
+  // Kubernetes protects status separately from the requested SSO configuration.
+  const previouslySynced = ssoClients.includes(client.clientId);
 
   const syncedClient = await retryOnce(
-    () => credentialsCreateOrUpdate(keycloakClient),
+    () => credentialsCreateOrUpdate(keycloakClient, previouslySynced),
     `Failed to process Keycloak request for client '${client.clientId}', package ${pkgRef}`,
   );
 
   // Record successful syncs before later steps can fail, so deletion can clean up partial installs.
-  const ssoClients = pkg.status?.ssoClients ?? [];
   const authserviceClients = pkg.status?.authserviceClients ?? [];
   const recordAuthservice =
     (clientReq.authservice || clientReq.enableAuthserviceSelector) &&
     !authserviceClients.some(entry => entry.clientId === client.clientId);
-  if (!ssoClients.includes(client.clientId) || recordAuthservice) {
+  if (!previouslySynced || recordAuthservice) {
     const status = {
       ssoClients: [...new Set([...ssoClients, client.clientId])],
       ...(recordAuthservice && {

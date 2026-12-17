@@ -493,6 +493,7 @@ describe("syncClient secretConfig preservation", () => {
       const synced = await syncClient(sso, pkg);
       expect(clientCredentials.credentialsCreateOrUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ redirectUris: [expected] }),
+        false,
       );
       expect(synced.redirectUris).toEqual([expected]);
     } finally {
