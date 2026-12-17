@@ -17,6 +17,8 @@ pepr-uds-core:
   module:
     watcher:
       resources:
+        limits:
+          memory: "1536Mi"
         requests:
           memory: "256Mi"
           cpu: "200m"
