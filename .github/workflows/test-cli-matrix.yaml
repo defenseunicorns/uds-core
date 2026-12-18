@@ -9,17 +9,16 @@ on:
     - cron: "0 2 * * *"
   pull_request:
     # milestoned is added here as a workaround for release-please not triggering PR workflows (PRs should be added to a milestone to trigger the workflow).
-    # labeled is added to support renovate-ready labelling on PRs
-    types: [milestoned, labeled, opened, reopened, synchronize]
+    types: [milestoned, opened, reopened, synchronize]
     paths:
       - ".github/actions/setup/**"
       - ".github/workflows/test-cli-matrix.yaml"
       - "bundles/k3d-standard/**"
       - "bundles/k3d-standard-next/**"
 
-# Abort prior jobs in the same workflow / PR (unrelated label events use a unique group so they never cancel active runs)
+# Abort prior jobs in the same workflow / PR
 concurrency:
-  group: test-cli-matrix-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'renovate-ready' && format('-ignore-label-{0}', github.run_id) || '' }}
+  group: test-cli-matrix-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -29,7 +28,6 @@ permissions:
 
 jobs:
   cli-upgrade:
-    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'renovate-ready'
     runs-on: uds-ubuntu-big-boy-8-core
     timeout-minutes: 60
     name: "Test Upgrade (${{ matrix.mode }}, ${{ matrix.scenario }}, ${{ matrix.flavor }})"
@@ -123,7 +121,6 @@ jobs:
           channel: ${{ vars.SLACK_ALERT_CHANNEL }}
 
   cli-install:
-    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'renovate-ready'
     runs-on: uds-ubuntu-big-boy-8-core
     timeout-minutes: 30
     name: "Test Install (${{ matrix.mode }}, minimum supported, upstream)"
