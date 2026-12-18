@@ -6,7 +6,6 @@
 import { K8s } from "pepr";
 import { createHash } from "node:crypto";
 
-import { createHash } from "crypto";
 import { Component, setupLogger } from "../../../logger";
 import { IstioServiceEntry, IstioSidecar, IstioVirtualService, UDSPackage } from "../../crd";
 import { ExposeProtocol } from "../../crd/generated/package-v1alpha1";
