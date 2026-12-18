@@ -103,86 +103,134 @@ tasks:
             uds zarf package deploy build/zarf-package-uds-core-test-apps-*.zst --confirm
           fi
 
-      - description: Verify the admin app is accessible
-        wait:
-          network:
-            protocol: https
-            address: demo.admin.uds.dev/status/202
-            code: 202
-
-      - description: Verify the VS Match rules for method regex/uri prefix
-        wait:
-          network:
-            protocol: https
-            address: demo.admin.uds.dev/status/302
-            code: 404
-
-      - description: Verify the VS Match rules for uri exact
-        wait:
-          network:
-            protocol: https
-            address: demo.admin.uds.dev/status/410
-            code: 410
-
-      - description: Verify the tenant app 8080 is accessible
-        wait:
-          network:
-            protocol: https
-            address: demo-8080.uds.dev
-            code: 200
-
-      - description: Verify the tenant app 8081 is accessible
-        wait:
-          network:
-            protocol: https
-            address: demo-8081.uds.dev
-            code: 200
-
       - description: Fetch the passthrough gateway IP address
         if: ${{ eq .inputs.validate_passthrough "true" }}
         maxRetries: 5
         task: utils:passthrough-gw-ip
-      - description: Verify the passthrough app is accessible
-        if: ${{ eq .inputs.validate_passthrough "true" }}
-        maxRetries: 5
-        cmd: curl --fail --silent --show-error --insecure --resolve "passthrough-test.uds.dev:443:$PASSTHROUGH_GW_IP" https://passthrough-test.uds.dev/
 
-      # Check standard sidecar authservice protection
-      - task: check-authservice-protection
-        with:
-          address: protected.uds.dev
+      - description: Run post-deploy test resource readiness checks in parallel
+        shell:
+          darwin: bash
+          linux: bash
+        cmd: |
+          set -euo pipefail
 
-      # Check ambient authservice protection for client 1
-      - task: check-authservice-protection
-        with:
-          address: ambient-protected.uds.dev
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "${TMP_DIR}"' EXIT
 
-      # Check ambient authservice protection for client 2
-      - task: check-authservice-protection
-        with:
-          address: ambient2-protected.uds.dev
+          NAMES=()
+          PIDS=()
+          LOGS=()
 
-      - task: check-authservice-protection
-        with:
-          address: browser-protected-ambient.uds.dev
+          start_check() {
+            local name="$1"
+            shift
+            local idx="${#NAMES[@]}"
+            local log_file="${TMP_DIR}/check-${idx}.log"
+            NAMES+=("${name}")
+            LOGS+=("${log_file}")
+            "$@" >"${log_file}" 2>&1 &
+            PIDS+=("$!")
+          }
 
-      - task: check-authservice-protection
-        with:
-          address: browser-protected-sidecar.uds.dev
+          check_authservice() {
+            local host="$1"
+            local url="https://${host}"
+            local attempt=1
+            local max_attempts=6
+            local out_all=""
 
-      - description: Verify podinfo podmonitor exists
-        wait:
-          cluster:
-            kind: PodMonitor
-            name: podinfo-podmonitor
-            namespace: podinfo
+            echo "=== Begin authservice check: ${url} ==="
+            while [ "${attempt}" -le "${max_attempts}" ]; do
+              out_all="$(curl -sS -L -o /dev/null --max-time 15 -v \
+                -w "HTTP_CODE=%{http_code}\nURL_EFFECTIVE=%{url_effective}\n" \
+                "${url}" 2>&1 || true)"
+              if printf '%s\n' "${out_all}" | grep -qx 'HTTP_CODE=200' && \
+                 printf '%s\n' "${out_all}" | grep -qi '^URL_EFFECTIVE=https://sso\.uds\.dev'; then
+                echo "=== Authservice check passed: ${url} (attempt ${attempt}/${max_attempts}) ==="
+                return 0
+              fi
+              if [ "${attempt}" -lt "${max_attempts}" ]; then
+                echo "Authservice check attempt ${attempt}/${max_attempts} failed for ${url}; retrying..."
+                sleep 2
+              fi
+              attempt=$((attempt + 1))
+            done
 
-      - description: Validate podinfo servicemonitor exists
-        wait:
-          cluster:
-            kind: ServiceMonitor
-            name: podinfo-svcmonitor
-            namespace: podinfo
+            printf '%s\n' "${out_all}"
+            echo "=== Authservice check FAILED: ${url} ==="
+            return 1
+          }
+
+          check_passthrough() {
+            local gw_ip="$1"
+            local attempt=1
+            local max_attempts=6
+
+            if [ -z "${gw_ip}" ]; then
+              echo "Missing PASSTHROUGH_GW_IP for passthrough readiness check"
+              return 1
+            fi
+
+            while [ "${attempt}" -le "${max_attempts}" ]; do
+              if curl --fail --silent --show-error --insecure --max-time 15 \
+                --resolve "passthrough-test.uds.dev:443:${gw_ip}" \
+                https://passthrough-test.uds.dev/; then
+                echo "=== Passthrough check passed (attempt ${attempt}/${max_attempts}) ==="
+                return 0
+              fi
+              if [ "${attempt}" -lt "${max_attempts}" ]; then
+                echo "Passthrough check attempt ${attempt}/${max_attempts} failed; retrying..."
+                sleep 2
+              fi
+              attempt=$((attempt + 1))
+            done
+
+            echo "=== Passthrough check FAILED ==="
+            return 1
+          }
+
+          # HTTPS endpoint checks
+          start_check "admin app status/202" uds zarf tools wait-for https demo.admin.uds.dev/status/202 202
+          start_check "VS match method regex/uri prefix (status/302 -> 404)" uds zarf tools wait-for https demo.admin.uds.dev/status/302 404
+          start_check "VS match uri exact (status/410 -> 410)" uds zarf tools wait-for https demo.admin.uds.dev/status/410 410
+          start_check "tenant app demo-8080" uds zarf tools wait-for https demo-8080.uds.dev 200
+          start_check "tenant app demo-8081" uds zarf tools wait-for https demo-8081.uds.dev 200
+
+          # Optional passthrough check
+          if [ "${{ .inputs.validate_passthrough }}" = "true" ]; then
+            start_check "passthrough app" check_passthrough "${PASSTHROUGH_GW_IP:-}"
+          fi
+
+          # Authservice protection checks (sidecar, ambient clients 1 & 2, host browser ambient & sidecar)
+          start_check "authservice protected.uds.dev" check_authservice "protected.uds.dev"
+          start_check "authservice ambient-protected.uds.dev" check_authservice "ambient-protected.uds.dev"
+          start_check "authservice ambient2-protected.uds.dev" check_authservice "ambient2-protected.uds.dev"
+          start_check "authservice browser-protected-ambient.uds.dev" check_authservice "browser-protected-ambient.uds.dev"
+          start_check "authservice browser-protected-sidecar.uds.dev" check_authservice "browser-protected-sidecar.uds.dev"
+
+          # Monitoring CRD readiness checks
+          start_check "podinfo PodMonitor" uds zarf tools wait-for PodMonitor podinfo-podmonitor exists -n podinfo
+          start_check "podinfo ServiceMonitor" uds zarf tools wait-for ServiceMonitor podinfo-svcmonitor exists -n podinfo
+
+          FAILED=()
+          for i in "${!NAMES[@]}"; do
+            name="${NAMES[$i]}"
+            pid="${PIDS[$i]}"
+            log_file="${LOGS[$i]}"
+            if wait "${pid}"; then
+              echo "=== Readiness check passed: ${name} ==="
+            else
+              echo "=== Readiness check FAILED: ${name} ===" >&2
+              cat "${log_file}" >&2
+              FAILED+=("${name}")
+            fi
+          done
+
+          if [ "${#FAILED[@]}" -gt 0 ]; then
+            echo "Post-deploy readiness checks failed (${#FAILED[@]}): ${FAILED[*]}" >&2
+            exit 1
+          fi
 
   - name: check-authservice-protection
     description: Verify if a service is protected by authservice by checking redirects

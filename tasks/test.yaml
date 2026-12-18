@@ -65,19 +65,116 @@ tasks:
       validate_passthrough:
         description: Whether to validate the passthrough gateway.
         default: "true"
-    # loop through each src/* package and run the validate.yaml task
+    # Run each src/* package's validate task in parallel with bounded concurrency
     actions:
-      - cmd: |
-          for package in $(ls src); do
-            if [ ! $(echo ${EXCLUDED_PACKAGES} | grep ${package}) ]; then
-              if [ ${package} = "istio" ]; then
-                ./uds run -f src/${package}/tasks.yaml validate --no-progress --with validate_passthrough=${{ .inputs.validate_passthrough }}
-              else
-                ./uds run -f src/${package}/tasks.yaml validate --no-progress
+      - description: "Validate packages in parallel"
+        shell:
+          darwin: bash
+          linux: bash
+        cmd: |
+          set -euo pipefail
+
+          CONCURRENCY="${VALIDATE_CONCURRENCY:-6}"
+          if ! [[ "${CONCURRENCY}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid VALIDATE_CONCURRENCY='${CONCURRENCY}'; must be a positive integer." >&2
+            exit 1
+          fi
+
+          is_excluded() {
+            local pkg="$1"
+            local IFS=','
+            local item
+            for item in ${EXCLUDED_PACKAGES:-}; do
+              item="${item#"${item%%[![:space:]]*}"}"
+              item="${item%"${item##*[![:space:]]}"}"
+              if [ "${item}" = "${pkg}" ]; then
+                return 0
               fi
+            done
+            return 1
+          }
+
+          PACKAGES=()
+          HAS_VELERO=false
+          for pkg_dir in src/*/; do
+            pkg="$(basename "${pkg_dir}")"
+            if [ ! -f "src/${pkg}/tasks.yaml" ]; then
+              continue
+            fi
+            if is_excluded "${pkg}"; then
+              echo "Skipping excluded package '${pkg}'."
+              continue
+            fi
+            # Schedule velero first so its slow backup validation overlaps all other packages
+            if [ "${pkg}" = "velero" ]; then
+              HAS_VELERO=true
+            else
+              PACKAGES+=("${pkg}")
             fi
           done
-          set +e
+          if [ "${HAS_VELERO}" = "true" ]; then
+            PACKAGES=("velero" "${PACKAGES[@]+"${PACKAGES[@]}"}")
+          fi
+
+          if [ "${#PACKAGES[@]}" -eq 0 ]; then
+            echo "No packages to validate."
+            exit 0
+          fi
+
+          TMP_DIR="$(mktemp -d)"
+          FIFO="${TMP_DIR}/sem.fifo"
+          mkfifo "${FIFO}"
+          exec 3<>"${FIFO}"
+          rm -f "${FIFO}"
+
+          cleanup() {
+            exec 3>&- 2>/dev/null || true
+            rm -rf "${TMP_DIR}"
+          }
+          trap cleanup EXIT
+
+          for ((i = 0; i < CONCURRENCY; i++)); do
+            printf '\n' >&3
+          done
+
+          validate_pkg() {
+            local pkg="$1"
+            local log_file="${TMP_DIR}/${pkg}.log"
+            if [ "${pkg}" = "istio" ]; then
+              ./uds run -f "src/${pkg}/tasks.yaml" validate --no-progress --with "validate_passthrough=${{ .inputs.validate_passthrough }}" >"${log_file}" 2>&1
+            else
+              ./uds run -f "src/${pkg}/tasks.yaml" validate --no-progress >"${log_file}" 2>&1
+            fi
+          }
+
+          PIDS=()
+          for pkg in "${PACKAGES[@]}"; do
+            read -r -u 3
+            (
+              trap 'printf "\n" >&3' EXIT
+              validate_pkg "${pkg}"
+            ) &
+            PIDS+=("$!")
+          done
+
+          FAILED=()
+          for i in "${!PACKAGES[@]}"; do
+            pkg="${PACKAGES[$i]}"
+            pid="${PIDS[$i]}"
+            if wait "${pid}"; then
+              echo "=== Validation passed: ${pkg} ==="
+              cat "${TMP_DIR}/${pkg}.log"
+            else
+              echo "=== Validation FAILED: ${pkg} ===" >&2
+              cat "${TMP_DIR}/${pkg}.log" >&2
+              FAILED+=("${pkg}")
+            fi
+          done
+
+          if [ "${#FAILED[@]}" -gt 0 ]; then
+            echo "Package validation failed for: ${FAILED[*]}" >&2
+            exit 1
+          fi
 
   - name: validate-package
     description: "Validate a single package"
@@ -109,7 +206,10 @@ tasks:
       skip_fleet_admin:
         description: "Skip the Fleet Keycloak admin integration test."
         default: "false"
-    # Run each e2e test type from the e2e folder
+      skip_cleanup:
+        description: "Skip removing test resources after E2E tests ('true', 'false', or 'auto' to skip when CI=true)."
+        default: "false"
+    # Run Playwright and Vitest concurrently once test prerequisites are ready, then run pod-reload.spec.ts
     actions:
       - description: "Setup the Doug User for testing"
         task: common-setup:keycloak-user
@@ -123,28 +223,105 @@ tasks:
           validate_udp_expose: ${{ .inputs.validate_udp_expose }}
           validate_passthrough: ${{ .inputs.validate_passthrough }}
       - task: util:prepare-node-test-ca
-      - description: "Run Playwright E2E tests for all packages"
-        dir: test/playwright
-        cmd: |
-          # renovate: datasource=docker depName=mcr.microsoft.com/playwright versioning=docker
-          docker run --rm --ipc=host --net=host -e FULL_CORE="true" -e FLAVOR="${FLAVOR}" -e VALIDATE_PASSTHROUGH="${{ .inputs.validate_passthrough }}" -e DOMAIN="${DOMAIN:-uds.dev}" --mount type=bind,source="$(pwd)",target=/app mcr.microsoft.com/playwright:v1.65.1-noble sh -c " \
-            cd app && \
-            npm ci && \
-            npx playwright test \
-            "
-      - description: "Install Vitest E2E dependencies"
-        cmd: npm ci
-        dir: test/vitest
-      - description: "Run Vitest E2E tests"
+      - description: "Run Playwright and Vitest E2E tests concurrently"
+        shell:
+          darwin: bash
+          linux: bash
         env:
           - EXCLUDED_PACKAGES=${EXCLUDED_PACKAGES}
           - SKIP_FLEET_ADMIN=${{ .inputs.skip_fleet_admin }}
         cmd: |
-          # TODO: Remove SKIP_FLEET_ADMIN once Fleet admin realm updates are included in a released Core baseline.
-          # Upgrade tests start from an older released realm, and this realm update must be applied manually.
-          NODE_EXTRA_CA_CERTS="${PWD}/../../build/uds-test-ca.pem" EGRESS_TESTS=${{ .inputs.validate_egress }} UDP_EXPOSE_TESTS=${{ .inputs.validate_udp_expose }} npx vitest run
+          set -euo pipefail
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "${TMP_DIR}"' EXIT
+
+          PW_LOG="${TMP_DIR}/playwright.log"
+          VT_LOG="${TMP_DIR}/vitest.log"
+
+          run_playwright() {
+            cd test/playwright
+            if [ "${PLAYWRIGHT_NATIVE:-false}" = "true" ]; then
+              npm ci
+              FULL_CORE="true" \
+                FLAVOR="${FLAVOR:-}" \
+                VALIDATE_PASSTHROUGH="${{ .inputs.validate_passthrough }}" \
+                DOMAIN="${DOMAIN:-uds.dev}" \
+                npx playwright test
+            else
+              # renovate: datasource=docker depName=mcr.microsoft.com/playwright versioning=docker
+              docker run --rm --ipc=host --net=host -e FULL_CORE="true" -e FLAVOR="${FLAVOR:-}" -e VALIDATE_PASSTHROUGH="${{ .inputs.validate_passthrough }}" -e DOMAIN="${DOMAIN:-uds.dev}" --mount type=bind,source="$(pwd)",target=/app mcr.microsoft.com/playwright:v1.65.1-noble sh -c " \
+                cd app && \
+                npm ci && \
+                npx playwright test \
+                "
+            fi
+          }
+
+          run_vitest() {
+            cd test/vitest
+            npm ci
+            # Exclude pod-reload.spec.ts while Playwright is running because pod-reload restarts the shared podinfo deployment.
+            # TODO: Remove SKIP_FLEET_ADMIN once Fleet admin realm updates are included in a released Core baseline.
+            # Upgrade tests start from an older released realm, and this realm update must be applied manually.
+            NODE_EXTRA_CA_CERTS="${PWD}/../../build/uds-test-ca.pem" \
+              EGRESS_TESTS="${{ .inputs.validate_egress }}" \
+              UDP_EXPOSE_TESTS="${{ .inputs.validate_udp_expose }}" \
+              npx vitest run --exclude "**/pod-reload.spec.ts"
+          }
+
+          run_playwright >"${PW_LOG}" 2>&1 &
+          pw_pid=$!
+
+          run_vitest >"${VT_LOG}" 2>&1 &
+          vt_pid=$!
+
+          pw_rc=0
+          wait "${pw_pid}" || pw_rc=$?
+
+          vt_rc=0
+          wait "${vt_pid}" || vt_rc=$?
+
+          if [ "${pw_rc}" -eq 0 ]; then
+            echo "=== Playwright E2E tests passed ==="
+            cat "${PW_LOG}"
+          else
+            echo "=== Playwright E2E tests FAILED (exit ${pw_rc}) ===" >&2
+            cat "${PW_LOG}" >&2
+          fi
+
+          if [ "${vt_rc}" -eq 0 ]; then
+            echo "=== Vitest E2E tests (excluding pod-reload.spec.ts) passed ==="
+            cat "${VT_LOG}"
+          else
+            echo "=== Vitest E2E tests (excluding pod-reload.spec.ts) FAILED (exit ${vt_rc}) ===" >&2
+            cat "${VT_LOG}" >&2
+          fi
+
+          if [ "${pw_rc}" -ne 0 ] || [ "${vt_rc}" -ne 0 ]; then
+            exit 1
+          fi
+      - description: "Run pod-reload Vitest E2E test after Playwright finishes"
+        env:
+          - EXCLUDED_PACKAGES=${EXCLUDED_PACKAGES}
+          - SKIP_FLEET_ADMIN=${{ .inputs.skip_fleet_admin }}
+        cmd: |
+          NODE_EXTRA_CA_CERTS="${PWD}/../../build/uds-test-ca.pem" EGRESS_TESTS=${{ .inputs.validate_egress }} UDP_EXPOSE_TESTS=${{ .inputs.validate_udp_expose }} npx vitest run pod-reload.spec.ts
         dir: test/vitest
+      - description: "Determine whether to skip test resource cleanup"
+        mute: true
+        cmd: |
+          if [ "${{ .inputs.skip_cleanup }}" = "true" ] || [ "${SKIP_TEST_CLEANUP:-false}" = "true" ]; then
+            echo "true"
+          elif [ "${{ .inputs.skip_cleanup }}" = "auto" ] && [ "${CI:-false}" = "true" ]; then
+            echo "true"
+          else
+            echo "false"
+          fi
+        setVariables:
+          - name: EFFECTIVE_SKIP_CLEANUP
       - description: remove test resources
+        if: ${{ ne .variables.EFFECTIVE_SKIP_CLEANUP "true" }}
         task: test-resources:remove
         with:
           validate_udp_expose: ${{ .inputs.validate_udp_expose }}
@@ -196,6 +373,8 @@ tasks:
     actions:
       - task: uds-core
       - task: e2e-tests
+        with:
+          skip_cleanup: "auto"
 
   - name: uds-core-legacy-e2e
     description: "Build and test UDS Core e2e with UDS CLI Legacy bundle workflow"
@@ -208,6 +387,8 @@ tasks:
         with:
           K3D_EXTRA_ARGS: "${{ .inputs.K3D_EXTRA_ARGS }}"
       - task: e2e-tests
+        with:
+          skip_cleanup: "auto"
 
   - name: uds-core-values-e2e
     description: "Build and test UDS Core deployed via Zarf values (equivalency to bundle deploy)"
@@ -235,6 +416,8 @@ tasks:
             --confirm
       - task: validate-packages
       - task: e2e-tests
+        with:
+          skip_cleanup: "auto"
 
   - name: uds-core-non-k3d
     description: "Validate and Test UDS Core deployment on a non K3d Cluster"
@@ -344,6 +527,7 @@ tasks:
         # TODO: Remove this override once Fleet admin realm updates are included in a released Core baseline.
         with:
           skip_fleet_admin: "true"
+          skip_cleanup: "auto"
 
   - name: upgrade-existing-legacy
     inputs:
@@ -367,6 +551,7 @@ tasks:
         # TODO: Remove this override once Fleet admin realm updates are included in a released Core baseline.
         with:
           skip_fleet_admin: "true"
+          skip_cleanup: "auto"
 
   - name: slim-dev
     description: "Run validate for the components contained in the slim dev bundle"
