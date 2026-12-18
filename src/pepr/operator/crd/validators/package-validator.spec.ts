@@ -1314,20 +1314,105 @@ describe("Test validation of Package CRs", () => {
     expect(mockReq.Deny).toHaveBeenCalledTimes(1);
   });
 
-  it("denies network policies that specify remoteHost as a wildcard", async () => {
-    const mockReq = makeMockReq(
-      {},
-      [],
-      [
-        {
-          remoteHost: "*.example.com",
-        },
-      ],
-      [],
-      [],
-    );
-    await validator(mockReq);
-    expect(mockReq.Deny).toHaveBeenCalledTimes(1);
+  describe("Test validation of wildcard egress", () => {
+    it("approves network policies that specify remoteHost as a wildcard in ambient mode", async () => {
+      const mockReq = makeMockReq(
+        {},
+        [],
+        [
+          {
+            remoteHost: "*.example.com",
+          },
+        ],
+        [],
+        [],
+        true,
+      );
+      await validator(mockReq);
+      expect(mockReq.Approve).toHaveBeenCalledTimes(1);
+    });
+
+    it("denies wildcard remoteHost with an all-numeric final label", async () => {
+      const mockReq = makeMockReq(
+        {},
+        [],
+        [
+          {
+            remoteHost: "*.example.123",
+          },
+        ],
+        [],
+        [],
+        true,
+      );
+      await validator(mockReq);
+      expect(mockReq.Deny).toHaveBeenCalledWith(
+        "Wildcard remoteHost must not have an all-numeric final label",
+      );
+    });
+
+    it.each([
+      ["an empty label", "*.example..com"],
+      ["an invalid character", "*.exam_ple.com"],
+      ["a leading hyphen", "*.-example.com"],
+      ["a trailing hyphen", "*.example-.com"],
+      ["a 64-character label", `*.${"a".repeat(64)}.com`],
+      ["a hostname over 255 characters", `*.${Array(4).fill("a".repeat(63)).join(".")}`],
+    ])("denies wildcard remoteHost with %s", async (_reason, remoteHost) => {
+      const mockReq = makeMockReq({}, [], [{ remoteHost }], [], [], true);
+
+      await validator(mockReq);
+
+      expect(mockReq.Deny).toHaveBeenCalledWith(expect.stringContaining("Wildcard remoteHost"));
+      expect(mockReq.Approve).not.toHaveBeenCalled();
+    });
+
+    it("approves a valid mixed-case wildcard remoteHost", async () => {
+      const mockReq = makeMockReq({}, [], [{ remoteHost: "*.Example.COM" }], [], [], true);
+
+      await validator(mockReq);
+
+      expect(mockReq.Approve).toHaveBeenCalledTimes(1);
+      expect(mockReq.Deny).not.toHaveBeenCalled();
+    });
+
+    it("denies network policies that specify remoteHost as a wildcard in sidecar mode", async () => {
+      const mockReq = makeMockReq(
+        {},
+        [],
+        [
+          {
+            remoteHost: "*",
+          },
+        ],
+        [],
+        [],
+        true,
+      );
+      await validator(mockReq);
+      expect(mockReq.Deny).toHaveBeenCalledWith(
+        'Wildcard remoteHost must use a single leading "*." followed by a hostname suffix',
+      );
+    });
+
+    it("denies network policies that specify remoteHost as a wildcard in sidecar mode", async () => {
+      const mockReq = makeMockReq(
+        {},
+        [],
+        [
+          {
+            remoteHost: "*.example.com",
+          },
+        ],
+        [],
+        [],
+        false, // ambient mode is false
+      );
+      await validator(mockReq);
+      expect(mockReq.Deny).toHaveBeenCalledWith(
+        "Wildcard remoteHost is only supported for ambient egress",
+      );
+    });
   });
 
   it("denies network policies that specify serviceAccount without a remoteHost", async () => {

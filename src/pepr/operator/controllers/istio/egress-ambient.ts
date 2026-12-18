@@ -5,12 +5,12 @@
 import { GenericClass } from "kubernetes-fluent-client";
 import { K8s } from "pepr";
 import { IstioAuthorizationPolicy, IstioServiceEntry, K8sGateway, RemoteProtocol } from "../../crd";
-import { AmbientPackageMap } from "./types";
 import { deleteResourceIfUnchanged, purgeOrphans } from "../utils";
 import { createEgressWaypointGateway, waitForWaypointPodHealthy } from "./ambient-waypoint";
 import { generateCentralAmbientEgressAuthorizationPolicy } from "./auth-policy";
 import { ambientEgressNamespace, log, sharedEgressPkgId } from "./istio-resources";
 import { generateSharedAmbientServiceEntry } from "./service-entry";
+import { AmbientPackageMap } from "./types";
 
 function addPortsToMap(map: Map<string, Set<number>>, key: string, ports: number[]) {
   const portSet = map.get(key) ?? new Set<number>();
@@ -182,10 +182,18 @@ export async function applyAmbientEgressResources(
   // Extract the sets for use in the rest of the function
   const participantAnyPortSaPrincipals = identityCache.anywhere.saPrincipals;
   const participantAnyPortNamespaces = identityCache.anywhere.namespaces;
+  const hosts = Object.keys(merged);
+  const wildcardHosts = hosts.filter(host => host.startsWith("*."));
 
   // Apply per-host shared SE and centralized AP
-  for (const host of Object.keys(merged)) {
+  for (const host of hosts) {
     const resource = merged[host];
+    const hostPortMap = identityCache.byHostPort.get(host);
+
+    // A more specific ServiceEntry can shadow a wildcard grant.
+    const matchingWildcardHosts = wildcardHosts.filter(
+      wildcardHost => wildcardHost !== host && host.endsWith(wildcardHost.slice(1)),
+    );
     const hostPorts = Array.from(new Set((resource.portProtocols ?? []).map(pp => pp.port))).sort(
       (a, b) => a - b,
     );
@@ -210,10 +218,24 @@ export async function applyAmbientEgressResources(
         }
       }
 
-      const hostPortMap = identityCache.byHostPort.get(host);
       const portOwners = hostPortMap?.get(port);
       const ownerSaPrincipals = new Set<string>(portOwners?.saPrincipals ?? []);
       const ownerNamespaces = new Set<string>(portOwners?.namespaces ?? []);
+      const protocol = hostPortProtocols[`${host}:${port}`];
+
+      for (const wildcardHost of matchingWildcardHosts) {
+        if (hostPortProtocols[`${wildcardHost}:${port}`] !== protocol) {
+          continue;
+        }
+
+        const wildcardOwners = identityCache.byHostPort.get(wildcardHost)?.get(port);
+        for (const principal of wildcardOwners?.saPrincipals ?? []) {
+          ownerSaPrincipals.add(principal);
+        }
+        for (const namespace of wildcardOwners?.namespaces ?? []) {
+          ownerNamespaces.add(namespace);
+        }
+      }
 
       const saPrincipals = Array.from(
         new Set<string>([...ownerSaPrincipals, ...participantSaPrincipals]),

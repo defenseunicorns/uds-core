@@ -12,7 +12,12 @@ import { ExposeProtocol } from "../../crd/generated/package-v1alpha1";
 import { waitForHostRouteRetirement } from "../keycloak/authservice/host-routes";
 import { hostAuthRouteName } from "../keycloak/authservice/host-manifests";
 import { getFqdn } from "../domain-utils";
-import { deleteResourceIfUnchanged, getOwnerRef, purgeOrphans } from "../utils";
+import {
+  deleteResourceIfUnchanged,
+  getOwnerRef,
+  purgeOrphans,
+  sanitizeResourceName,
+} from "../utils";
 import { generateIngressServiceEntry } from "./service-entry";
 import { generateIngressVirtualService } from "./virtual-service";
 
@@ -196,6 +201,15 @@ export async function istioResources(pkg: UDSPackage, namespace: string) {
 // Get the shared annotation key for the package
 export function getSharedAnnotationKey(pkgId: string) {
   return `uds.dev/user-${pkgId}`;
+}
+
+export function getAmbientEgressResourceName(kind: "se" | "ap", host: string): string {
+  if (!host.startsWith("*.")) {
+    return sanitizeResourceName(`ambient-${kind}-${host}`);
+  }
+
+  const hostHash = createHash("sha256").update(host.toLowerCase()).digest("hex").slice(0, 32);
+  return `ambient-wildcard-${kind}-${hostHash}`;
 }
 
 // Get the unique package ID

@@ -99,6 +99,9 @@ tasks:
       validate_egress:
         description: Whether to validate egress controls with the egress gateway
         default: "true"
+      expect_wildcard_tls:
+        description: Whether the deployed bundle enables wildcard TLS egress.
+        default: "false"
       validate_udp_expose:
         description: Whether to validate UDP expose routes through the default Envoy Gateway
         default: "true"
@@ -137,6 +140,7 @@ tasks:
         dir: test/vitest
       - description: "Run Vitest E2E tests"
         env:
+          - EXPECT_WILDCARD_TLS=${{ .inputs.expect_wildcard_tls }}
           - EXCLUDED_PACKAGES=${EXCLUDED_PACKAGES}
           - SKIP_FLEET_ADMIN=${{ .inputs.skip_fleet_admin }}
         cmd: |
@@ -196,6 +200,8 @@ tasks:
     actions:
       - task: uds-core
       - task: e2e-tests
+        with:
+          expect_wildcard_tls: "true"
 
   - name: uds-core-legacy-e2e
     description: "Build and test UDS Core e2e with UDS CLI Legacy bundle workflow"

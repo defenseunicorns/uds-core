@@ -20,8 +20,11 @@ pepr-uds-core:
           memory: "{{ .vars.pepr_admission_memory_request }}"
           cpu: "{{ .vars.pepr_admission_cpu_request }}"
 
-{{- with index .vars "classification_banners" }}
+{{- $classificationBanners := index .vars "classification_banners" }}
+{{- $wildcardTLSEgress := eq (printf "%v" (index .vars "enable_wildcard_tls_egress")) "true" }}
+{{- if or $classificationBanners $wildcardTLSEgress }}
 istio-controlplane:
+{{- with $classificationBanners }}
   uds-global-istio-config:
     classificationBanners:
 {{- range . }}
@@ -46,6 +49,13 @@ istio-controlplane:
           - "{{ . }}"
 {{- end }}
 {{- end }}
+{{- end }}
+{{- end }}
+{{- if $wildcardTLSEgress }}
+  istiod:
+    pilot:
+      env:
+        ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS: "true"
 {{- end }}
 {{- end }}
 

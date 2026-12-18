@@ -2,13 +2,15 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
+import * as k8s from "@kubernetes/client-node";
 import { randomUUID } from "node:crypto";
 import * as dgram from "node:dgram";
 import * as dns from "node:dns/promises";
-import * as k8s from "@kubernetes/client-node";
 import { K8s, kind } from "pepr";
 import { beforeAll, describe, expect, test, vi } from "vitest";
+import { Direction, RemoteProtocol, UDSPackage } from "../../src/pepr/operator/crd";
 import { execInPod } from "./helpers/k8s";
+import { pollUntilSuccess } from "./helpers/polling";
 
 // Set timeout for all tests
 vi.setConfig({ testTimeout: 30000 });
@@ -19,6 +21,7 @@ const ENVOY_OWNING_GATEWAY_LABEL = "gateway.envoyproxy.io/owning-gateway-name";
 
 const kc = new k8s.KubeConfig();
 kc.loadFromDefault();
+const apps = kc.makeApiClient(k8s.AppsV1Api);
 const customObjects = kc.makeApiClient(k8s.CustomObjectsApi);
 const core = kc.makeApiClient(k8s.CoreV1Api);
 const networking = kc.makeApiClient(k8s.NetworkingV1Api);
@@ -620,6 +623,126 @@ describe("Network Policy Validation", { retry: 2 }, () => {
       true,
     );
   });
+
+  test("Egress Ambient wildcard TLS preserves access after adding an exact host", async () => {
+    const expectedWildcardTLS = process.env.EXPECT_WILDCARD_TLS === "true";
+    const istiod = await apps.readNamespacedDeployment({
+      namespace: "istio-system",
+      name: "istiod",
+    });
+    const discovery = istiod.spec?.template.spec?.containers.find(
+      container => container.name === "discovery",
+    );
+    expect(discovery, "istiod discovery container").toBeDefined();
+    expect(
+      discovery?.env?.some(
+        env => env.name === "ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS" && env.value === "true",
+      ) ?? false,
+      "istiod wildcard TLS setting matches the test profile",
+    ).toBe(expectedWildcardTLS);
+
+    const serviceEntries = (await customObjects.listNamespacedCustomObject({
+      group: "networking.istio.io",
+      version: "v1",
+      namespace: "istio-egress-ambient",
+      plural: "serviceentries",
+    })) as { items: { spec: { hosts: string[]; resolution: string } }[] };
+    expect(serviceEntries.items).toContainEqual(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          hosts: ["*.wikipedia.org"],
+          resolution: "DYNAMIC_DNS",
+        }),
+      }),
+    );
+
+    const exactHost = "www.wikipedia.org";
+    const siblingHost = "en.wikipedia.org";
+    const wildcardNamespace = "egress-ambient-1";
+    const exactNamespace = "egress-ambient-2";
+    const curlHost = (namespace: string, podName: string, host: string) =>
+      execInPod(namespace, podName, "curl", [
+        "curl",
+        "-sS",
+        "--max-time",
+        "5",
+        "-o",
+        "/dev/null",
+        "-w",
+        "HTTP_CODE:%{http_code}",
+        `https://${host}`,
+      ]);
+
+    for (const host of [exactHost, siblingHost]) {
+      const response = await curlHost(wildcardNamespace, curlPodNameEgressAmbient1, host);
+      const debug = `Wildcard baseline for ${host}: ${response.stdout} ${response.stderr}`;
+      if (expectedWildcardTLS) {
+        expect(response.exitCode, debug).toBe(0);
+        expect(isResponseError(response), debug).toBe(false);
+      } else {
+        expect(response.exitCode, debug).not.toBe(0);
+        expect(response.stdout, debug).toBe("HTTP_CODE:000");
+      }
+    }
+
+    if (!expectedWildcardTLS) {
+      return;
+    }
+
+    const packageName = "pkg-2";
+    const ruleDescription = `wildcard-overlap-${randomUUID()}`;
+
+    await K8s(UDSPackage, { name: packageName, namespace: exactNamespace }).Patch([
+      {
+        op: "add",
+        path: "/spec/network/allow/-",
+        value: {
+          direction: Direction.Egress,
+          remoteHost: exactHost,
+          remoteProtocol: RemoteProtocol.TLS,
+          ports: [443],
+          serviceAccount: "curl",
+          description: ruleDescription,
+        },
+      },
+    ]);
+
+    try {
+      await pollUntilSuccess(
+        () => curlHost(exactNamespace, curlPodNameEgressAmbient2, exactHost),
+        response => response.exitCode === 0 && !isResponseError(response),
+        `exact-host owner can reach ${exactHost}`,
+        45000,
+        1000,
+      );
+
+      for (const host of [exactHost, siblingHost]) {
+        const response = await curlHost(wildcardNamespace, curlPodNameEgressAmbient1, host);
+        const debug = `Wildcard owner after adding ${exactHost}, requesting ${host}: ${response.stdout} ${response.stderr}`;
+        expect(response.exitCode, debug).toBe(0);
+        expect(isResponseError(response), debug).toBe(false);
+      }
+
+      const denied = await curlHost(exactNamespace, curlPodNameEgressAmbient2, siblingHost);
+      const debug = `Exact-host owner requesting ${siblingHost}: ${denied.stdout} ${denied.stderr}`;
+      expect(denied.exitCode, debug).not.toBe(0);
+      expect(denied.stdout, debug).toBe("HTTP_CODE:000");
+    } finally {
+      const currentPackage = await K8s(UDSPackage).InNamespace(exactNamespace).Get(packageName);
+      const ruleIndex =
+        currentPackage.spec?.network?.allow?.findIndex(
+          rule => rule.description === ruleDescription,
+        ) ?? -1;
+
+      if (ruleIndex >= 0) {
+        const rulePath = `/spec/network/allow/${ruleIndex}`;
+        await K8s(UDSPackage, { name: packageName, namespace: exactNamespace }).Patch([
+          { op: "test", path: `${rulePath}/description`, value: ruleDescription },
+          { op: "remove", path: rulePath },
+        ]);
+      }
+    }
+  }, 120000);
 
   test.concurrent(
     "Admin (Anywhere, ambient) can reach remoteHost defined in another namespace",

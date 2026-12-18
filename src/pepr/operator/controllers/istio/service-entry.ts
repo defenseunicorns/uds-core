@@ -1,5 +1,5 @@
 /**
- * Copyright 2024 Defense Unicorns
+ * Copyright 2024-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
@@ -25,6 +25,7 @@ import {
 import {
   ambientEgressNamespace,
   sharedEgressPkgId as ambientSharedEgressPkgId,
+  getAmbientEgressResourceName,
   getSharedAnnotationKey,
 } from "./istio-resources";
 import { EgressResource, HostResource, PortProtocol } from "./types";
@@ -227,12 +228,15 @@ export function generateSharedAmbientServiceEntry(
   resource: EgressResource,
   generation: number,
 ): IstioServiceEntry {
-  const name = sanitizeResourceName(`ambient-se-${host}`);
+  const name = getAmbientEgressResourceName("se", host);
 
   // Add annotations from contributing packages
   const annotations: Record<string, string> = buildOwnerAnnotations(resource);
 
   const ports: IstioPort[] = buildIstioPorts(resource.portProtocols);
+
+  // Detect and use dynamic DNS for wildcard hosts
+  const resolution = host.startsWith("*.") ? IstioResolution.DynamicDNS : IstioResolution.DNS;
 
   const se: IstioServiceEntry = {
     metadata: {
@@ -251,7 +255,7 @@ export function generateSharedAmbientServiceEntry(
     spec: {
       hosts: [host],
       location: IstioLocation.MeshExternal,
-      resolution: IstioResolution.DNS,
+      resolution: resolution,
       ports,
       exportTo: ["."],
     },

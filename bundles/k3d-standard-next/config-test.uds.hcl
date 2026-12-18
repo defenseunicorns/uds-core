@@ -3,6 +3,7 @@
 
 variables = {
   insecure_admin_password_generation = "true"
+  enable_wildcard_tls_egress = "true"
 
   classification_banners = [
     {

@@ -96,6 +96,8 @@ spec:
 
 The operator creates the networking resources needed for each declared egress rule.
 
+An ambient `Package` egress rule can use a `remoteHost` pattern such as `*.example.com` to cover hosts like `api.example.com` and `uploads.example.com`. For TLS traffic to wildcard hosts, [enable wildcard TLS egress in your UDS Core bundle](/how-to-guides/networking/define-network-access/#enable-wildcard-tls-egress).
+
 > [!TIP]
 > This explicit model is intentional: unknown outbound traffic is a common data exfiltration vector. Requiring teams to declare their egress dependencies makes the cluster's external dependencies auditable.
 
