@@ -159,7 +159,7 @@ tasks:
             exit 1
           fi
 
-          EXTRA_OPTS="${{ .inputs.create_options }}"
+          EXTRA_ARGS=(${{ .inputs.create_options }})
           TMP_DIR="$(mktemp -d)"
           FIFO="${TMP_DIR}/sem.fifo"
           mkfifo "${FIFO}"
@@ -178,13 +178,13 @@ tasks:
 
           run_create() {
             local layer="$1"
-            # shellcheck disable=SC2086
             ZARF_CONFIG="./zarf-config.yaml" ./uds zarf package create \
               "packages/${layer}" \
               --confirm \
               --architecture="${ZARF_ARCHITECTURE:-}" \
               --flavor "${FLAVOR:-upstream}" \
-              --features values=true ${EXTRA_OPTS}
+              --features values=true \
+              "${EXTRA_ARGS[@]+${EXTRA_ARGS[@]}}"
           }
 
           create_layer() {
