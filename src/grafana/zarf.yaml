@@ -38,7 +38,7 @@ components:
       - docker.io/grafana/grafana:13.4.0
       - docker.io/curlimages/curl:8.24.0
       - docker.io/library/busybox:1.38.0
-      - ghcr.io/kiwigrid/k8s-sidecar:2.14.3
+      - ghcr.io/kiwigrid/k8s-sidecar:2.18.0
 
   - name: grafana
     required: true
@@ -54,4 +54,4 @@ components:
       - cgr.dev/defenseunicorns.com/grafana-fips:v13.4.0
       - cgr.dev/defenseunicorns.com/busybox-fips:v1.38.0
       - cgr.dev/defenseunicorns.com/curl-fips:v8.24.0
-      - cgr.dev/defenseunicorns.com/k8s-sidecar-fips:v2.14.3
+      - cgr.dev/defenseunicorns.com/k8s-sidecar-fips:v2.18.0
