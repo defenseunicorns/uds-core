@@ -21,7 +21,10 @@ const TEST_SERVICE_ACCOUNT = "uds-fleet-command-sa";
 const TEST_PACKAGE = "fleet-admin-vitest";
 const TEST_POD = "fleet-admin-vitest";
 const TEST_CONTAINER = "fleet-admin-test";
-const CURL_IMAGE = "curlimages/curl";
+// Pinned official curl image on Quay.io (same upstream curl/curl-container build as
+// curlimages/curl, with Alpine/BusyBox shell tools) to avoid Docker Hub rate limits and
+// mutable :latest pulls in this zarf.dev/agent=ignore namespace.
+const CURL_IMAGE = "quay.io/curl/curl:8.18.0";
 const TEST_POD_SELECTOR = {
   "app.kubernetes.io/name": TEST_POD,
   "app.kubernetes.io/component": "keycloak-admin-client",

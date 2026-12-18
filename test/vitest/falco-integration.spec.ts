@@ -1,12 +1,17 @@
 /**
- * Copyright 2025 Defense Unicorns
+ * Copyright 2025-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
 import * as net from "net";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { closeForward, getForward } from "./helpers/forward";
-import { execAndWait, getAllLogsByLabelSelector, withTempPod } from "./helpers/k8s";
+import {
+  DEFAULT_TEMP_POD_IMAGE,
+  execAndWait,
+  getAllLogsByLabelSelector,
+  withTempPod,
+} from "./helpers/k8s";
 import { queryLoki } from "./helpers/loki";
 import { pollUntilSuccess } from "./helpers/polling";
 
@@ -33,7 +38,7 @@ describe("Falco Integration e2e Tests", () => {
       {
         name: `falco-test-${randomString}`,
         namespace: "kube-system", // Use kube-system to get around zarf mutations
-        image: "alpine:latest",
+        image: DEFAULT_TEMP_POD_IMAGE,
         command: ["sleep", "3600"],
       },
       async podName => {
@@ -82,7 +87,7 @@ describe("Falco Integration e2e Tests", () => {
       {
         name: `falco-write-test-${randomString}`,
         namespace: "kube-system", // Use kube-system to get around zarf mutations
-        image: "alpine:latest",
+        image: DEFAULT_TEMP_POD_IMAGE,
         command: ["sleep", "3600"],
         volumes: [{ name: "etc-testdir", emptyDir: {} }],
         volumeMounts: [{ name: "etc-testdir", mountPath: etcTestDir }],
@@ -112,7 +117,7 @@ describe("Falco Integration e2e Tests", () => {
           result => result !== undefined,
           `Falco event for write to ${etcTestDir}/${testFile} in falcosidekick logs`,
           120000, // 2 minute timeout
-          15000, // 15 seconds interval
+          5000, // 5 seconds max interval (fast-start exponential backoff)
         );
 
         expect(falcoSidekickEvent).toBeDefined();
@@ -129,7 +134,7 @@ describe("Falco Integration e2e Tests", () => {
       {
         name: `falco-proc-env-test-${randomString}`,
         namespace: "kube-system", // Use kube-system to get around zarf mutations
-        image: "alpine:latest",
+        image: DEFAULT_TEMP_POD_IMAGE,
         command: ["sleep", "3600"],
       },
       async podName => {
@@ -151,7 +156,7 @@ describe("Falco Integration e2e Tests", () => {
           result => result !== undefined,
           "Falco event for reading /proc/1/environ in falcosidekick logs",
           120000, // 2 minute timeout
-          15000, // 15 seconds interval
+          5000, // 5 seconds max interval (fast-start exponential backoff)
         );
 
         expect(falcoSidekickEvent).toBeDefined();
