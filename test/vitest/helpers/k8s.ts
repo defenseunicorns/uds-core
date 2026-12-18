@@ -61,6 +61,9 @@ export async function execAndWait(
 ): Promise<void> {
   const stdout = new PassThrough();
   const stderr = new PassThrough();
+  // Drain streams so commands with large output cannot stall on backpressure
+  stdout.resume();
+  stderr.resume();
   let status: k8s.V1Status | null = null;
 
   return new Promise<void>((resolve, reject) => {
@@ -81,15 +84,12 @@ export async function execAndWait(
       .then(ws => {
         ws.on("error", reject);
         ws.on("close", () => {
-          ws.on("close", () => {
-            // Allow NonZeroExitCode (expected when path doesn't exist)
-            if (status && status.status !== "Success" && status.reason !== "NonZeroExitCode") {
-              return reject(
-                new Error(`exec failed: ${status.reason ?? status.message ?? "unknown"}`),
-              );
-            }
-            resolve();
-          });
+          // Allow NonZeroExitCode (expected when path doesn't exist)
+          if (status && status.status !== "Success" && status.reason !== "NonZeroExitCode") {
+            return reject(
+              new Error(`exec failed: ${status.reason ?? status.message ?? "unknown"}`),
+            );
+          }
           resolve();
         });
       })
@@ -264,6 +264,11 @@ export async function waitForPodReady(
   throw new Error(`Timed out waiting for ${description} to become ready`);
 }
 
+// Pinned Chainguard BusyBox image (matches .github/test-infra/k0s/dev-stack/chart/values.yaml)
+// to avoid unpinned Docker Hub pulls and anonymous pull rate limits.
+export const DEFAULT_TEMP_POD_IMAGE =
+  "cgr.dev/chainguard/busybox:latest@sha256:7b53dd5ae63b756fa4078f30ae13b879ebd44942d7aa9cfbc2e90641da75c3d6";
+
 // Temporary pod management
 interface TempPodConfig {
   name: string;
@@ -279,7 +284,7 @@ export async function createTempPod(config: TempPodConfig): Promise<string> {
   const {
     name,
     namespace,
-    image = "alpine:latest",
+    image = DEFAULT_TEMP_POD_IMAGE,
     command = ["sleep", "3600"],
     volumes,
     volumeMounts,

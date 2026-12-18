@@ -1,5 +1,5 @@
 /**
- * Copyright 2025 Defense Unicorns
+ * Copyright 2025-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
@@ -24,30 +24,28 @@ test.describe("Podinfo Authservice protection and metrics behavior", () => {
 
     try {
       // Navigate to podinfo without any existing auth state; should redirect to SSO
-      await page.goto(podinfoUrl);
-      await page.waitForLoadState("networkidle");
-
-      const redirectedUrl = page.url();
-      expect(
-        redirectedUrl.startsWith(`${ssoBaseUrl}/realms/uds/protocol/openid-connect/auth`),
-      ).toBe(true);
+      await page.goto(podinfoUrl, { waitUntil: "domcontentloaded" });
+      await expect(page).toHaveURL(
+        url => url.href.startsWith(`${ssoBaseUrl}/realms/uds/protocol/openid-connect/auth`),
+        { timeout: 15000 },
+      );
 
       // Complete the Keycloak login flow
-      await page.getByLabel("Username or email").fill("doug");
+      const usernameInput = page.getByLabel("Username or email");
+      await expect(usernameInput).toBeVisible();
+      await usernameInput.fill("doug");
       await page.getByLabel("Password").fill("unicorn123!@#UN");
       await page.getByRole("button", { name: "Sign In" }).click();
 
       // After successful login we should be redirected back to podinfo
-      await page.waitForLoadState("networkidle");
-      await page.waitForURL(new RegExp(`^${podinfoUrl.replace(".", "\\.")}`), {
-        timeout: 30000,
-      });
+      await expect(page).toHaveURL(podinfoUrl, { timeout: 30000 });
+      await page.waitForLoadState("domcontentloaded");
 
       // Basic sanity check that podinfo content is rendered
-      await expect(page).toHaveURL(podinfoUrl, { timeout: 10000 });
+      await expect(page.locator("body")).toBeVisible({ timeout: 10000 });
 
       // Verify non-error response (indicates successful JWT validation)
-      const response = await page.reload();
+      const response = await page.reload({ waitUntil: "domcontentloaded" });
       expect(response?.status()).toBeLessThan(400);
     } finally {
       await context.close();
@@ -62,7 +60,7 @@ test.describe("Podinfo Authservice protection and metrics behavior", () => {
       const metricsUrl = `${podinfoUrl}/metrics`;
 
       // Direct unauthenticated request to the metrics endpoint should be denied by Envoy RBAC
-      const response = await page.goto(metricsUrl, { waitUntil: "networkidle" });
+      const response = await page.goto(metricsUrl, { waitUntil: "domcontentloaded" });
       expect(response).not.toBeNull();
       expect(response?.status()).toBe(403);
     } finally {

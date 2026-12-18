@@ -10,12 +10,13 @@ const wait = (ms: number): Promise<void> => {
 };
 
 /**
- * Generic polling function that repeatedly calls a check function until validation passes or timeout
+ * Generic polling function that repeatedly calls a check function until validation passes or timeout.
+ * Uses fast-start exponential backoff starting at min(1000ms, intervalMs) and doubling up to intervalMs.
  * @param checkFn - Function to call repeatedly that returns a value to validate
  * @param validateFn - Function that validates the result from checkFn
  * @param description - Description of what is being polled for logging
  * @param timeoutMs - Maximum time to poll before timing out (default: 120000ms)
- * @param intervalMs - Time between polling attempts (default: 10000ms)
+ * @param intervalMs - Maximum time between polling attempts (default: 10000ms)
  * @returns Promise that resolves to the successful result or throws on timeout
  */
 export const pollUntilSuccess = async <T>(
@@ -26,24 +27,35 @@ export const pollUntilSuccess = async <T>(
   intervalMs: number = 10000,
 ): Promise<T> => {
   const startTime = Date.now();
+  const maxIntervalMs = Math.max(0, intervalMs);
+  let currentDelayMs = Math.min(1000, maxIntervalMs);
   let attempt = 0;
 
   while (Date.now() - startTime < timeoutMs) {
     attempt++;
     console.log(`Attempt ${attempt}: ${description}...`);
 
+    let failureMessage: string;
     try {
       const result = await checkFn();
       if (validateFn(result)) {
         console.log(`Success: ${description}`);
         return result;
       }
-      console.log(`Not ready, waiting ${intervalMs / 1000}s...`);
+      failureMessage = "Not ready";
     } catch (error) {
-      console.log(`Error: ${error}, retrying in ${intervalMs / 1000}s...`);
+      failureMessage = `Error: ${error}`;
     }
 
-    await wait(intervalMs);
+    const remainingMs = timeoutMs - (Date.now() - startTime);
+    if (remainingMs <= 0) {
+      break;
+    }
+
+    const sleepMs = Math.min(currentDelayMs, remainingMs);
+    console.log(`${failureMessage}, retrying in ${sleepMs / 1000}s...`);
+    await wait(sleepMs);
+    currentDelayMs = Math.min(currentDelayMs * 2, maxIntervalMs);
   }
 
   throw new Error(`Timeout after ${timeoutMs / 1000}s waiting for: ${description}`);

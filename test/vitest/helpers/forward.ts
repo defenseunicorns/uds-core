@@ -19,39 +19,94 @@ if (!kc.getCurrentContext()) {
 
 const forward = new k8s.PortForward(kc);
 
+const MAX_POD_LOOKUP_ATTEMPTS = 3;
+const POD_LOOKUP_RETRY_DELAY_MS = 2000;
+
 interface ForwardResult {
   server: net.Server;
   url: string;
 }
 
-export async function getPodFromService(svc: string, namespace: string): Promise<string> {
-  try {
-    const service = await K8s(kind.Service).InNamespace(namespace).Get(svc);
-    const labelSelector = service.spec?.selector;
+function isPodReadyForForward(pod: kind.Pod): boolean {
+  if (pod.metadata?.deletionTimestamp) {
+    return false;
+  }
 
-    if (!labelSelector) {
-      throw new Error(`No label selectors found for service: ${svc}`);
-    }
+  if (pod.status?.phase !== "Running") {
+    return false;
+  }
 
-    let podsQuery = K8s(kind.Pod).InNamespace(namespace);
-    for (const key in labelSelector) {
-      podsQuery = podsQuery.WithLabel(key, labelSelector[key]);
-    }
+  return (
+    pod.status.conditions?.some(
+      condition => condition.type === "Ready" && condition.status === "True",
+    ) ?? false
+  );
+}
 
-    const pods = await podsQuery.Get();
-    if (pods.items.length === 0) {
-      throw new Error(`No pods found for service: ${svc}`);
-    }
+export async function getPodFromService(
+  svc: string,
+  namespace: string,
+  maxAttempts: number = MAX_POD_LOOKUP_ATTEMPTS,
+  retryDelayMs: number = POD_LOOKUP_RETRY_DELAY_MS,
+): Promise<string> {
+  const attempts = Math.max(1, maxAttempts);
+  let lastError: unknown;
 
-    return pods.items[0].metadata!.name!;
-  } catch (err) {
-    // Type guard to check if `err` is an instance of `Error`
-    if (err instanceof Error) {
-      throw new Error(`Failed to get pod from service ${svc}: ${err.message}`);
-    } else {
-      throw new Error(`Unknown error occurred while fetching pod from service ${svc}`);
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const service = await K8s(kind.Service).InNamespace(namespace).Get(svc);
+      const labelSelector = service.spec?.selector;
+
+      if (!labelSelector || Object.keys(labelSelector).length === 0) {
+        throw new Error(`No label selectors found for service: ${namespace}/${svc}`);
+      }
+
+      let podsQuery = K8s(kind.Pod).InNamespace(namespace);
+      for (const key in labelSelector) {
+        podsQuery = podsQuery.WithLabel(key, labelSelector[key]);
+      }
+
+      const pods = await podsQuery.Get();
+      if (pods.items.length === 0) {
+        throw new Error(`No pods found for service: ${namespace}/${svc}`);
+      }
+
+      const readyPod = pods.items.find(
+        pod => isPodReadyForForward(pod) && Boolean(pod.metadata?.name),
+      );
+      if (!readyPod?.metadata?.name) {
+        const podSummaries = pods.items.map(pod => {
+          const name = pod.metadata?.name ?? "<unnamed>";
+          const phase = pod.status?.phase ?? "Unknown";
+          const ready =
+            pod.status?.conditions?.find(condition => condition.type === "Ready")?.status ??
+            "Unknown";
+          const terminating = pod.metadata?.deletionTimestamp ? ", terminating" : "";
+          return `${name} (phase=${phase}, ready=${ready}${terminating})`;
+        });
+        throw new Error(
+          `No running and ready pods found for service ${namespace}/${svc}; candidates: ${podSummaries.join(", ")}`,
+        );
+      }
+
+      return readyPod.metadata.name;
+    } catch (err) {
+      lastError = err;
+      if (attempt < attempts) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `Attempt ${attempt}/${attempts} to find ready pod for ${namespace}/${svc} failed (${msg}); retrying in ${retryDelayMs}ms...`,
+        );
+        await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+      }
     }
   }
+
+  // Type guard to check if `lastError` is an instance of `Error`
+  if (lastError instanceof Error) {
+    throw new Error(`Failed to get pod from service ${svc}: ${lastError.message}`);
+  }
+  throw new Error(`Unknown error occurred while fetching pod from service ${svc}`);
 }
 
 export async function getForward(
