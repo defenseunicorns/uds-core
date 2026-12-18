@@ -70,13 +70,6 @@ jobs:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
 
-      - name: Setup Tofu
-        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
-        with:
-          # renovate: datasource=github-tags depName=opentofu/opentofu extractVersion=^v?(?<version>.*)$
-          tofu_version: v1.13.10
-          tofu_wrapper: false
-
       - name: Create UDS Core functional layer packages
         run: ZARF_ARCHITECTURE=amd64 uds run -f tasks/create.yaml functional-layers --no-progress --with create_options="--skip-sbom" --set FLAVOR=${{ matrix.flavor }}
 
@@ -170,7 +163,7 @@ jobs:
         uses: ./.github/actions/debug-output
 
       - name: Azure login (refresh token for log collection)
-        if: always()
+        if: failure()
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -178,14 +171,14 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Install log-analytics extension
-        if: always()
+        if: failure()
         run: |
           if ! az extension add --name log-analytics --allow-preview true --yes; then
             echo "::warning::Failed to install Azure CLI log-analytics extension; control plane log collection may be incomplete."
           fi
 
       - name: Wait for Log Analytics ingestion
-        if: always()
+        if: failure()
         run: |
           TARGET=$(date -u +%s)
           DEADLINE=$((TARGET + 600))  # 10 min cap
@@ -224,27 +217,120 @@ jobs:
         with:
           suffix: -aks-${{ matrix.flavor }}
           distro: "aks"
-          resource_group: ${{ env.AKS_RESOURCE_GROUP }}
+          resource_group: ${{ job.status == 'failure' && env.AKS_RESOURCE_GROUP || '' }}
 
       - name: Cleanup UDP test resources
         if: always()
         run: uds run -f tasks/test.yaml test-resources:cleanup-udp-expose --no-progress
         timeout-minutes: 10
 
-      - name: Remove UDS Core
+      - name: Cleanup cluster cloud resources
         if: always()
+        # The next step destroys the entire AKS cluster and its managed node resource group.
+        # Delete only cloud-backed Kubernetes resources (LoadBalancer Services and PVCs) so
+        # Azure deprovisions LBs/PIPs and Managed Disks cleanly without a full 9-package
+        # `uds bundle remove`.
         run: |
-          set +e
-          for attempt in 1 2 3; do
-            if CLI_FEATURES=NextMode=true uds bundle remove \
-              .github/bundles/aks/uds-bundle-uds-core-aks-nightly-amd64-*.tar.zst \
-              --config .github/bundles/aks/config.uds.hcl \
-              --packages "$CORE_PACKAGES" \
-              --skip-signature-verification; then
-              break
+          set -euo pipefail
+
+          if ! uds zarf tools kubectl get --raw="/readyz" >/dev/null 2>&1; then
+            echo "Cluster API is unreachable; skipping Kubernetes cloud-resource cleanup."
+            exit 0
+          fi
+
+          if uds zarf tools kubectl get crd gateways.gateway.networking.k8s.io >/dev/null 2>&1; then
+            uds zarf tools kubectl delete gateway envoy-default-gateway -n envoy-default-gateway --ignore-not-found --wait=true --timeout=2m
+          fi
+
+          lb_services=()
+          while IFS= read -r line; do
+            [[ -n "$line" ]] && lb_services+=("$line")
+          done < <(
+            uds zarf tools kubectl get svc -A -o json \
+              | jq -r '.items[] | select(.spec.type == "LoadBalancer") | "\(.metadata.namespace) \(.metadata.name)"'
+          )
+
+          if ((${#lb_services[@]} > 0)); then
+            for entry in "${lb_services[@]}"; do
+              read -r ns name <<< "$entry"
+              echo "Deleting LoadBalancer Service ${ns}/${name}"
+              uds zarf tools kubectl delete svc "$name" -n "$ns" --ignore-not-found --wait=false
+            done
+          fi
+
+          pvcs=()
+          pvc_namespaces=()
+          while IFS= read -r line; do
+            [[ -n "$line" ]] && pvcs+=("$line")
+          done < <(
+            uds zarf tools kubectl get pvc -A -o json \
+              | jq -r '.items[] | select(.metadata.namespace | IN("kube-system", "kube-public", "kube-node-lease") | not) | "\(.metadata.namespace) \(.metadata.name)"'
+          )
+
+          if ((${#pvcs[@]} > 0)); then
+            while IFS= read -r ns; do
+              [[ -n "$ns" ]] && pvc_namespaces+=("$ns")
+            done < <(printf '%s\n' "${pvcs[@]}" | awk '{print $1}' | sort -u)
+          fi
+
+          delete_pvs=()
+          while IFS= read -r pv; do
+            [[ -n "$pv" ]] && delete_pvs+=("$pv")
+          done < <(
+            uds zarf tools kubectl get pv -o json \
+              | jq -r '.items[] | select(.spec.persistentVolumeReclaimPolicy == "Delete") | select((.spec.claimRef.namespace // "") | IN("kube-system", "kube-public", "kube-node-lease") | not) | .metadata.name'
+          )
+
+          if ((${#pvc_namespaces[@]} > 0)); then
+            pvc_deployments=()
+            for ns in "${pvc_namespaces[@]}"; do
+              while IFS= read -r dep; do
+                [[ -n "$dep" ]] && pvc_deployments+=("${ns} ${dep}")
+              done < <(uds zarf tools kubectl get deployment -n "$ns" -o json | jq -r '.items[].metadata.name')
+            done
+
+            if ((${#pvc_deployments[@]} > 0)); then
+              for entry in "${pvc_deployments[@]}"; do
+                read -r ns dep <<< "$entry"
+                echo "Deleting Deployment ${ns}/${dep}"
+                uds zarf tools kubectl delete deployment "$dep" -n "$ns" --ignore-not-found --cascade=foreground --wait=false
+              done
+              for entry in "${pvc_deployments[@]}"; do
+                read -r ns dep <<< "$entry"
+                uds zarf tools kubectl wait --for=delete "deployment/${dep}" -n "$ns" --timeout=2m
+              done
             fi
-            echo "Remove failed on attempt $attempt"
-          done
+
+            for ns in "${pvc_namespaces[@]}"; do
+              echo "Deleting StatefulSets, Pods, and PVCs in ${ns}"
+              uds zarf tools kubectl delete statefulset --all -n "$ns" --ignore-not-found --wait=false
+              uds zarf tools kubectl delete pod --all -n "$ns" --grace-period=5 --ignore-not-found --wait=false
+              uds zarf tools kubectl delete pvc --all -n "$ns" --ignore-not-found --wait=false
+            done
+          fi
+
+          if ((${#lb_services[@]} > 0)); then
+            for entry in "${lb_services[@]}"; do
+              read -r ns name <<< "$entry"
+              echo "Waiting for LoadBalancer Service ${ns}/${name} deletion"
+              uds zarf tools kubectl wait --for=delete "svc/${name}" -n "$ns" --timeout=5m
+            done
+          fi
+
+          if ((${#pvcs[@]} > 0)); then
+            for entry in "${pvcs[@]}"; do
+              read -r ns name <<< "$entry"
+              echo "Waiting for PVC ${ns}/${name} deletion"
+              uds zarf tools kubectl wait --for=delete "pvc/${name}" -n "$ns" --timeout=3m
+            done
+          fi
+
+          if ((${#delete_pvs[@]} > 0)); then
+            for pv in "${delete_pvs[@]}"; do
+              echo "Waiting for PV ${pv} deletion"
+              uds zarf tools kubectl wait --for=delete "pv/${pv}" --timeout=3m
+            done
+          fi
         timeout-minutes: 10
         continue-on-error: true
 

@@ -71,13 +71,6 @@ jobs:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
 
-      - name: Setup Tofu
-        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
-        with:
-          # renovate: datasource=github-tags depName=opentofu/opentofu extractVersion=^v?(?<version>.*)$
-          tofu_version: v1.13.10
-          tofu_wrapper: false
-
       - name: Create UDS Core functional layer packages
         run: ZARF_ARCHITECTURE=amd64 uds run -f tasks/create.yaml functional-layers --no-progress --with create_options="--skip-sbom" --set FLAVOR=${{ matrix.flavor }}
 
@@ -170,15 +163,46 @@ jobs:
         run: uds run -f tasks/test.yaml test-resources:cleanup-udp-expose --no-progress
         timeout-minutes: 10
 
-      - name: Remove UDS Core
+      - name: Cleanup cluster cloud resources
         if: always()
+        # The next step destroys all RKE2 EC2 instances (including Longhorn storage on their
+        # root disks). Delete only LoadBalancer Services so aws-load-balancer-controller and
+        # AWS CCM deprovision NLBs, target groups, and node security-group rules cleanly
+        # before `tofu destroy`, without a full 11-package `uds bundle remove`.
         run: |
-          CLI_FEATURES=NextMode=true uds bundle remove \
-            .github/bundles/rke2/uds-bundle-uds-core-rke2-nightly-amd64-*.tar.zst \
-            --config .github/bundles/rke2/config.uds.hcl \
-            --packages "$CORE_PACKAGES" \
-            --skip-signature-verification
-        timeout-minutes: 20
+          set -euo pipefail
+
+          if ! uds zarf tools kubectl get --raw="/readyz" >/dev/null 2>&1; then
+            echo "Cluster API is unreachable; skipping Kubernetes cloud-resource cleanup."
+            exit 0
+          fi
+
+          if uds zarf tools kubectl get crd gateways.gateway.networking.k8s.io >/dev/null 2>&1; then
+            uds zarf tools kubectl delete gateway envoy-default-gateway -n envoy-default-gateway --ignore-not-found --wait=true --timeout=2m
+          fi
+
+          lb_services=()
+          while IFS= read -r line; do
+            [[ -n "$line" ]] && lb_services+=("$line")
+          done < <(
+            uds zarf tools kubectl get svc -A -o json \
+              | jq -r '.items[] | select(.spec.type == "LoadBalancer") | "\(.metadata.namespace) \(.metadata.name)"'
+          )
+
+          if ((${#lb_services[@]} > 0)); then
+            for entry in "${lb_services[@]}"; do
+              read -r ns name <<< "$entry"
+              echo "Deleting LoadBalancer Service ${ns}/${name}"
+              uds zarf tools kubectl delete svc "$name" -n "$ns" --ignore-not-found --wait=false
+            done
+
+            for entry in "${lb_services[@]}"; do
+              read -r ns name <<< "$entry"
+              echo "Waiting for LoadBalancer Service ${ns}/${name} deletion"
+              uds zarf tools kubectl wait --for=delete "svc/${name}" -n "$ns" --timeout=5m
+            done
+          fi
+        timeout-minutes: 10
 
       - name: Remove IAC
         if: always()
