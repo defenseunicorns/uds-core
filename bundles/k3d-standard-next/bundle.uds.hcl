@@ -50,7 +50,7 @@ package "core_base" {
     "envoy-gateway",
     "envoy-default-gateway",
   ]
-  values_files = ["values/core-base.yaml", "values/istiod-wildcard-tls.yaml"]
+  values_files = ["values/core-base.yaml"]
 }
 
 package "core_identity_authorization" {
