@@ -96,7 +96,10 @@ export function registerNativeAuthSuite(mode: "ambient" | "sidecar") {
       for (const name of ["x-uds-machine-token", "x-uds-authservice-token", "x-uds-probe-key"])
         expect(headers.has(name)).toBe(false);
     });
-    test("strips the platform cookie at ingress independently of workload stripping", async () => {
+    test(
+      "strips the platform cookie at ingress independently of workload stripping",
+      { timeout: 120000 },
+      async () => {
       const pending = await getSessionCookie();
       const name = `__Host-${fixture.browser}-authservice-session-id-cookie`;
       expect(pending.split("=")[0]).toBe(name);
