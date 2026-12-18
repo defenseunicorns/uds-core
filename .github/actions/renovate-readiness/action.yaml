@@ -13,16 +13,32 @@ runs:
   using: composite
   steps:
     # Check if PR has the renovate-ready label (manual override)
+    # Queries live PR labels when not present in the event payload so rerun-failed-jobs sees newly added labels.
     - name: Check if PR has the ready label
       id: check-ready-label
       shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        EVENT_HAS_READY_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'renovate-ready') }}
       run: |
-        if [[ "${{ contains(github.event.pull_request.labels.*.name, 'renovate-ready') }}" == "true" ]]; then
+        HAS_READY_LABEL="$EVENT_HAS_READY_LABEL"
+        if [[ "$HAS_READY_LABEL" != "true" && -n "$PR_NUMBER" ]]; then
+          if LIVE_LABELS=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name'); then
+            if grep -Fxq "renovate-ready" <<< "$LIVE_LABELS"; then
+              HAS_READY_LABEL="true"
+            fi
+          else
+            echo "::warning::Failed to query live PR labels; falling back to event payload labels."
+          fi
+        fi
+
+        if [[ "$HAS_READY_LABEL" == "true" ]]; then
           echo "PR has the renovate-ready label. Skipping readiness check."
-          echo "should_process=false" >> $GITHUB_OUTPUT
+          echo "should_process=false" >> "$GITHUB_OUTPUT"
         else
           echo "PR does not have the renovate-ready label. Proceeding with readiness check."
-          echo "should_process=true" >> $GITHUB_OUTPUT
+          echo "should_process=true" >> "$GITHUB_OUTPUT"
         fi
 
     # Process branch name to determine package

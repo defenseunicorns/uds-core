@@ -1,0 +1,67 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+name: Renovate Ready Rerun
+
+# Dispatches reruns of failed pull_request workflows when the renovate-ready label is added to a
+# Renovate PR, allowing PR workflows to drop pull_request.types: [labeled] without losing manual
+# override support or creating skipped check runs on unrelated label edits.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash -e -o pipefail {0}
+
+concurrency:
+  group: renovate-ready-rerun-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  rerun-failed-workflows:
+    if: >-
+      github.event.label.name == 'renovate-ready' &&
+      startsWith(github.event.pull_request.head.ref, 'renovate/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Rerun failed pull_request workflows for HEAD SHA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          RUN_IDS=$(gh api --paginate "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
+            | jq -s -r '
+              [.[].workflow_runs[]]
+              | group_by(.workflow_id)
+              | map(max_by(.run_number))
+              | .[]
+              | select(
+                  .conclusion == "failure" and
+                  (.path != ".github/workflows/renovate-ready-rerun.yaml") and
+                  (.path != ".github/workflows/test-iac.yaml") and
+                  (.path != ".github/workflows/checkpoint.yaml") and
+                  (.path != ".github/workflows/docs-shim.yaml") and
+                  (.path != ".github/workflows/iac-shim.yaml")
+                )
+              | .id
+            ')
+
+          if [[ -z "$RUN_IDS" ]]; then
+            echo "No failed pull_request workflow runs found for ${HEAD_SHA}."
+            exit 0
+          fi
+
+          while IFS= read -r RUN_ID; do
+            if [[ -n "$RUN_ID" ]]; then
+              echo "Rerunning failed jobs for workflow run ${RUN_ID}..."
+              gh api --method POST "repos/${REPO}/actions/runs/${RUN_ID}/rerun-failed-jobs"
+            fi
+          done <<< "$RUN_IDS"
