@@ -82,9 +82,75 @@ async function checkForEventsForResource(
 // Test configuration
 const PODINFO_NAMESPACE = "podinfo";
 const PODINFO_DEPLOYMENT = "podinfo";
+const RELOAD_SELECTOR_LABEL = "uds-pod-reload-test";
 const SELECTOR_SECRET_PREFIX = "test-selector-secret";
+const SELECTOR_SECRET_DEPLOYMENT_PREFIX = "test-selector-secret-target";
 const AUTO_LOOKUP_SECRET_PREFIX = "test-auto-lookup-secret";
 const TEST_DEPLOYMENT_PREFIX = "test-secret-consumer";
+
+// Create an isolated ephemeral deployment using podinfo's image and pull secrets so
+// pod-reload tests never restart the shared podinfo deployment.
+async function createTestDeployment(options: {
+  name: string;
+  labels?: Record<string, string>;
+  env?: Array<{
+    name: string;
+    valueFrom: {
+      secretKeyRef?: { name: string; key: string };
+      configMapKeyRef?: { name: string; key: string };
+    };
+  }>;
+}): Promise<void> {
+  const podinfoDeployment = await K8s(kind.Deployment)
+    .InNamespace(PODINFO_NAMESPACE)
+    .Get(PODINFO_DEPLOYMENT);
+
+  if (!podinfoDeployment) {
+    throw new Error(`Podinfo deployment not found in ${PODINFO_NAMESPACE} namespace`);
+  }
+
+  const podInfoImage = podinfoDeployment.spec?.template?.spec?.containers?.[0]?.image;
+  const imagePullSecrets = podinfoDeployment.spec?.template?.spec?.imagePullSecrets;
+  const podLabels = {
+    app: options.name,
+    ...options.labels,
+  };
+
+  await K8s(kind.Deployment).Create({
+    metadata: {
+      name: options.name,
+      namespace: PODINFO_NAMESPACE,
+    },
+    spec: {
+      replicas: 1,
+      selector: {
+        matchLabels: podLabels,
+      },
+      template: {
+        metadata: {
+          labels: podLabels,
+        },
+        spec: {
+          containers: [
+            {
+              name: "podinfo",
+              image: podInfoImage,
+              ...(options.env ? { env: options.env } : {}),
+            },
+          ],
+          terminationGracePeriodSeconds: 0,
+          imagePullSecrets,
+        },
+      },
+    },
+  });
+
+  await waitForPodReady(PODINFO_NAMESPACE, {
+    labelSelector: podLabels,
+    timeoutMs: 30000,
+    intervalMs: 1000,
+  });
+}
 
 describe("Secret Auto-reload", () => {
   const createdSecrets: string[] = [];
@@ -112,11 +178,22 @@ describe("Secret Auto-reload", () => {
     { timeout: 60000 },
     async () => {
       // Generate a unique test ID for this test run
-      const testId = uuidv4().substring(0, 4);
+      const testId = uuidv4().substring(0, 8);
       const testSecretName = `${SELECTOR_SECRET_PREFIX}-${testId}`;
+      const testDeploymentName = `${SELECTOR_SECRET_DEPLOYMENT_PREFIX}-${testId}`;
       createdSecrets.push(testSecretName);
+      createdDeployments.push(testDeploymentName);
 
-      // Create a secret with explicit reload selector using the pod selector
+      // Create an isolated deployment that does not reference the secret directly so
+      // restart is driven exclusively by the explicit selector annotation.
+      await createTestDeployment({
+        name: testDeploymentName,
+        labels: {
+          [RELOAD_SELECTOR_LABEL]: testId,
+        },
+      });
+
+      // Create a secret with explicit reload selector targeting only the test deployment
       await K8s(kind.Secret).Create({
         metadata: {
           name: testSecretName,
@@ -125,7 +202,7 @@ describe("Secret Auto-reload", () => {
             "uds.dev/pod-reload": "true",
           },
           annotations: {
-            "uds.dev/pod-reload-selector": `app.kubernetes.io/name=podinfo`,
+            "uds.dev/pod-reload-selector": `${RELOAD_SELECTOR_LABEL}=${testId}`,
           },
         },
         type: "Opaque",
@@ -137,7 +214,7 @@ describe("Secret Auto-reload", () => {
       // Get the current deployment generation
       const deployment = await K8s(kind.Deployment)
         .InNamespace(PODINFO_NAMESPACE)
-        .Get(PODINFO_DEPLOYMENT);
+        .Get(testDeploymentName);
       const initialGeneration = deployment.metadata!.generation!;
 
       // Update the secret to trigger controller restart
@@ -155,7 +232,7 @@ describe("Secret Auto-reload", () => {
       // Wait for the deployment to be restarted
       const { rolledOut } = await waitForDeploymentRollout(
         PODINFO_NAMESPACE,
-        PODINFO_DEPLOYMENT,
+        testDeploymentName,
         initialGeneration,
       );
       expect(rolledOut).toBe(true);
@@ -165,7 +242,7 @@ describe("Secret Auto-reload", () => {
         resourceType: "Secret",
         resourceName: testSecretName,
         targetKind: "Deployment",
-        targetName: PODINFO_DEPLOYMENT,
+        targetName: testDeploymentName,
       });
 
       // We should have both secret change events and scaling events
@@ -176,14 +253,14 @@ describe("Secret Auto-reload", () => {
       const secretEvent = changeEvents[0];
       expect(secretEvent.type).toBe("Normal");
       expect(secretEvent.involvedObject?.namespace).toBe(PODINFO_NAMESPACE);
-      expect(secretEvent.involvedObject?.name).toBe(PODINFO_DEPLOYMENT);
+      expect(secretEvent.involvedObject?.name).toBe(testDeploymentName);
       expect(secretEvent.message).toContain("Restarted due to:");
       expect(secretEvent.message).toContain(testSecretName);
 
       const scalingEvent = scalingEvents[0];
       expect(scalingEvent.type).toBe("Normal");
       expect(scalingEvent.involvedObject?.namespace).toBe(PODINFO_NAMESPACE);
-      expect(scalingEvent.involvedObject?.name).toBe(PODINFO_DEPLOYMENT);
+      expect(scalingEvent.involvedObject?.name).toBe(testDeploymentName);
     },
   );
 
@@ -192,24 +269,11 @@ describe("Secret Auto-reload", () => {
     { timeout: 60000 },
     async () => {
       // Generate a unique test ID for this test run
-      const testId = uuidv4().substring(0, 4);
+      const testId = uuidv4().substring(0, 8);
       const testSecretName = `${AUTO_LOOKUP_SECRET_PREFIX}-${testId}`;
       const testDeploymentName = `${TEST_DEPLOYMENT_PREFIX}-${testId}`;
       createdSecrets.push(testSecretName);
       createdDeployments.push(testDeploymentName);
-
-      // Get the podinfo deployment to find its image and pull secrets
-      const podinfoDeployment = await K8s(kind.Deployment)
-        .InNamespace(PODINFO_NAMESPACE)
-        .Get(PODINFO_DEPLOYMENT);
-
-      if (!podinfoDeployment) {
-        throw new Error(`Podinfo deployment not found in ${PODINFO_NAMESPACE} namespace`);
-      }
-
-      // Extract image name and pull secrets from the podinfo deployment
-      const podInfoImage = podinfoDeployment.spec?.template?.spec?.containers?.[0]?.image;
-      const imagePullSecrets = podinfoDeployment.spec?.template?.spec?.imagePullSecrets;
 
       // Create a secret WITHOUT the selector annotation - we'll rely on auto-lookup
       await K8s(kind.Secret).Create({
@@ -227,53 +291,19 @@ describe("Secret Auto-reload", () => {
       });
 
       // Create a test deployment that uses this secret
-      await K8s(kind.Deployment).Create({
-        metadata: {
-          name: testDeploymentName,
-          namespace: PODINFO_NAMESPACE,
-        },
-        spec: {
-          replicas: 1,
-          selector: {
-            matchLabels: {
-              app: testDeploymentName,
-            },
-          },
-          template: {
-            metadata: {
-              labels: {
-                app: testDeploymentName,
+      await createTestDeployment({
+        name: testDeploymentName,
+        env: [
+          {
+            name: "TEST_SECRET_VALUE",
+            valueFrom: {
+              secretKeyRef: {
+                name: testSecretName,
+                key: "testKey",
               },
             },
-            spec: {
-              containers: [
-                {
-                  name: "podinfo",
-                  image: podInfoImage,
-                  env: [
-                    {
-                      name: "TEST_SECRET_VALUE",
-                      valueFrom: {
-                        secretKeyRef: {
-                          name: testSecretName,
-                          key: "testKey",
-                        },
-                      },
-                    },
-                  ],
-                },
-              ],
-              terminationGracePeriodSeconds: 0,
-              imagePullSecrets: imagePullSecrets,
-            },
           },
-        },
-      });
-
-      await waitForPodReady(PODINFO_NAMESPACE, {
-        labelSelector: { app: testDeploymentName },
-        timeoutMs: 30000,
-        intervalMs: 1000,
+        ],
       });
 
       // Get the current test deployment generation
@@ -331,6 +361,7 @@ describe("Secret Auto-reload", () => {
 
 // ConfigMap tests mirroring the Secret tests
 const SELECTOR_CONFIGMAP_PREFIX = "test-selector-configmap";
+const SELECTOR_CM_DEPLOYMENT_PREFIX = "test-selector-configmap-target";
 const AUTO_LOOKUP_CONFIGMAP_PREFIX = "test-auto-lookup-configmap";
 const TEST_CM_DEPLOYMENT_PREFIX = "test-configmap-consumer";
 
@@ -360,11 +391,22 @@ describe("ConfigMap Auto-reload", () => {
     { timeout: 60000 },
     async () => {
       // Generate a unique test ID for this test run
-      const testId = uuidv4().substring(0, 4);
+      const testId = uuidv4().substring(0, 8);
       const testConfigMapName = `${SELECTOR_CONFIGMAP_PREFIX}-${testId}`;
+      const testDeploymentName = `${SELECTOR_CM_DEPLOYMENT_PREFIX}-${testId}`;
       createdConfigMaps.push(testConfigMapName);
+      createdDeployments.push(testDeploymentName);
 
-      // Create a configmap with explicit reload selector using the pod selector
+      // Create an isolated deployment that does not reference the configmap directly so
+      // restart is driven exclusively by the explicit selector annotation.
+      await createTestDeployment({
+        name: testDeploymentName,
+        labels: {
+          [RELOAD_SELECTOR_LABEL]: testId,
+        },
+      });
+
+      // Create a configmap with explicit reload selector targeting only the test deployment
       await K8s(kind.ConfigMap).Create({
         metadata: {
           name: testConfigMapName,
@@ -373,7 +415,7 @@ describe("ConfigMap Auto-reload", () => {
             "uds.dev/pod-reload": "true",
           },
           annotations: {
-            "uds.dev/pod-reload-selector": `app.kubernetes.io/name=podinfo`,
+            "uds.dev/pod-reload-selector": `${RELOAD_SELECTOR_LABEL}=${testId}`,
           },
         },
         data: {
@@ -384,7 +426,7 @@ describe("ConfigMap Auto-reload", () => {
       // Get the current deployment generation
       const deployment = await K8s(kind.Deployment)
         .InNamespace(PODINFO_NAMESPACE)
-        .Get(PODINFO_DEPLOYMENT);
+        .Get(testDeploymentName);
       const initialGeneration = deployment.metadata!.generation!;
 
       // Update the configmap to trigger controller restart
@@ -402,7 +444,7 @@ describe("ConfigMap Auto-reload", () => {
       // Wait for the deployment to be restarted
       const { rolledOut } = await waitForDeploymentRollout(
         PODINFO_NAMESPACE,
-        PODINFO_DEPLOYMENT,
+        testDeploymentName,
         initialGeneration,
       );
       expect(rolledOut).toBe(true);
@@ -412,7 +454,7 @@ describe("ConfigMap Auto-reload", () => {
         resourceType: "ConfigMap",
         resourceName: testConfigMapName,
         targetKind: "Deployment",
-        targetName: PODINFO_DEPLOYMENT,
+        targetName: testDeploymentName,
       });
 
       // We should have both change events and scaling events
@@ -423,14 +465,14 @@ describe("ConfigMap Auto-reload", () => {
       const changeEvent = changeEvents[0];
       expect(changeEvent.type).toBe("Normal");
       expect(changeEvent.involvedObject?.namespace).toBe(PODINFO_NAMESPACE);
-      expect(changeEvent.involvedObject?.name).toBe(PODINFO_DEPLOYMENT);
+      expect(changeEvent.involvedObject?.name).toBe(testDeploymentName);
       expect(changeEvent.message).toContain("Restarted due to:");
       expect(changeEvent.message).toContain(testConfigMapName);
 
       const scalingEvent = scalingEvents[0];
       expect(scalingEvent.type).toBe("Normal");
       expect(scalingEvent.involvedObject?.namespace).toBe(PODINFO_NAMESPACE);
-      expect(scalingEvent.involvedObject?.name).toBe(PODINFO_DEPLOYMENT);
+      expect(scalingEvent.involvedObject?.name).toBe(testDeploymentName);
     },
   );
 
@@ -439,24 +481,11 @@ describe("ConfigMap Auto-reload", () => {
     { timeout: 60000 },
     async () => {
       // Generate a unique test ID for this test run
-      const testId = uuidv4().substring(0, 4);
+      const testId = uuidv4().substring(0, 8);
       const testConfigMapName = `${AUTO_LOOKUP_CONFIGMAP_PREFIX}-${testId}`;
       const testDeploymentName = `${TEST_CM_DEPLOYMENT_PREFIX}-${testId}`;
       createdConfigMaps.push(testConfigMapName);
       createdDeployments.push(testDeploymentName);
-
-      // Get the podinfo deployment to find its image and pull secrets
-      const podinfoDeployment = await K8s(kind.Deployment)
-        .InNamespace(PODINFO_NAMESPACE)
-        .Get(PODINFO_DEPLOYMENT);
-
-      if (!podinfoDeployment) {
-        throw new Error(`Podinfo deployment not found in ${PODINFO_NAMESPACE} namespace`);
-      }
-
-      // Extract image name and pull secrets from the podinfo deployment
-      const podInfoImage = podinfoDeployment.spec?.template?.spec?.containers?.[0]?.image;
-      const imagePullSecrets = podinfoDeployment.spec?.template?.spec?.imagePullSecrets;
 
       // Create a configmap WITHOUT the selector annotation - we'll rely on auto-lookup
       await K8s(kind.ConfigMap).Create({
@@ -473,53 +502,19 @@ describe("ConfigMap Auto-reload", () => {
       });
 
       // Create a test deployment that uses this configmap
-      await K8s(kind.Deployment).Create({
-        metadata: {
-          name: testDeploymentName,
-          namespace: PODINFO_NAMESPACE,
-        },
-        spec: {
-          replicas: 1,
-          selector: {
-            matchLabels: {
-              app: testDeploymentName,
-            },
-          },
-          template: {
-            metadata: {
-              labels: {
-                app: testDeploymentName,
+      await createTestDeployment({
+        name: testDeploymentName,
+        env: [
+          {
+            name: "TEST_CM_VALUE",
+            valueFrom: {
+              configMapKeyRef: {
+                name: testConfigMapName,
+                key: "testKey",
               },
             },
-            spec: {
-              containers: [
-                {
-                  name: "podinfo",
-                  image: podInfoImage,
-                  env: [
-                    {
-                      name: "TEST_CM_VALUE",
-                      valueFrom: {
-                        configMapKeyRef: {
-                          name: testConfigMapName,
-                          key: "testKey",
-                        },
-                      },
-                    },
-                  ],
-                },
-              ],
-              terminationGracePeriodSeconds: 0,
-              imagePullSecrets: imagePullSecrets,
-            },
           },
-        },
-      });
-
-      await waitForPodReady(PODINFO_NAMESPACE, {
-        labelSelector: { app: testDeploymentName },
-        timeoutMs: 30000,
-        intervalMs: 1000,
+        ],
       });
 
       // Get the current test deployment generation
