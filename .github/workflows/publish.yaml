@@ -3,11 +3,8 @@
 
 name: Publish UDS Core
 
-# Permissions for the GITHUB_TOKEN used by the workflow.
-permissions:
-  contents: read # Allows reading the content of the repository.
-  packages: read # Allows reading the content of the repository's packages.
-  id-token: write
+# Grant least privilege at the workflow level; each job declares only what it needs.
+permissions: {}
 
 on:
   # triggered by release.yaml and snapshot-release.yaml
@@ -17,20 +14,53 @@ on:
         description: "true - for snapshot release"
         required: true
         type: boolean
+    secrets:
+      CHAINGUARD_IDENTITY:
+        description: "Chainguard OIDC identity for unicorn flavor builds"
+        required: false
 
 jobs:
-  publish-uds-core:
+  # Compute snapshot version once before any flavor/arch matrix runs so upstream, unicorn,
+  # amd64, and arm64 always publish under the exact same tag (even across UTC midnight or reruns).
+  prepare-snapshot:
+    if: ${{ inputs.snapshot }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: Prepare snapshot version
+    permissions:
+      contents: read
+    outputs:
+      snapshot_version: ${{ steps.snapshot-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: (Snapshot) Get snapshot version using git commit short sha and date
+        id: snapshot-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          RELEASE_DATE=$(date +'%Y-%m-%d')
+          SNAPSHOT_VERSION="${RELEASE_DATE}-${SHORT_SHA}"
+          echo "version=${SNAPSHOT_VERSION}" >> "$GITHUB_OUTPUT"
+
+  publish-uds-core-amd64:
+    needs: [prepare-snapshot]
+    if: ${{ !cancelled() && (needs.prepare-snapshot.result == 'success' || needs.prepare-snapshot.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
         flavor: [upstream, unicorn]
     runs-on: "uds-ubuntu-big-boy-8-core"
-    name: Publish packages
+    timeout-minutes: 45
+    name: Publish amd64 packages (${{ matrix.flavor }})
 
     permissions:
       contents: read
       packages: write
-      id-token: write # This is needed for OIDC federation.
+      id-token: write # Needed for Cosign keyless OIDC signing and Chainguard OIDC federation.
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,17 +71,24 @@ jobs:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
 
-      - name: (Snapshot) Get snapshot version using git commit short sha and date
+      - name: (Snapshot) Export shared snapshot version
         if: ${{ inputs.snapshot }}
+        env:
+          SNAPSHOT_VERSION: ${{ needs.prepare-snapshot.outputs.snapshot_version }}
+        shell: bash
         run: |
-          SHORT_SHA=$(git rev-parse --short HEAD)
-          RELEASE_DATE=$(date +'%Y-%m-%d')
-          echo "SNAPSHOT_VERSION=${RELEASE_DATE}-${SHORT_SHA}" >> $GITHUB_ENV
-          echo "PUBLISH_ARGS=--set VERSION=${RELEASE_DATE}-${SHORT_SHA}" >> $GITHUB_ENV
+          set -euo pipefail
+          if [ -z "${SNAPSHOT_VERSION}" ]; then
+            echo "Missing snapshot_version output from prepare-snapshot" >&2
+            exit 1
+          fi
+          echo "SNAPSHOT_VERSION=${SNAPSHOT_VERSION}" >> "$GITHUB_ENV"
 
       - name: (Snapshot) Set versions to snapshot
         if: ${{ inputs.snapshot }}
+        shell: bash
         run: |
+          set -euo pipefail
           yq -ei '.metadata.version=env(SNAPSHOT_VERSION), (.packages[]|select(has("ref"))|select(.name=="core")).ref=env(SNAPSHOT_VERSION)' bundles/k3d-standard/uds-bundle.yaml
           yq -ei '.metadata.version=env(SNAPSHOT_VERSION), (.packages[]|select(has("ref"))|select(.name=="core-base")).ref=env(SNAPSHOT_VERSION)' bundles/k3d-slim-dev/uds-bundle.yaml
           yq -ei '.metadata.version=env(SNAPSHOT_VERSION), (.packages[]|select(has("ref"))|select(.name=="core-identity-authorization")).ref=env(SNAPSHOT_VERSION)' bundles/k3d-slim-dev/uds-bundle.yaml
@@ -60,86 +97,116 @@ jobs:
             hcledit attribute set locals.version "\"${SNAPSHOT_VERSION}\"" --file "${bundle_hcl}" --update
           done
 
-          yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' packages/standard/zarf.yaml
-          yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' packages/crds/zarf.yaml
-          yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' packages/base/zarf.yaml
-          yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' packages/identity-authorization/zarf.yaml
-          yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' packages/logging/zarf.yaml
-          yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' packages/monitoring/zarf.yaml
-          yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' packages/runtime-security/zarf.yaml
-          yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' packages/backup-restore/zarf.yaml
-          yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' packages/metrics-server/zarf.yaml
-          yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' packages/portal/zarf.yaml
+          for pkg in standard crds base identity-authorization logging monitoring runtime-security backup-restore metrics-server portal; do
+            yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' "packages/${pkg}/zarf.yaml"
+          done
 
-      - name: Create Packages and Bundles
+      - name: Create amd64 Packages and Bundles
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          SNAPSHOT: ${{ inputs.snapshot }}
+        shell: bash
         run: |
-          ZARF_ARCHITECTURE=amd64 uds run -f tasks/create.yaml standard-package --no-progress --set FLAVOR=${{ matrix.flavor }}
-          ZARF_ARCHITECTURE=amd64 uds run -f tasks/create.yaml k3d-standard-bundle --no-progress
-          ZARF_ARCHITECTURE=amd64 uds run -f tasks/create.yaml k3d-slim-dev-bundle --no-progress --set FLAVOR=${{ matrix.flavor }}
-
-          ZARF_ARCHITECTURE=arm64 uds run -f tasks/create.yaml standard-package --no-progress --set FLAVOR=${{ matrix.flavor }}
-          ZARF_ARCHITECTURE=arm64 uds run -f tasks/create.yaml k3d-standard-bundle --no-progress
-          ZARF_ARCHITECTURE=arm64 uds run -f tasks/create.yaml k3d-slim-dev-bundle --no-progress --set FLAVOR=${{ matrix.flavor }}
-
-          ZARF_ARCHITECTURE=amd64 uds run -f tasks/create.yaml k3d-standard-bundle-next --no-progress --set FLAVOR=${{ matrix.flavor }}
-
-          if [ "${{ matrix.flavor }}" = "upstream" ]; then
-            ZARF_ARCHITECTURE=amd64 uds run -f tasks/create.yaml k3d-slim-dev-bundle-next --no-progress
-            ZARF_ARCHITECTURE=arm64 uds run -f tasks/create.yaml k3d-standard-bundle-next --no-progress --set FLAVOR=${{ matrix.flavor }}
-            ZARF_ARCHITECTURE=arm64 uds run -f tasks/create.yaml k3d-slim-dev-bundle-next --no-progress
-          fi
+          set -euo pipefail
+          uds run -f tasks/publish.yaml build-release-artifacts \
+            --set ARCH="amd64" \
+            --set FLAVOR="${FLAVOR}" \
+            --set SNAPSHOT="${SNAPSHOT}" \
+            --no-progress
 
       - name: Test amd64 Bundle
         if: ${{ !inputs.snapshot }}
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        shell: bash
         run: |
-          uds run -f tasks/deploy.yaml k3d-standard-bundle-next --set FLAVOR=${{ matrix.flavor }} --with configFile=bundles/k3d-standard-next/config-test.uds.hcl --no-progress
+          set -euo pipefail
+          uds run -f tasks/deploy.yaml k3d-standard-bundle-next \
+            --set FLAVOR="${FLAVOR}" \
+            --with configFile=bundles/k3d-standard-next/config-test.uds.hcl \
+            --no-progress
           uds run -f tasks/test.yaml validate-packages --no-progress
 
       - name: Debug Output
         if: ${{ always() && !inputs.snapshot }}
         uses: ./.github/actions/debug-output
 
-      # Publish package and bundle to destination repository
-      - name: Publish Standard Package
-        run: uds run -f tasks/publish.yaml standard-package --set FLAVOR=${{ matrix.flavor }} --set SNAPSHOT="${{ inputs.snapshot }}" ${PUBLISH_ARGS} --no-progress
+      - name: Publish Standard Package (amd64)
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          SNAPSHOT: ${{ inputs.snapshot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          publish_args=()
+          if [ -n "${SNAPSHOT_VERSION:-}" ]; then
+            publish_args=(--set "VERSION=${SNAPSHOT_VERSION}")
+          fi
+          uds run -f tasks/publish.yaml standard-package \
+            --set FLAVOR="${FLAVOR}" \
+            --set SNAPSHOT="${SNAPSHOT}" \
+            --set ARCHES="amd64" \
+            --set TAG_LATEST="false" \
+            "${publish_args[@]}" \
+            --no-progress
 
-      - name: Publish Upstream Flavored Bundles
+      - name: Publish Functional Layers (amd64)
+        if: ${{ !inputs.snapshot }}
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          SNAPSHOT: ${{ inputs.snapshot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          uds run -f tasks/publish.yaml functional-layers \
+            --set FLAVOR="${FLAVOR}" \
+            --set SNAPSHOT="${SNAPSHOT}" \
+            --set ARCHES="amd64" \
+            --no-progress
+
+      - name: Publish Upstream Flavored Bundles (amd64)
         if: ${{ matrix.flavor == 'upstream' }}
-        run: uds run -f tasks/publish.yaml bundles --set SNAPSHOT="${{ inputs.snapshot }}" ${PUBLISH_ARGS} --no-progress
+        env:
+          SNAPSHOT: ${{ inputs.snapshot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          publish_args=()
+          if [ -n "${SNAPSHOT_VERSION:-}" ]; then
+            publish_args=(--set "VERSION=${SNAPSHOT_VERSION}")
+          fi
+          uds run -f tasks/publish.yaml bundles \
+            --set SNAPSHOT="${SNAPSHOT}" \
+            --set ARCHES="amd64" \
+            --set TAG_LATEST="false" \
+            "${publish_args[@]}" \
+            --no-progress
 
       - name: Save logs
         if: always()
         uses: ./.github/actions/save-logs
         continue-on-error: true
         with:
-          suffix: -${{ matrix.flavor }}
+          suffix: -${{ matrix.flavor }}-amd64
 
-  publish-uds-core-layers:
-    if: ${{ !inputs.snapshot }}
+  # Run arm64 after amd64 validation & publish so arm64 never publishes on a failed
+  # amd64 test, never races with amd64 on shared multi-arch OCI indexes, and updates
+  # :latest tags only once both architectures are published.
+  publish-uds-core-arm64:
+    needs: [prepare-snapshot, publish-uds-core-amd64]
+    if: ${{ !cancelled() && needs.publish-uds-core-amd64.result == 'success' && (needs.prepare-snapshot.result == 'success' || needs.prepare-snapshot.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
         flavor: [upstream, unicorn]
-        layer:
-          [
-            crds,
-            base,
-            identity-authorization,
-            runtime-security,
-            backup-restore,
-            logging,
-            metrics-server,
-            monitoring,
-            portal,
-          ]
-        arch: [amd64, arm64]
-    runs-on: ${{ matrix.arch == 'arm64' && 'uds-ubuntu-24-arm64-4-core' || 'uds-ubuntu-big-boy-4-core' }}
-    name: Publish package layers
+    runs-on: "uds-ubuntu-big-boy-8-core"
+    timeout-minutes: 30
+    name: Publish arm64 packages (${{ matrix.flavor }})
 
     permissions:
       contents: read
       packages: write
-      id-token: write # This is needed for OIDC federation.
+      id-token: write # Needed for Cosign keyless OIDC signing and Chainguard OIDC federation.
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,16 +217,103 @@ jobs:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
 
-      - name: Test and Publish Core Package Layer
-        run: uds run -f tasks/publish.yaml single-layer --set FLAVOR=${{ matrix.flavor }} --set LAYER=${{ matrix.layer }} --no-progress
+      - name: (Snapshot) Export shared snapshot version
+        if: ${{ inputs.snapshot }}
+        env:
+          SNAPSHOT_VERSION: ${{ needs.prepare-snapshot.outputs.snapshot_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${SNAPSHOT_VERSION}" ]; then
+            echo "Missing snapshot_version output from prepare-snapshot" >&2
+            exit 1
+          fi
+          echo "SNAPSHOT_VERSION=${SNAPSHOT_VERSION}" >> "$GITHUB_ENV"
 
-      - name: Debug Output
-        if: ${{ always() && !inputs.snapshot }}
-        uses: ./.github/actions/debug-output
+      - name: (Snapshot) Set versions to snapshot
+        if: ${{ inputs.snapshot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          yq -ei '.metadata.version=env(SNAPSHOT_VERSION), (.packages[]|select(has("ref"))|select(.name=="core")).ref=env(SNAPSHOT_VERSION)' bundles/k3d-standard/uds-bundle.yaml
+          yq -ei '.metadata.version=env(SNAPSHOT_VERSION), (.packages[]|select(has("ref"))|select(.name=="core-base")).ref=env(SNAPSHOT_VERSION)' bundles/k3d-slim-dev/uds-bundle.yaml
+          yq -ei '.metadata.version=env(SNAPSHOT_VERSION), (.packages[]|select(has("ref"))|select(.name=="core-identity-authorization")).ref=env(SNAPSHOT_VERSION)' bundles/k3d-slim-dev/uds-bundle.yaml
+
+          for bundle_hcl in bundles/k3d-standard-next/bundle.uds.hcl bundles/k3d-slim-dev-next/bundle.uds.hcl; do
+            hcledit attribute set locals.version "\"${SNAPSHOT_VERSION}\"" --file "${bundle_hcl}" --update
+          done
+
+          for pkg in standard crds base identity-authorization logging monitoring runtime-security backup-restore metrics-server portal; do
+            yq -ei '.metadata.version=env(SNAPSHOT_VERSION)' "packages/${pkg}/zarf.yaml"
+          done
+
+      - name: Create arm64 Packages and Bundles
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          SNAPSHOT: ${{ inputs.snapshot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          uds run -f tasks/publish.yaml build-release-artifacts \
+            --set ARCH="arm64" \
+            --set FLAVOR="${FLAVOR}" \
+            --set SNAPSHOT="${SNAPSHOT}" \
+            --no-progress
+
+      - name: Publish Standard Package (arm64)
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          SNAPSHOT: ${{ inputs.snapshot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          publish_args=()
+          if [ -n "${SNAPSHOT_VERSION:-}" ]; then
+            publish_args=(--set "VERSION=${SNAPSHOT_VERSION}")
+          fi
+          uds run -f tasks/publish.yaml standard-package \
+            --set FLAVOR="${FLAVOR}" \
+            --set SNAPSHOT="${SNAPSHOT}" \
+            --set ARCHES="arm64" \
+            --set TAG_LATEST="true" \
+            "${publish_args[@]}" \
+            --no-progress
+
+      - name: Publish Functional Layers (arm64)
+        if: ${{ !inputs.snapshot }}
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          SNAPSHOT: ${{ inputs.snapshot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          uds run -f tasks/publish.yaml functional-layers \
+            --set FLAVOR="${FLAVOR}" \
+            --set SNAPSHOT="${SNAPSHOT}" \
+            --set ARCHES="arm64" \
+            --no-progress
+
+      - name: Publish Upstream Flavored Bundles (arm64)
+        if: ${{ matrix.flavor == 'upstream' }}
+        env:
+          SNAPSHOT: ${{ inputs.snapshot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          publish_args=()
+          if [ -n "${SNAPSHOT_VERSION:-}" ]; then
+            publish_args=(--set "VERSION=${SNAPSHOT_VERSION}")
+          fi
+          uds run -f tasks/publish.yaml bundles \
+            --set SNAPSHOT="${SNAPSHOT}" \
+            --set ARCHES="arm64" \
+            --set TAG_LATEST="true" \
+            "${publish_args[@]}" \
+            --no-progress
 
       - name: Save logs
         if: always()
         uses: ./.github/actions/save-logs
         continue-on-error: true
         with:
-          suffix: -${{ matrix.flavor }}-${{ matrix.layer }}-${{ matrix.arch }}
+          suffix: -${{ matrix.flavor }}-arm64
