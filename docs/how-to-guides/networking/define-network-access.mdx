@@ -363,7 +363,7 @@ istio-controlplane:
         ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS: "true"
 ```
 
-The `k3d-core-demo-next` bundle, defined in `bundles/k3d-standard-next`, exposes `enable_wildcard_tls_egress` through its values template for the `core_base` package. To opt in, set the variable in the HCL config you pass to `uds bundle deploy` with `--config`. The repository's `config-test.uds.hcl` already sets it for the network tests.
+To enable wildcard TLS egress for the `k3d-core-demo-next` bundle, set `enable_wildcard_tls_egress` to `"true"` in the HCL config you pass to `uds bundle deploy` with `--config`. The bundle reads this setting from the deployment config and applies the `istiod` override through `bundles/k3d-standard-next/values/core-base.yaml`. The repository's `config-test.uds.hcl` already enables it for the network tests.
 
 ```hcl title="config.uds.hcl"
 variables = {
