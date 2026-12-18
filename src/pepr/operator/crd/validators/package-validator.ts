@@ -340,7 +340,7 @@ export async function validator(req: PeprValidateRequest<UDSPackage>) {
       }
 
       if (/\.[0-9]+\.?$/.test(policy.remoteHost)) {
-      return req.Deny("Wildcard remoteHost must not have an all-numeric final label");
+        return req.Deny("Wildcard remoteHost must not have an all-numeric final label");
       }
 
       const wildcardHost = policy.remoteHost;

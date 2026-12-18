@@ -5,12 +5,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, Mock, MockedFunction, vi } from "vitest";
 import {
-    Allow,
-    Direction,
-    K8sGateway,
-    RemoteGenerated,
-    RemoteProtocol,
-    UDSPackage,
+  Allow,
+  Direction,
+  K8sGateway,
+  RemoteGenerated,
+  RemoteProtocol,
+  UDSPackage,
 } from "../../crd";
 import { Mode } from "../../crd/generated/package-v1alpha1";
 import { purgeOrphans } from "../utils";

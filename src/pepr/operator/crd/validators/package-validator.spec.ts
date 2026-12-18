@@ -6,16 +6,16 @@
 import { PeprValidateRequest } from "pepr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-    Allow,
-    Direction,
-    Expose,
-    ExposeProtocol,
-    Gateway,
-    Monitor,
-    Protocol,
-    RemoteGenerated,
-    Sso,
-    UDSPackage,
+  Allow,
+  Direction,
+  Expose,
+  ExposeProtocol,
+  Gateway,
+  Monitor,
+  Protocol,
+  RemoteGenerated,
+  Sso,
+  UDSPackage,
 } from "..";
 import { UDSConfig } from "../../controllers/config/config";
 import { PackageStore } from "../../controllers/packages/package-store";
@@ -1363,21 +1363,12 @@ describe("Test validation of Package CRs", () => {
 
       await validator(mockReq);
 
-      expect(mockReq.Deny).toHaveBeenCalledWith(
-        expect.stringContaining("Wildcard remoteHost"),
-      );
+      expect(mockReq.Deny).toHaveBeenCalledWith(expect.stringContaining("Wildcard remoteHost"));
       expect(mockReq.Approve).not.toHaveBeenCalled();
     });
 
     it("approves a valid mixed-case wildcard remoteHost", async () => {
-      const mockReq = makeMockReq(
-        {},
-        [],
-        [{ remoteHost: "*.Example.COM" }],
-        [],
-        [],
-        true,
-      );
+      const mockReq = makeMockReq({}, [], [{ remoteHost: "*.Example.COM" }], [], [], true);
 
       await validator(mockReq);
 

@@ -12,7 +12,12 @@ import { ExposeProtocol } from "../../crd/generated/package-v1alpha1";
 import { waitForHostRouteRetirement } from "../keycloak/authservice/host-routes";
 import { hostAuthRouteName } from "../keycloak/authservice/host-manifests";
 import { getFqdn } from "../domain-utils";
-import { deleteResourceIfUnchanged, getOwnerRef, purgeOrphans, sanitizeResourceName } from "../utils";
+import {
+  deleteResourceIfUnchanged,
+  getOwnerRef,
+  purgeOrphans,
+  sanitizeResourceName,
+} from "../utils";
 import { generateIngressServiceEntry } from "./service-entry";
 import { generateIngressVirtualService } from "./virtual-service";
 

@@ -9,18 +9,18 @@ import { Mutex, validateNamespace } from "../utils";
 import { applyAmbientEgressResources, purgeAmbientEgressResources } from "./egress-ambient";
 import { getAllowedPorts, getPortsForHostAllow } from "./egress-ports";
 import {
-    applySidecarEgressResources,
-    purgeSidecarEgressResources,
-    sidecarEgressNamespace,
+  applySidecarEgressResources,
+  purgeSidecarEgressResources,
+  sidecarEgressNamespace,
 } from "./egress-sidecar";
 import { ambientEgressNamespace, log } from "./istio-resources";
 import {
-    AmbientEgressRule,
-    AmbientPackageEntry,
-    AmbientPackageMap,
-    HostResourceMap,
-    PackageAction,
-    PackageHostMap,
+  AmbientEgressRule,
+  AmbientPackageEntry,
+  AmbientPackageMap,
+  HostResourceMap,
+  PackageAction,
+  PackageHostMap,
 } from "./types";
 
 // Cache for in-memory sidecar-only shared egress resources from package CRs
@@ -169,9 +169,7 @@ export function createAmbientPackageEntry(pkg: UDSPackage): AmbientPackageEntry 
       });
       rules.push({
         kind: "host",
-        host: allow.remoteHost.startsWith("*.")
-        ? allow.remoteHost.toLowerCase()
-        : allow.remoteHost,
+        host: allow.remoteHost.startsWith("*.") ? allow.remoteHost.toLowerCase() : allow.remoteHost,
         ports,
         protocol,
         serviceAccount: allow.serviceAccount,
