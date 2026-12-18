@@ -20,7 +20,35 @@ on:
         required: false
 
 jobs:
+  # Compute snapshot version once before any flavor/arch matrix runs so upstream, unicorn,
+  # amd64, and arm64 always publish under the exact same tag (even across UTC midnight or reruns).
+  prepare-snapshot:
+    if: ${{ inputs.snapshot }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: Prepare snapshot version
+    permissions:
+      contents: read
+    outputs:
+      snapshot_version: ${{ steps.snapshot-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: (Snapshot) Get snapshot version using git commit short sha and date
+        id: snapshot-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          RELEASE_DATE=$(date +'%Y-%m-%d')
+          SNAPSHOT_VERSION="${RELEASE_DATE}-${SHORT_SHA}"
+          echo "version=${SNAPSHOT_VERSION}" >> "$GITHUB_OUTPUT"
+
   publish-uds-core-amd64:
+    needs: [prepare-snapshot]
+    if: ${{ !cancelled() && (needs.prepare-snapshot.result == 'success' || needs.prepare-snapshot.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,9 +62,6 @@ jobs:
       packages: write
       id-token: write # Needed for Cosign keyless OIDC signing and Chainguard OIDC federation.
 
-    outputs:
-      snapshot_version: ${{ steps.snapshot-version.outputs.version }}
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -46,17 +71,18 @@ jobs:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
 
-      - name: (Snapshot) Get snapshot version using git commit short sha and date
-        id: snapshot-version
+      - name: (Snapshot) Export shared snapshot version
         if: ${{ inputs.snapshot }}
+        env:
+          SNAPSHOT_VERSION: ${{ needs.prepare-snapshot.outputs.snapshot_version }}
         shell: bash
         run: |
           set -euo pipefail
-          SHORT_SHA=$(git rev-parse --short HEAD)
-          RELEASE_DATE=$(date +'%Y-%m-%d')
-          SNAPSHOT_VERSION="${RELEASE_DATE}-${SHORT_SHA}"
+          if [ -z "${SNAPSHOT_VERSION}" ]; then
+            echo "Missing snapshot_version output from prepare-snapshot" >&2
+            exit 1
+          fi
           echo "SNAPSHOT_VERSION=${SNAPSHOT_VERSION}" >> "$GITHUB_ENV"
-          echo "version=${SNAPSHOT_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: (Snapshot) Set versions to snapshot
         if: ${{ inputs.snapshot }}
@@ -167,7 +193,8 @@ jobs:
   # amd64 test, never races with amd64 on shared multi-arch OCI indexes, and updates
   # :latest tags only once both architectures are published.
   publish-uds-core-arm64:
-    needs: [publish-uds-core-amd64]
+    needs: [prepare-snapshot, publish-uds-core-amd64]
+    if: ${{ !cancelled() && needs.publish-uds-core-amd64.result == 'success' && (needs.prepare-snapshot.result == 'success' || needs.prepare-snapshot.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -190,15 +217,15 @@ jobs:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
           chainguardIdentity: ${{ (matrix.flavor == 'unicorn') && secrets.CHAINGUARD_IDENTITY || '' }}
 
-      - name: (Snapshot) Export snapshot version from amd64 job
+      - name: (Snapshot) Export shared snapshot version
         if: ${{ inputs.snapshot }}
         env:
-          SNAPSHOT_VERSION: ${{ needs.publish-uds-core-amd64.outputs.snapshot_version }}
+          SNAPSHOT_VERSION: ${{ needs.prepare-snapshot.outputs.snapshot_version }}
         shell: bash
         run: |
           set -euo pipefail
           if [ -z "${SNAPSHOT_VERSION}" ]; then
-            echo "Missing snapshot_version output from publish-uds-core-amd64" >&2
+            echo "Missing snapshot_version output from prepare-snapshot" >&2
             exit 1
           fi
           echo "SNAPSHOT_VERSION=${SNAPSHOT_VERSION}" >> "$GITHUB_ENV"
