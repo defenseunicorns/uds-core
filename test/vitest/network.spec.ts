@@ -49,8 +49,11 @@ async function pollDefaultEnvoyUDPService<T>(
   extract: (service: k8s.V1Service) => T | undefined,
   description: string,
   timeoutMs: number,
+  initialIntervalMs = 1000,
+  maxIntervalMs = 5000,
 ): Promise<T> {
   const deadline = Date.now() + timeoutMs;
+  let intervalMs = initialIntervalMs;
   while (Date.now() < deadline) {
     const services = await core.listServiceForAllNamespaces({
       labelSelector: `${ENVOY_OWNING_GATEWAY_LABEL}=${ENVOY_DEFAULT_GATEWAY_NAME}`,
@@ -68,7 +71,10 @@ async function pollDefaultEnvoyUDPService<T>(
       }
     }
 
-    await new Promise(resolve => setTimeout(resolve, 5000));
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    await new Promise(resolve => setTimeout(resolve, Math.min(intervalMs, remainingMs)));
+    intervalMs = Math.min(intervalMs * 2, maxIntervalMs);
   }
 
   throw new Error(`Timeout waiting for ${description} on default Envoy Service port ${port}`);
@@ -91,16 +97,21 @@ function getDefaultEnvoyUDPServiceTarget(port: number): Promise<string> {
 async function resolveHostWithRetry(
   host: string,
   timeoutMs = 90000,
-  intervalMs = 5000,
+  initialIntervalMs = 1000,
+  maxIntervalMs = 5000,
 ): Promise<string> {
   const deadline = Date.now() + timeoutMs;
+  let intervalMs = initialIntervalMs;
   let lastError: unknown;
   while (Date.now() < deadline) {
     try {
       return (await dns.lookup(host)).address;
     } catch (err) {
       lastError = err;
-      await new Promise(resolve => setTimeout(resolve, intervalMs));
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      await new Promise(resolve => setTimeout(resolve, Math.min(intervalMs, remainingMs)));
+      intervalMs = Math.min(intervalMs * 2, maxIntervalMs);
     }
   }
   throw new Error(`DNS resolution for ${host} did not succeed within ${timeoutMs}ms: ${lastError}`);
@@ -111,14 +122,19 @@ async function sendUdpEchoWithRetry(
   port: number,
   message: string,
   timeoutMs = 120000,
-  intervalMs = 10000,
+  initialIntervalMs = 1000,
+  maxIntervalMs = 5000,
 ): Promise<string[]> {
   const deadline = Date.now() + timeoutMs;
+  let intervalMs = initialIntervalMs;
   let echoes: string[] = [];
   while (Date.now() < deadline) {
     echoes = await sendUdpFromHost(host, port, [message], true);
     if (echoes.length > 0) return echoes;
-    await new Promise(resolve => setTimeout(resolve, intervalMs));
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    await new Promise(resolve => setTimeout(resolve, Math.min(intervalMs, remainingMs)));
+    intervalMs = Math.min(intervalMs * 2, maxIntervalMs);
   }
   return echoes;
 }

@@ -5,7 +5,6 @@
 
 import * as k8s from "@kubernetes/client-node";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { pollUntilSuccess } from "./helpers/polling";
 
 // Allow both deletion polls to finish in one hook, with time for API overhead.
 vi.setConfig({ hookTimeout: 420000, testTimeout: 180000 });
@@ -45,6 +44,42 @@ function isConflict(error: unknown): boolean {
 
 function isNotFound(error: unknown): boolean {
   return error instanceof k8s.ApiException && error.code === 404;
+}
+
+async function pollWithBackoff<T>(
+  checkFn: () => Promise<T>,
+  validateFn: (result: T) => boolean,
+  description: string,
+  timeoutMs: number,
+  initialIntervalMs = 1000,
+  maxIntervalMs = 5000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  let intervalMs = initialIntervalMs;
+  let attempt = 0;
+
+  while (Date.now() < deadline) {
+    attempt++;
+    console.log(`Attempt ${attempt}: ${description}...`);
+
+    try {
+      const result = await checkFn();
+      if (validateFn(result)) {
+        console.log(`Success: ${description}`);
+        return result;
+      }
+      console.log(`Not ready, waiting ${intervalMs / 1000}s...`);
+    } catch (error) {
+      console.log(`Error: ${error}, retrying in ${intervalMs / 1000}s...`);
+    }
+
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    await new Promise(resolve => setTimeout(resolve, Math.min(intervalMs, remainingMs)));
+    intervalMs = Math.min(intervalMs * 2, maxIntervalMs);
+  }
+
+  throw new Error(`Timeout after ${timeoutMs / 1000}s waiting for: ${description}`);
 }
 
 async function createNamespace(): Promise<void> {
@@ -110,7 +145,7 @@ async function deleteGateway(): Promise<void> {
 }
 
 async function waitForGatewayDeleted(): Promise<void> {
-  await pollUntilSuccess(
+  await pollWithBackoff(
     async () => {
       try {
         await readGateway();
@@ -123,7 +158,6 @@ async function waitForGatewayDeleted(): Promise<void> {
     deleted => deleted,
     `Gateway ${TEST_NAMESPACE}/${GATEWAY_NAME} deleted`,
     120000,
-    5000,
   );
 }
 
@@ -200,7 +234,7 @@ async function createProxyConfig(): Promise<boolean> {
 }
 
 async function waitForNamespaceDeleted(): Promise<void> {
-  await pollUntilSuccess(
+  await pollWithBackoff(
     async () => {
       try {
         await core.readNamespace({ name: TEST_NAMESPACE });
@@ -215,7 +249,6 @@ async function waitForNamespaceDeleted(): Promise<void> {
     // else deploying concurrently), so 120s isn't enough; 240s gives real margin.
     `namespace ${TEST_NAMESPACE} deleted`,
     240000,
-    5000,
   );
 }
 
@@ -322,22 +355,20 @@ describe("Envoy Gateway", () => {
   });
 
   test("reconciles a UDP Gateway into managed Envoy infrastructure", async () => {
-    const gateway = await pollUntilSuccess(
+    const gateway = await pollWithBackoff(
       readGateway,
       hasAcceptedCondition,
       `Gateway ${TEST_NAMESPACE}/${GATEWAY_NAME} accepted`,
       120000,
-      5000,
     );
 
     expect(hasAcceptedCondition(gateway)).toBe(true);
 
-    const services = await pollUntilSuccess(
+    const services = await pollWithBackoff(
       listManagedServices,
       items => items.length > 0,
       `managed Envoy Service for Gateway ${GATEWAY_NAME}`,
       120000,
-      5000,
     );
 
     expect(services.length).toBeGreaterThan(0);
@@ -348,12 +379,11 @@ describe("Envoy Gateway", () => {
       ).toBe(true);
     }
 
-    const pods = await pollUntilSuccess(
+    const pods = await pollWithBackoff(
       listManagedPods,
       items => items.some(isPodReady),
       `ready managed Envoy pod for Gateway ${GATEWAY_NAME}`,
       120000,
-      5000,
     );
 
     expect(pods.some(isPodReady)).toBe(true);
