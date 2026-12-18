@@ -48,14 +48,14 @@ istio-controlplane:
 {{- range . }}
           - "{{ . }}"
 {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- if $wildcardTLSEgress }}
   istiod:
     pilot:
       env:
         ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS: "true"
-{{- end }}
-{{- end }}
-{{- end }}
 {{- end }}
 {{- end }}
 
