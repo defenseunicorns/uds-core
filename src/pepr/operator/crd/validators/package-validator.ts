@@ -340,7 +340,19 @@ export async function validator(req: PeprValidateRequest<UDSPackage>) {
       }
 
       if (/\.[0-9]+\.?$/.test(policy.remoteHost)) {
-        return req.Deny("Wildcard remoteHost must not have an all-numeric final label");
+      return req.Deny("Wildcard remoteHost must not have an all-numeric final label");
+      }
+
+      const wildcardHost = policy.remoteHost;
+
+      if (wildcardHost.length > 255) {
+        return req.Deny(`Wildcard remoteHost "${wildcardHost}" exceeds 255 characters`);
+      }
+
+      const suffix = wildcardHost.slice(2).replace(/\.$/, "");
+      const dnsLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+      if (suffix.split(".").some(label => !dnsLabel.test(label))) {
+        return req.Deny(`Wildcard remoteHost "${wildcardHost}" contains an invalid DNS label`);
       }
     }
 

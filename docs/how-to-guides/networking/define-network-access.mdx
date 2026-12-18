@@ -339,6 +339,8 @@ Every `allow` entry must also specify at least one remote field: `remoteGenerate
 </Steps>
 
 ## Enable wildcard TLS egress
+> [!WARNING]
+> Use wildcard TLS egress only for workloads you trust. The setting applies to the Istio control plane, and clients can spoof the TLS server name. Use exact-host `remoteHost` rules for untrusted workloads.
 
 Istio requires `pilot.env.ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS` to be set to the string `"true"` on the `istiod` Helm chart before ambient workloads can use wildcard `remoteHost` rules for TLS traffic.
 

@@ -6,16 +6,16 @@
 import { PeprValidateRequest } from "pepr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  Allow,
-  Direction,
-  Expose,
-  ExposeProtocol,
-  Gateway,
-  Monitor,
-  Protocol,
-  RemoteGenerated,
-  Sso,
-  UDSPackage,
+    Allow,
+    Direction,
+    Expose,
+    ExposeProtocol,
+    Gateway,
+    Monitor,
+    Protocol,
+    RemoteGenerated,
+    Sso,
+    UDSPackage,
 } from "..";
 import { UDSConfig } from "../../controllers/config/config";
 import { PackageStore } from "../../controllers/packages/package-store";
@@ -1349,6 +1349,40 @@ describe("Test validation of Package CRs", () => {
       expect(mockReq.Deny).toHaveBeenCalledWith(
         "Wildcard remoteHost must not have an all-numeric final label",
       );
+    });
+
+    it.each([
+      ["an empty label", "*.example..com"],
+      ["an invalid character", "*.exam_ple.com"],
+      ["a leading hyphen", "*.-example.com"],
+      ["a trailing hyphen", "*.example-.com"],
+      ["a 64-character label", `*.${"a".repeat(64)}.com`],
+      ["a hostname over 255 characters", `*.${Array(4).fill("a".repeat(63)).join(".")}`],
+    ])("denies wildcard remoteHost with %s", async (_reason, remoteHost) => {
+      const mockReq = makeMockReq({}, [], [{ remoteHost }], [], [], true);
+
+      await validator(mockReq);
+
+      expect(mockReq.Deny).toHaveBeenCalledWith(
+        expect.stringContaining("Wildcard remoteHost"),
+      );
+      expect(mockReq.Approve).not.toHaveBeenCalled();
+    });
+
+    it("approves a valid mixed-case wildcard remoteHost", async () => {
+      const mockReq = makeMockReq(
+        {},
+        [],
+        [{ remoteHost: "*.Example.COM" }],
+        [],
+        [],
+        true,
+      );
+
+      await validator(mockReq);
+
+      expect(mockReq.Approve).toHaveBeenCalledTimes(1);
+      expect(mockReq.Deny).not.toHaveBeenCalled();
     });
 
     it("denies network policies that specify remoteHost as a wildcard in sidecar mode", async () => {

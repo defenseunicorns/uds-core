@@ -5,12 +5,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, Mock, MockedFunction, vi } from "vitest";
 import {
-  Allow,
-  Direction,
-  K8sGateway,
-  RemoteGenerated,
-  RemoteProtocol,
-  UDSPackage,
+    Allow,
+    Direction,
+    K8sGateway,
+    RemoteGenerated,
+    RemoteProtocol,
+    UDSPackage,
 } from "../../crd";
 import { Mode } from "../../crd/generated/package-v1alpha1";
 import { purgeOrphans } from "../utils";
@@ -19,6 +19,7 @@ import { getAllowedPorts, getPortsForHostAllow } from "./egress-ports";
 
 import { waitForWaypointPodHealthy } from "./ambient-waypoint";
 import * as apMod from "./auth-policy";
+import { createAmbientPackageEntry } from "./egress";
 import { applyAmbientEgressResources, purgeAmbientEgressResources } from "./egress-ambient";
 
 import { AmbientPackageMap } from "./types";
@@ -853,6 +854,75 @@ describe("test applyAmbientEgressResources", () => {
       expect.arrayContaining(["cluster.local/ns/ns1/sa/sa1", "cluster.local/ns/ns2/sa/sa2"]),
     );
     expect(identities.namespaces).toEqual(expect.arrayContaining(["ns3"]));
+  });
+
+  it("merges wildcard egress grants for hostnames that differ only in case", async () => {
+    updateEgressMocks(defaultEgressMocks);
+
+    const makePackage = (
+      namespace: string,
+      remoteHost: string,
+      serviceAccount: string,
+    ): UDSPackage => ({
+      metadata: { name: "app", namespace },
+      spec: {
+        network: {
+          allow: [
+            {
+              direction: Direction.Egress,
+              remoteHost,
+              remoteProtocol: RemoteProtocol.TLS,
+              ports: [443],
+              serviceAccount,
+            },
+          ],
+        },
+      },
+    });
+
+    await applyAmbientEgressResources(
+      {
+        "app-payments": createAmbientPackageEntry(
+          makePackage("payments", "*.Example.com", "checkout"),
+        ),
+        "app-reports": createAmbientPackageEntry(
+          makePackage("reports", "*.example.com", "reporter"),
+        ),
+      },
+      1,
+    );
+
+    expect(defaultEgressMocks.applySeMock).toHaveBeenCalledTimes(1);
+    expect(defaultEgressMocks.applySeMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({ hosts: ["*.example.com"] }),
+      }),
+      { force: true },
+    );
+
+    expect(defaultEgressMocks.applyApMock).toHaveBeenCalledTimes(1);
+    expect(defaultEgressMocks.applyApMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          rules: [
+            {
+              from: [
+                {
+                  source: {
+                    principals: [
+                      "cluster.local/ns/payments/sa/checkout",
+                      "cluster.local/ns/reports/sa/reporter",
+                    ],
+                  },
+                },
+              ],
+              to: [{ operation: { ports: ["443"] } }],
+            },
+          ],
+        }),
+      }),
+      { force: true },
+    );
   });
 
   it("should skip SE/AP when identities are empty (owners and participants not resolved)", async () => {

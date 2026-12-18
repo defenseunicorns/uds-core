@@ -2,25 +2,25 @@
  * Copyright 2025-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
+import { K8s } from "pepr";
 import { Allow, Direction, RemoteGenerated, RemoteProtocol, UDSPackage } from "../../crd";
 import { Mode } from "../../crd/generated/package-v1alpha1";
-import { K8s } from "pepr";
 import { Mutex, validateNamespace } from "../utils";
 import { applyAmbientEgressResources, purgeAmbientEgressResources } from "./egress-ambient";
 import { getAllowedPorts, getPortsForHostAllow } from "./egress-ports";
 import {
-  applySidecarEgressResources,
-  purgeSidecarEgressResources,
-  sidecarEgressNamespace,
+    applySidecarEgressResources,
+    purgeSidecarEgressResources,
+    sidecarEgressNamespace,
 } from "./egress-sidecar";
 import { ambientEgressNamespace, log } from "./istio-resources";
 import {
-  AmbientEgressRule,
-  AmbientPackageEntry,
-  AmbientPackageMap,
-  HostResourceMap,
-  PackageAction,
-  PackageHostMap,
+    AmbientEgressRule,
+    AmbientPackageEntry,
+    AmbientPackageMap,
+    HostResourceMap,
+    PackageAction,
+    PackageHostMap,
 } from "./types";
 
 // Cache for in-memory sidecar-only shared egress resources from package CRs
@@ -169,7 +169,9 @@ export function createAmbientPackageEntry(pkg: UDSPackage): AmbientPackageEntry 
       });
       rules.push({
         kind: "host",
-        host: allow.remoteHost,
+        host: allow.remoteHost.startsWith("*.")
+        ? allow.remoteHost.toLowerCase()
+        : allow.remoteHost,
         ports,
         protocol,
         serviceAccount: allow.serviceAccount,
