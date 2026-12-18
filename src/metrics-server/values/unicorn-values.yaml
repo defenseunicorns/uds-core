@@ -3,4 +3,4 @@
 
 image:
   repository: cgr.dev/defenseunicorns.com/metrics-server-fips
-  tag: "v0.9.1"
+  tag: "v0.9.2"
