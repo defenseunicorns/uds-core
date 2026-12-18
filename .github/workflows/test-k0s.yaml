@@ -36,11 +36,12 @@ permissions:
   pull-requests: write # Needed for renovate-readiness
 
 concurrency:
-  group: test-k0s-${{ github.ref }}
+  group: test-k0s-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'renovate-ready' && format('-ignore-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   test-k0s-install:
+    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'renovate-ready'
     strategy:
       fail-fast: false
       matrix:

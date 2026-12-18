@@ -18,7 +18,7 @@ on:
       - "test/playwright/private-pki/**"
 
 concurrency:
-  group: private-pki-test-${{ github.ref }}
+  group: private-pki-test-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'renovate-ready' && format('-ignore-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -29,6 +29,7 @@ permissions:
 
 jobs:
   uds-core-private-pki-nightly:
+    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'renovate-ready'
     runs-on: uds-ubuntu-big-boy-8-core
     timeout-minutes: 45
     name: Private PKI

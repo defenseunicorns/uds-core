@@ -38,14 +38,15 @@ defaults:
   run:
     shell: bash -e -o pipefail {0} # Ensures that scripts fail on error and pipefail is set.
 
-# Abort prior jobs on the same commit
+# Abort prior jobs on the same commit (unrelated label events use a unique group so they never queue behind active runs)
 concurrency:
-  group: test-iac-${{ github.sha }}
+  group: test-iac-${{ github.sha }}${{ github.event.action == 'labeled' && github.event.label.name != 'renovate-ready' && github.event.label.name != 'test-all-iac' && github.event.label.name != 'test-eks' && github.event.label.name != 'test-aks' && github.event.label.name != 'test-rke2' && format('-ignore-label-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 jobs:
   # This job checks if there are changes in specific paths source packages.
   check-paths:
+    if: github.event.action != 'labeled' || github.event.label.name == 'renovate-ready' || github.event.label.name == 'test-all-iac' || github.event.label.name == 'test-eks' || github.event.label.name == 'test-aks' || github.event.label.name == 'test-rke2'
     runs-on: ubuntu-latest
     name: Select Jobs
     outputs:

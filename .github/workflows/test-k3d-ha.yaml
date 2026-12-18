@@ -18,7 +18,7 @@ on:
       - "bundles/k3d-standard-next/**"
 
 concurrency:
-  group: test-k3d-ha-${{ github.ref }}
+  group: test-k3d-ha-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'renovate-ready' && format('-ignore-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -29,6 +29,7 @@ permissions:
 
 jobs:
   uds-core-ha-upgrade-nightly:
+    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'renovate-ready'
     runs-on: uds-ubuntu-big-boy-8-core
     timeout-minutes: 60
     name: HA Testing
