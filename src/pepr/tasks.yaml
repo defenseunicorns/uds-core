@@ -7,6 +7,10 @@ tasks:
       - description: "Run Pepr Validate"
   - name: gen-crds
     description: "Generate CRDs"
+    inputs:
+      skip_format:
+        description: "Skip running npm run format after generating CRDs"
+        default: "false"
     actions:
       - description: "Generate VirtualService advancedHTTP schema from Istio"
         cmd: |
@@ -85,7 +89,9 @@ tasks:
 
       - task: gen-docs
 
-      - cmd: "npm run format"
+      - description: "Format"
+        if: ${{ ne .inputs.skip_format "true" }}
+        cmd: "npm run format"
 
   - name: gen-docs
     description: "Generate Docs for generated CRDs"

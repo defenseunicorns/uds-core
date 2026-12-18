@@ -34,6 +34,10 @@ tasks:
             condition: Ready
 
   - name: gen-crds
+    inputs:
+      skip_format:
+        description: "Skip running npm run format after generating CRDs"
+        default: "false"
     actions:
       - description: Generate servicemonitor types
         cmd: |
@@ -60,6 +64,7 @@ tasks:
           fi
           addlicense -l "AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial" -s=only -v -c "Defense Unicorns" src/pepr/operator/crd/generated
       - description: Format
+        if: ${{ ne .inputs.skip_format "true" }}
         cmd: "npm run format"
 
   - name: e2e-test

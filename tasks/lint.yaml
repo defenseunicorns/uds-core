@@ -61,6 +61,26 @@ tasks:
             echo "ERROR: packages/${package}/zarf-values.yaml does not exist"
             exit 1
           fi
+
+          MAX_JOBS="${VALUES_LINT_CONCURRENCY:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+          if ! [[ "$MAX_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+            MAX_JOBS=4
+          fi
+
+          tmp_dir=$(mktemp -d)
+          trap 'rm -rf "$tmp_dir"' EXIT
+
+          # Portable FIFO semaphore (works on both macOS Bash 3.2 and Linux Bash 5).
+          fifo="${tmp_dir}/sem.fifo"
+          mkfifo "$fifo"
+          exec 3<>"$fifo"
+          rm -f "$fifo"
+          for ((i = 0; i < MAX_JOBS; i++)); do
+            printf '\n' >&3
+          done
+
+          pids=()
+          pkgs=()
           # A package exposes native values when it provides this default values file.
           for values_file in packages/*/zarf-values.yaml; do
             pkg="${values_file#packages/}"
@@ -68,12 +88,31 @@ tasks:
             if [ -n "$package" ] && [ "$pkg" != "$package" ]; then
               continue
             fi
+            read -r <&3
             echo "Linting packages/${pkg}"
-            if ! uds zarf dev lint "packages/${pkg}" --flavor upstream; then
-              echo "ERROR: values lint failed for packages/${pkg}"
-              exit 1
-            fi
+            log_file="${tmp_dir}/${pkg}.log"
+            (
+              trap 'printf "\n" >&3' EXIT
+              uds zarf dev lint "packages/${pkg}" --flavor upstream 3>&- > "$log_file" 2>&1
+            ) &
+            pids+=("$!")
+            pkgs+=("$pkg")
           done
+
+          failed=0
+          if [ "${#pids[@]}" -gt 0 ]; then
+            for idx in "${!pids[@]}"; do
+              pkg="${pkgs[$idx]}"
+              log_file="${tmp_dir}/${pkg}.log"
+              if ! wait "${pids[$idx]}"; then
+                echo "ERROR: values lint failed for packages/${pkg}" >&2
+                cat "$log_file" >&2
+                failed=1
+              fi
+            done
+          fi
+          exec 3>&-
+          exit "$failed"
   - name: install-pepr-deps
     description: "Install Pepr dependencies"
     actions:
@@ -117,22 +156,64 @@ tasks:
             echo "ERROR: packages/${package}/zarf-values.yaml does not exist"
             exit 1
           fi
+
+          MAX_JOBS="${VALUES_GENERATE_CONCURRENCY:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+          if ! [[ "$MAX_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+            MAX_JOBS=4
+          fi
+
+          tmp_dir=$(mktemp -d)
+          trap 'rm -rf "$tmp_dir"' EXIT
+
+          # Portable FIFO semaphore (works on both macOS Bash 3.2 and Linux Bash 5).
+          fifo="${tmp_dir}/sem.fifo"
+          mkfifo "$fifo"
+          exec 3<>"$fifo"
+          rm -f "$fifo"
+          for ((i = 0; i < MAX_JOBS; i++)); do
+            printf '\n' >&3
+          done
+
+          pids=()
+          pkgs=()
           for values_file in packages/*/zarf-values.yaml; do
             pkg="${values_file#packages/}"
             pkg="${pkg%/zarf-values.yaml}"
             if [ -n "$package" ] && [ "$pkg" != "$package" ]; then
               continue
             fi
+            read -r <&3
             echo "Generating packages/${pkg}/zarf-values.schema.json"
+            log_file="${tmp_dir}/${pkg}.log"
+            schema_tmp="${tmp_dir}/${pkg}.schema.json"
             # Write to a temp file and move on success so a failed/flaky generate never truncates a committed schema.
-            tmp=$(mktemp)
-            if ! uds zarf dev generate-schema "packages/${pkg}" --flavor upstream --delete-not-found > "$tmp"; then
-              rm -f "$tmp"
-              echo "ERROR: values schema generation failed for packages/${pkg}"
-              exit 1
-            fi
-            mv "$tmp" "packages/${pkg}/zarf-values.schema.json"
+            (
+              trap 'printf "\n" >&3' EXIT
+              if uds zarf dev generate-schema "packages/${pkg}" --flavor upstream --delete-not-found 3>&- > "$schema_tmp" 2> "$log_file"; then
+                mv "$schema_tmp" "packages/${pkg}/zarf-values.schema.json"
+              else
+                rm -f "$schema_tmp"
+                exit 1
+              fi
+            ) &
+            pids+=("$!")
+            pkgs+=("$pkg")
           done
+
+          failed=0
+          if [ "${#pids[@]}" -gt 0 ]; then
+            for idx in "${!pids[@]}"; do
+              pkg="${pkgs[$idx]}"
+              log_file="${tmp_dir}/${pkg}.log"
+              if ! wait "${pids[$idx]}"; then
+                echo "ERROR: values schema generation failed for packages/${pkg}" >&2
+                cat "$log_file" >&2
+                failed=1
+              fi
+            done
+          fi
+          exec 3>&-
+          exit "$failed"
 
   - name: helm-unittest
     description: "Run helm unittest on all charts"

@@ -5,7 +5,7 @@
 
 import { spawn } from "node:child_process";
 import { openSync, closeSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpus, tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { join } from "node:path";
 import { expect } from "vitest";
@@ -44,8 +44,36 @@ const ROOT = process.cwd();
 const DEBUG_RENDERING = process.env.DEBUG_VALUES_RENDERING === "true";
 const SLOW_RENDER_THRESHOLD_MS = 30_000;
 const MANIFEST_RENDER_TIMEOUT_MS = 300_000;
+const CONFIGURED_RENDER_CONCURRENCY = Number(process.env.VALUES_RENDER_CONCURRENCY);
+const MAX_CONCURRENT_RENDERS =
+  Number.isFinite(CONFIGURED_RENDER_CONCURRENCY) && CONFIGURED_RENDER_CONCURRENCY >= 1
+    ? Math.floor(CONFIGURED_RENDER_CONCURRENCY)
+    : Math.max(2, cpus().length);
 
 const renderCache = new Map<string, Promise<K8sResource[]>>();
+let activeRenders = 0;
+const renderWaitQueue: Array<() => void> = [];
+
+async function withRenderSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeRenders >= MAX_CONCURRENT_RENDERS) {
+    await new Promise<void>(resolve => {
+      renderWaitQueue.push(resolve);
+    });
+  } else {
+    activeRenders += 1;
+  }
+
+  try {
+    return await fn();
+  } finally {
+    const next = renderWaitQueue.shift();
+    if (next) {
+      next();
+    } else {
+      activeRenders -= 1;
+    }
+  }
+}
 
 function cacheKey(pkg: string, opts?: RenderOptions): string {
   return JSON.stringify({ pkg, values: opts?.values, variables: opts?.variables });
@@ -68,7 +96,7 @@ export async function renderManifests(pkg: string, opts?: RenderOptions): Promis
   const cached = renderCache.get(key);
   if (cached) return cached;
 
-  const promise = renderManifestsUncached(pkg, opts).catch(err => {
+  const promise = withRenderSlot(() => renderManifestsUncached(pkg, opts)).catch(err => {
     renderCache.delete(key);
     throw err;
   });

@@ -52,6 +52,10 @@ tasks:
 
   - name: gen-crds
     description: "Generate Istio CRD types"
+    inputs:
+      skip_format:
+        description: "Skip running npm run format after generating CRDs"
+        default: "false"
     actions:
       - description: "Generate Istio CRD types via KFC"
         shell:
@@ -106,4 +110,5 @@ tasks:
           fi
           addlicense -l "AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial" -s=only -v -c "Defense Unicorns" src/pepr/operator/crd/generated
       - description: Format
+        if: ${{ ne .inputs.skip_format "true" }}
         cmd: "npm run format"

@@ -10,6 +10,9 @@ runs:
     - name: Environment setup
       uses: ./.github/actions/setup-tools
 
+    - name: Cache dependencies
+      uses: ./.github/actions/cache-deps
+
     - name: Run Formatting Checks
       run: uds run lint-check --no-progress
       shell: bash

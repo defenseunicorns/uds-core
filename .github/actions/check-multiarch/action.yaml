@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
 name: "Check multi-arch images"
-description: "Installs crane and runs scripts/check-multiarch.sh against a target directory"
+description: "Ensures crane is available and runs scripts/check-multiarch.sh against a target directory"
 
 inputs:
   srcDir:
@@ -10,7 +10,7 @@ inputs:
     required: false
     default: "./src"
   craneVersion:
-    description: "Version of crane (go-containerregistry) to install"
+    description: "Fallback version of crane (go-containerregistry) to install if not already on PATH"
     required: false
     # renovate: datasource=github-tags depName=google/go-containerregistry versioning=semver
     default: "v0.22.1"
@@ -18,10 +18,16 @@ inputs:
 runs:
   using: "composite"
   steps:
-    - name: Install crane
+    - name: Ensure crane is installed
       shell: bash
+      env:
+        CRANE_VERSION: ${{ inputs.craneVersion }}
       run: |
-        CRANE_VERSION="${{ inputs.craneVersion }}"
+        if command -v crane >/dev/null 2>&1; then
+          echo "Using pre-installed crane: $(command -v crane)"
+          crane version
+          exit 0
+        fi
         OS="Linux"
         ARCH="x86_64"
         curl -fsSL "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_${OS}_${ARCH}.tar.gz" | tar -xz crane
@@ -30,4 +36,6 @@ runs:
 
     - name: Run multi-arch scan
       shell: bash
-      run: bash scripts/check-multiarch.sh "${{ inputs.srcDir }}"
+      env:
+        SRC_DIR: ${{ inputs.srcDir }}
+      run: bash scripts/check-multiarch.sh "$SRC_DIR"

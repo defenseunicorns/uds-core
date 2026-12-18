@@ -10,6 +10,9 @@ runs:
     - name: Environment setup
       uses: ./.github/actions/setup-tools
 
+    - name: Cache dependencies
+      uses: ./.github/actions/cache-deps
+
     - name: Run Values Tests
       run: uds run test:values-tests
       shell: bash

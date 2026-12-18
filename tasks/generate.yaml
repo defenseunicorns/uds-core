@@ -18,9 +18,17 @@ tasks:
       - description: Ensure addlicense is installed
         cmd: command -v addlicense
       - task: pepr:gen-crds
+        with:
+          skip_format: "true"
       - task: istio:gen-crds
+        with:
+          skip_format: "true"
       - task: istio:update-gateway-api-crds
       - task: prometheus:gen-crds
+        with:
+          skip_format: "true"
+      - description: "Format generated files"
+        cmd: npm run format
       - task: keycloak:cacert
       - task: falco:update-rules
       - task: velero:update-crds
