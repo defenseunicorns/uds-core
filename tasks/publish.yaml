@@ -20,7 +20,196 @@ variables:
 
   - name: LAYER
 
+  - name: ARCH
+    description: "Target architecture for single-arch release artifact builds"
+    default: amd64
+
+  - name: ARCHES
+    description: "Space-separated list of architectures to publish"
+    default: "amd64 arm64"
+
+  - name: TAG_LATEST
+    description: "Whether to update latest tags after publishing"
+    default: "true"
+
+  - name: BUILD_CONCURRENCY
+    description: "Maximum number of Zarf packages to create concurrently"
+    default: "4"
+
+  - name: PUBLISH_CONCURRENCY
+    description: "Maximum number of layer publishes to run concurrently"
+    default: "4"
+
 tasks:
+  - name: build-release-artifacts
+    description: "Build release packages and bundles once per architecture without redundant layer rebuilds"
+    actions:
+      - task: utils:validate-flavor
+      - task: create:pepr-build
+      - description: "Create Zarf packages in parallel with isolated Zarf caches"
+        shell:
+          darwin: bash
+          linux: bash
+        cmd: |
+          set -euo pipefail
+          mkdir -p build
+
+          work_dir=$(mktemp -d)
+          trap 'rm -rf "${work_dir}"' EXIT
+
+          # Build largest packages first to minimize parallel tail latency.
+          packages=(standard)
+          if [ "${FLAVOR}" = "upstream" ] || [ "${SNAPSHOT:-false}" != "true" ]; then
+            packages+=(
+              base
+              identity-authorization
+              monitoring
+              logging
+              runtime-security
+              backup-restore
+              portal
+              metrics-server
+              crds
+            )
+          fi
+
+          build_package() {
+            local pkg="${1}"
+            local cache_dir="${work_dir}/zarf-cache-${pkg}"
+            mkdir -p "${cache_dir}"
+
+            if ! ZARF_CONFIG="./zarf-config.yaml" ./uds zarf package create \
+              "packages/${pkg}" \
+              --confirm \
+              --architecture="${ARCH}" \
+              --flavor "${FLAVOR}" \
+              --features values=true \
+              --zarf-cache "${cache_dir}"; then
+              echo "Package creation failed for ${pkg}; retrying once." >&2
+              ZARF_CONFIG="./zarf-config.yaml" ./uds zarf package create \
+                "packages/${pkg}" \
+                --confirm \
+                --architecture="${ARCH}" \
+                --flavor "${FLAVOR}" \
+                --features values=true \
+                --zarf-cache "${cache_dir}"
+            fi
+
+            rm -rf "${cache_dir}"
+          }
+
+          max_parallel="${BUILD_CONCURRENCY}"
+          pids=()
+          names=()
+          failed=0
+
+          wait_one() {
+            local pid="${pids[0]}"
+            local name="${names[0]}"
+            pids=("${pids[@]:1}")
+            names=("${names[@]:1}")
+            if ! wait "${pid}"; then
+              echo "::error::Failed to build package '${name}' (${ARCH}, ${FLAVOR})" >&2
+              failed=1
+            fi
+            echo "=== Build output for package: ${name} (${ARCH}) ==="
+            cat "${work_dir}/${name}.log"
+          }
+
+          for pkg in "${packages[@]}"; do
+            while [ "${#pids[@]}" -ge "${max_parallel}" ]; do
+              wait_one
+            done
+            build_package "${pkg}" >"${work_dir}/${pkg}.log" 2>&1 &
+            pids+=("$!")
+            names+=("${pkg}")
+          done
+
+          while [ "${#pids[@]}" -gt 0 ]; do
+            wait_one
+          done
+
+          if [ "${failed}" -ne 0 ]; then
+            exit 1
+          fi
+
+      - description: "Rename flavored package files by removing the flavor suffix"
+        task: utils:rename-flavored-packages
+
+      - description: "Create bundles reusing pre-built packages in build/"
+        shell:
+          darwin: bash
+          linux: bash
+        cmd: |
+          set -euo pipefail
+
+          work_dir=$(mktemp -d)
+          trap 'rm -rf "${work_dir}"' EXIT
+
+          create_k3d_standard_next() {
+            rm -rf build/k3d-standard-next
+            cp -R bundles/k3d-standard-next build/k3d-standard-next
+            rm -f "bundles/k3d-standard-next/uds-bundle-k3d-core-demo-next-${ARCH}-"*.tar.zst
+            CLI_FEATURES=NextMode=true ./uds bundle create --unsigned build/k3d-standard-next --architecture="${ARCH}"
+            cp build/k3d-standard-next/uds-bundle-k3d-core-demo-next-*.tar.zst bundles/k3d-standard-next/
+          }
+
+          create_k3d_slim_dev_next() {
+            rm -f "bundles/k3d-slim-dev-next/uds-bundle-k3d-core-slim-dev-next-${ARCH}-"*.tar.zst
+            CLI_FEATURES=NextMode=true ./uds bundle create --unsigned bundles/k3d-slim-dev-next --architecture="${ARCH}"
+          }
+
+          if [ "${FLAVOR}" = "upstream" ]; then
+            pids=()
+            names=()
+            failed=0
+
+            (
+              mkdir -p "${work_dir}/uds-cache-k3d-standard" "${work_dir}/tmp-k3d-standard"
+              ./uds create bundles/k3d-standard --confirm --no-progress \
+                --architecture="${ARCH}" \
+                --uds-cache "${work_dir}/uds-cache-k3d-standard" \
+                --tmpdir "${work_dir}/tmp-k3d-standard"
+            ) >"${work_dir}/k3d-standard.log" 2>&1 &
+            pids+=("$!")
+            names+=("k3d-standard")
+
+            (
+              mkdir -p "${work_dir}/uds-cache-k3d-slim-dev" "${work_dir}/tmp-k3d-slim-dev"
+              ./uds create bundles/k3d-slim-dev --confirm --no-progress \
+                --architecture="${ARCH}" \
+                --uds-cache "${work_dir}/uds-cache-k3d-slim-dev" \
+                --tmpdir "${work_dir}/tmp-k3d-slim-dev"
+            ) >"${work_dir}/k3d-slim-dev.log" 2>&1 &
+            pids+=("$!")
+            names+=("k3d-slim-dev")
+
+            (
+              create_k3d_standard_next
+              create_k3d_slim_dev_next
+            ) >"${work_dir}/next-bundles.log" 2>&1 &
+            pids+=("$!")
+            names+=("next-bundles")
+
+            for i in "${!pids[@]}"; do
+              if ! wait "${pids[$i]}"; then
+                echo "::error::Failed to create bundle group '${names[$i]}' (${ARCH})" >&2
+                failed=1
+              fi
+              echo "=== Bundle build output: ${names[$i]} (${ARCH}) ==="
+              cat "${work_dir}/${names[$i]}.log"
+            done
+
+            if [ "${failed}" -ne 0 ]; then
+              exit 1
+            fi
+          elif [ "${ARCH}" = "amd64" ] && [ "${SNAPSHOT:-false}" != "true" ]; then
+            # Unicorn does not publish bundles; only amd64 k3d-standard-next is needed for validation.
+            create_k3d_standard_next
+          else
+            echo "Skipping bundle creation for flavor=${FLAVOR}, arch=${ARCH}, snapshot=${SNAPSHOT:-false}."
+          fi
+
   - name: standard-package
     description: "Publish the UDS package"
     actions:
@@ -30,17 +219,13 @@ tasks:
           darwin: bash
           linux: bash
         cmd: |
-          echo "Publishing package to ${TARGET_REPO}"
+          set -euo pipefail
+          echo "Publishing package to ${TARGET_REPO} for architectures: ${ARCHES}"
           if [ "${SNAPSHOT:-}" = "true" ]; then
             signing_identity_regex='^https://github\.com/defenseunicorns/uds-core/\.github/workflows/publish\.yaml@refs/heads/main$'
           else
             signing_identity_regex='^https://github\.com/defenseunicorns/uds-core/\.github/workflows/publish\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
           fi
-
-          packages=(
-            build/zarf-package-core-amd64-${VERSION}.tar.zst
-            build/zarf-package-core-arm64-${VERSION}.tar.zst
-          )
 
           sign_verify_publish() {
             local package="${1}"
@@ -52,18 +237,106 @@ tasks:
               --certificate-identity-regexp "${signing_identity_regex}" \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
             # Allow time for newly pushed manifests to become readable by digest.
-            ./uds zarf package publish "${signed_package}" oci://${TARGET_REPO} --retries 3
+            ./uds zarf package publish "${signed_package}" "oci://${TARGET_REPO}" --retries 3
           }
 
-          for package in "${packages[@]}"; do
-            sign_verify_publish "${package}"
+          for arch in ${ARCHES}; do
+            sign_verify_publish "build/zarf-package-core-${arch}-${VERSION}.tar.zst"
           done
 
       - description: "Tag the latest package (if a snapshot release)"
+        shell:
+          darwin: bash
+          linux: bash
         cmd: |
-          if [ $(echo "${TARGET_REPO}" | grep 'snapshot') ]; then
-             pkgPath="${TARGET_REPO}/core"
-             ./uds zarf tools registry copy ${pkgPath}:${VERSION}-${FLAVOR} ${pkgPath}:latest-${FLAVOR}
+          set -euo pipefail
+          if [ "${TAG_LATEST}" = "true" ] && [[ "${TARGET_REPO}" == *snapshot* ]]; then
+            pkgPath="${TARGET_REPO}/core"
+            ./uds zarf tools registry copy "${pkgPath}:${VERSION}-${FLAVOR}" "${pkgPath}:latest-${FLAVOR}"
+          fi
+
+  - name: functional-layers
+    description: "Sign, verify, and publish all pre-built UDS Core functional layers in parallel"
+    actions:
+      - task: utils:determine-repo
+      - description: "Sign, verify, and publish functional layers for target architectures"
+        shell:
+          darwin: bash
+          linux: bash
+        cmd: |
+          set -euo pipefail
+          echo "Publishing functional layers to ${TARGET_REPO} for architectures: ${ARCHES}"
+          if [ "${SNAPSHOT:-}" = "true" ]; then
+            signing_identity_regex='^https://github\.com/defenseunicorns/uds-core/\.github/workflows/publish\.yaml@refs/heads/main$'
+          else
+            signing_identity_regex='^https://github\.com/defenseunicorns/uds-core/\.github/workflows/publish\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+          fi
+
+          layers=(
+            crds
+            base
+            identity-authorization
+            runtime-security
+            backup-restore
+            logging
+            metrics-server
+            monitoring
+            portal
+          )
+
+          log_dir=$(mktemp -d)
+          trap 'rm -rf "${log_dir}"' EXIT
+
+          publish_layer() {
+            local layer="${1}"
+            local arch package signed_package
+            for arch in ${ARCHES}; do
+              package="build/zarf-package-core-${layer}-${arch}-${VERSION}.tar.zst"
+              signed_package="${package%.tar.zst}-${FLAVOR}.tar.zst"
+
+              ./uds zarf package sign "${package}" --keyless --confirm
+              test -f "${signed_package}"
+              ./uds zarf package verify "${signed_package}" \
+                --certificate-identity-regexp "${signing_identity_regex}" \
+                --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+              # Allow time for newly pushed manifests to become readable by digest.
+              ./uds zarf package publish "${signed_package}" "oci://${TARGET_REPO}" --retries 3
+            done
+          }
+
+          max_parallel="${PUBLISH_CONCURRENCY}"
+          pids=()
+          names=()
+          failed=0
+
+          wait_one() {
+            local pid="${pids[0]}"
+            local name="${names[0]}"
+            pids=("${pids[@]:1}")
+            names=("${names[@]:1}")
+            if ! wait "${pid}"; then
+              echo "::error::Failed to publish layer '${name}' (${FLAVOR})" >&2
+              failed=1
+            fi
+            echo "=== Publish output for layer: ${name} ==="
+            cat "${log_dir}/${name}.log"
+          }
+
+          for layer in "${layers[@]}"; do
+            while [ "${#pids[@]}" -ge "${max_parallel}" ]; do
+              wait_one
+            done
+            publish_layer "${layer}" >"${log_dir}/${layer}.log" 2>&1 &
+            pids+=("$!")
+            names+=("${layer}")
+          done
+
+          while [ "${#pids[@]}" -gt 0 ]; do
+            wait_one
+          done
+
+          if [ "${failed}" -ne 0 ]; then
+            exit 1
           fi
 
   - name: checkpoint-package
@@ -82,68 +355,99 @@ tasks:
           ./uds zarf tools registry copy ${pkgPath}:${VERSION} ${pkgPath}:latest
 
   - name: bundles
-    description: "Publish UDS Bundles"
+    description: "Publish UDS Bundles in parallel across distinct repositories"
     actions:
       - task: utils:determine-repo
-      - description: "Publish amd64 and arm64 legacy bundles"
+      - description: "Sign, verify, publish, and optionally tag latest for legacy and UDS CLI Next bundles"
+        shell:
+          darwin: bash
+          linux: bash
         cmd: |
-          echo "Publishing legacy bundles to ${TARGET_REPO}"
-          ./uds publish bundles/k3d-standard/uds-bundle-k3d-core-demo-amd64-${VERSION}.tar.zst oci://${TARGET_REPO}/bundles --no-progress
-          ./uds publish bundles/k3d-standard/uds-bundle-k3d-core-demo-arm64-${VERSION}.tar.zst oci://${TARGET_REPO}/bundles --no-progress
-
-          ./uds publish bundles/k3d-slim-dev/uds-bundle-k3d-core-slim-dev-arm64-${VERSION}.tar.zst oci://${TARGET_REPO}/bundles --no-progress
-          ./uds publish bundles/k3d-slim-dev/uds-bundle-k3d-core-slim-dev-amd64-${VERSION}.tar.zst oci://${TARGET_REPO}/bundles --no-progress
-
-      - description: "Sign and publish amd64 and arm64 UDS CLI Next bundles"
-        cmd: |
-          echo "Signing UDS CLI Next bundles with Cosign GitHub OIDC"
+          set -euo pipefail
+          echo "Publishing bundles to ${TARGET_REPO} for architectures: ${ARCHES}"
           if [ "${SNAPSHOT:-}" = "true" ]; then
             signing_identity_regex='^https://github\.com/defenseunicorns/uds-core/\.github/workflows/publish\.yaml@refs/heads/main$'
           else
             signing_identity_regex='^https://github\.com/defenseunicorns/uds-core/\.github/workflows/publish\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
           fi
 
-          standard_next_amd64="bundles/k3d-standard-next/uds-bundle-k3d-core-demo-next-amd64-${VERSION}.tar.zst"
-          CLI_FEATURES=NextMode=true ./uds bundle sign "${standard_next_amd64}" --keyless
-          CLI_FEATURES=NextMode=true ./uds bundle verify "${standard_next_amd64}" \
-            --certificate-identity-regexp "${signing_identity_regex}" \
-            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+          work_dir=$(mktemp -d)
+          trap 'rm -rf "${work_dir}"' EXIT
 
-          standard_next_arm64="bundles/k3d-standard-next/uds-bundle-k3d-core-demo-next-arm64-${VERSION}.tar.zst"
-          CLI_FEATURES=NextMode=true ./uds bundle sign "${standard_next_arm64}" --keyless
-          CLI_FEATURES=NextMode=true ./uds bundle verify "${standard_next_arm64}" \
-            --certificate-identity-regexp "${signing_identity_regex}" \
-            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+          publish_legacy_bundle() {
+            local dir="${1}"
+            local name="${2}"
+            local cache_dir="${work_dir}/uds-cache-${name}"
+            local tmp_dir="${work_dir}/tmp-${name}"
+            mkdir -p "${cache_dir}" "${tmp_dir}"
 
-          slim_dev_next_amd64="bundles/k3d-slim-dev-next/uds-bundle-k3d-core-slim-dev-next-amd64-${VERSION}.tar.zst"
-          CLI_FEATURES=NextMode=true ./uds bundle sign "${slim_dev_next_amd64}" --keyless
-          CLI_FEATURES=NextMode=true ./uds bundle verify "${slim_dev_next_amd64}" \
-            --certificate-identity-regexp "${signing_identity_regex}" \
-            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+            local arch bundle
+            for arch in ${ARCHES}; do
+              bundle="${dir}/uds-bundle-${name}-${arch}-${VERSION}.tar.zst"
+              ./uds publish "${bundle}" "oci://${TARGET_REPO}/bundles" \
+                --no-progress \
+                --uds-cache "${cache_dir}" \
+                --tmpdir "${tmp_dir}"
+            done
 
-          slim_dev_next_arm64="bundles/k3d-slim-dev-next/uds-bundle-k3d-core-slim-dev-next-arm64-${VERSION}.tar.zst"
-          CLI_FEATURES=NextMode=true ./uds bundle sign "${slim_dev_next_arm64}" --keyless
-          CLI_FEATURES=NextMode=true ./uds bundle verify "${slim_dev_next_arm64}" \
-            --certificate-identity-regexp "${signing_identity_regex}" \
-            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+            if [ "${TAG_LATEST}" = "true" ]; then
+              local pkgPath="${TARGET_REPO}/bundles/${name}"
+              ./uds zarf tools registry copy "${pkgPath}:${VERSION}" "${pkgPath}:latest"
+            fi
+          }
 
-          echo "Publishing UDS CLI Next bundles to ${TARGET_REPO}"
-          CLI_FEATURES=NextMode=true ./uds bundle push "${standard_next_amd64}" oci://${TARGET_REPO}/bundles/k3d-core-demo-next:${VERSION}
-          CLI_FEATURES=NextMode=true ./uds bundle push "${standard_next_arm64}" oci://${TARGET_REPO}/bundles/k3d-core-demo-next:${VERSION}
+          publish_next_bundle() {
+            local dir="${1}"
+            local name="${2}"
 
-          CLI_FEATURES=NextMode=true ./uds bundle push "${slim_dev_next_amd64}" oci://${TARGET_REPO}/bundles/k3d-core-slim-dev-next:${VERSION}
-          CLI_FEATURES=NextMode=true ./uds bundle push "${slim_dev_next_arm64}" oci://${TARGET_REPO}/bundles/k3d-core-slim-dev-next:${VERSION}
+            local arch bundle
+            for arch in ${ARCHES}; do
+              bundle="${dir}/uds-bundle-${name}-${arch}-${VERSION}.tar.zst"
+              CLI_FEATURES=NextMode=true ./uds bundle sign "${bundle}" --keyless
+              CLI_FEATURES=NextMode=true ./uds bundle verify "${bundle}" \
+                --certificate-identity-regexp "${signing_identity_regex}" \
+                --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+              CLI_FEATURES=NextMode=true ./uds bundle push "${bundle}" "oci://${TARGET_REPO}/bundles/${name}:${VERSION}"
+            done
 
-      - description: "Tag the latest bundles"
-        cmd: |
-          pkgPath="${TARGET_REPO}/bundles/k3d-core-demo"
-          ./uds zarf tools registry copy ${pkgPath}:${VERSION} ${pkgPath}:latest
-          pkgPath="${TARGET_REPO}/bundles/k3d-core-demo-next"
-          ./uds zarf tools registry copy ${pkgPath}:${VERSION} ${pkgPath}:latest
-          pkgPath="${TARGET_REPO}/bundles/k3d-core-slim-dev"
-          ./uds zarf tools registry copy ${pkgPath}:${VERSION} ${pkgPath}:latest
-          pkgPath="${TARGET_REPO}/bundles/k3d-core-slim-dev-next"
-          ./uds zarf tools registry copy ${pkgPath}:${VERSION} ${pkgPath}:latest
+            if [ "${TAG_LATEST}" = "true" ]; then
+              local pkgPath="${TARGET_REPO}/bundles/${name}"
+              ./uds zarf tools registry copy "${pkgPath}:${VERSION}" "${pkgPath}:latest"
+            fi
+          }
+
+          pids=()
+          names=()
+          failed=0
+
+          publish_legacy_bundle "bundles/k3d-standard" "k3d-core-demo" >"${work_dir}/k3d-core-demo.log" 2>&1 &
+          pids+=("$!")
+          names+=("k3d-core-demo")
+
+          publish_legacy_bundle "bundles/k3d-slim-dev" "k3d-core-slim-dev" >"${work_dir}/k3d-core-slim-dev.log" 2>&1 &
+          pids+=("$!")
+          names+=("k3d-core-slim-dev")
+
+          publish_next_bundle "bundles/k3d-standard-next" "k3d-core-demo-next" >"${work_dir}/k3d-core-demo-next.log" 2>&1 &
+          pids+=("$!")
+          names+=("k3d-core-demo-next")
+
+          publish_next_bundle "bundles/k3d-slim-dev-next" "k3d-core-slim-dev-next" >"${work_dir}/k3d-core-slim-dev-next.log" 2>&1 &
+          pids+=("$!")
+          names+=("k3d-core-slim-dev-next")
+
+          for i in "${!pids[@]}"; do
+            if ! wait "${pids[$i]}"; then
+              echo "::error::Failed to publish bundle '${names[$i]}'" >&2
+              failed=1
+            fi
+            echo "=== Publish output for bundle: ${names[$i]} ==="
+            cat "${work_dir}/${names[$i]}.log"
+          done
+
+          if [ "${failed}" -ne 0 ]; then
+            exit 1
+          fi
 
   - name: single-layer
     description: "Test and Publish UDS Core layer"
@@ -178,4 +482,4 @@ tasks:
           ./uds zarf package verify "${signed_package}" \
             --certificate-identity-regexp "${signing_identity_regex}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
-          ./uds zarf package publish "${signed_package}" oci://${TARGET_REPO}
+          ./uds zarf package publish "${signed_package}" "oci://${TARGET_REPO}" --retries 3
