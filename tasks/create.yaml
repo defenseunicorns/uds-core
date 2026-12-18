@@ -45,42 +45,9 @@ tasks:
         default: ${CREATE_OPTIONS}
         description: "Additional options passed in when creating Zarf packages. For example: --skip-sbom"
     actions:
-      - task: single-layer
+      - task: create-layers-parallel
         with:
-          layer: crds
-          create_options: ${{ .inputs.create_options }}
-      - task: single-layer
-        with:
-          layer: base
-          create_options: ${{ .inputs.create_options }}
-          shim_bundle: "false"
-      - task: single-layer
-        with:
-          layer: identity-authorization
-          create_options: ${{ .inputs.create_options }}
-      - task: single-layer
-        with:
-          layer: logging
-          create_options: ${{ .inputs.create_options }}
-      - task: single-layer
-        with:
-          layer: monitoring
-          create_options: ${{ .inputs.create_options }}
-      - task: single-layer
-        with:
-          layer: runtime-security
-          create_options: ${{ .inputs.create_options }}
-      - task: single-layer
-        with:
-          layer: backup-restore
-          create_options: ${{ .inputs.create_options }}
-      - task: single-layer
-        with:
-          layer: metrics-server
-          create_options: ${{ .inputs.create_options }}
-      - task: single-layer
-        with:
-          layer: portal
+          layers: "crds base identity-authorization logging monitoring runtime-security backup-restore metrics-server portal"
           create_options: ${{ .inputs.create_options }}
 
   - name: k3d-standard-bundle-next
@@ -112,16 +79,10 @@ tasks:
   - name: k3d-slim-dev-bundle
     description: "Create the slim dev bundle (Base and Identity) with UDS CLI Legacy"
     actions:
-      - description: "Create base package"
-        task: single-layer
+      - description: "Create base and identity-authorization packages in parallel"
+        task: create-layers-parallel
         with:
-          layer: base
-          shim_bundle: "false" # Don't create the shim bundle since we are making the slim-dev bundle
-
-      - description: "Create identity-authorization package"
-        task: single-layer
-        with:
-          layer: identity-authorization
+          layers: "base identity-authorization"
 
       - description: "Create the slim dev bundle (Base and Identity)"
         cmd: ./uds create bundles/k3d-slim-dev --confirm --no-progress --architecture=${ZARF_ARCHITECTURE}
@@ -133,17 +94,10 @@ tasks:
         default: ${CREATE_OPTIONS}
         description: "Additional options passed in when creating Zarf packages. For example: --skip-sbom"
     actions:
-      - description: "Create base package"
-        task: single-layer
+      - description: "Create base and identity-authorization packages in parallel"
+        task: create-layers-parallel
         with:
-          layer: base
-          create_options: ${{ .inputs.create_options }}
-          shim_bundle: "false"
-
-      - description: "Create identity-authorization package"
-        task: single-layer
-        with:
-          layer: identity-authorization
+          layers: "base identity-authorization"
           create_options: ${{ .inputs.create_options }}
 
       - description: "Create the slim dev bundle (Base and Identity) with UDS CLI Next"
@@ -172,6 +126,108 @@ tasks:
         with:
           layer: $LAYER
 
+  - name: create-layers-parallel
+    description: "Build Pepr once and create UDS Core layer packages in parallel with bounded concurrency"
+    inputs:
+      layers:
+        required: true
+        description: "Space-separated list of UDS Core layer names to build"
+      create_options:
+        default: ${CREATE_OPTIONS}
+        description: "Additional options passed in when creating Zarf packages. For example: --skip-sbom"
+    actions:
+      - task: utils:validate-flavor
+      - task: pepr-build
+      - description: "Create build output directory"
+        cmd: "mkdir -p build"
+      - description: "Create UDS Core layer Zarf packages in parallel"
+        shell:
+          darwin: bash
+          linux: bash
+        cmd: |
+          set -euo pipefail
+
+          CONCURRENCY="${LAYER_BUILD_CONCURRENCY:-4}"
+          if ! [[ "${CONCURRENCY}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid LAYER_BUILD_CONCURRENCY='${CONCURRENCY}'; must be a positive integer." >&2
+            exit 1
+          fi
+
+          read -r -a LAYERS <<< "${{ .inputs.layers }}"
+          if [ "${#LAYERS[@]}" -eq 0 ]; then
+            echo "No layers specified to build." >&2
+            exit 1
+          fi
+
+          EXTRA_OPTS="${{ .inputs.create_options }}"
+          TMP_DIR="$(mktemp -d)"
+          FIFO="${TMP_DIR}/sem.fifo"
+          mkfifo "${FIFO}"
+          exec 3<>"${FIFO}"
+          rm -f "${FIFO}"
+
+          cleanup() {
+            exec 3>&- 2>/dev/null || true
+            rm -rf "${TMP_DIR}"
+          }
+          trap cleanup EXIT
+
+          for ((i = 0; i < CONCURRENCY; i++)); do
+            printf '\n' >&3
+          done
+
+          run_create() {
+            local layer="$1"
+            # shellcheck disable=SC2086
+            ZARF_CONFIG="./zarf-config.yaml" ./uds zarf package create \
+              "packages/${layer}" \
+              --confirm \
+              --architecture="${ZARF_ARCHITECTURE:-}" \
+              --flavor "${FLAVOR:-upstream}" \
+              --features values=true ${EXTRA_OPTS}
+          }
+
+          create_layer() {
+            local layer="$1"
+            local log_file="${TMP_DIR}/${layer}.log"
+
+            if ! run_create "${layer}" >"${log_file}" 2>&1; then
+              echo "Package creation failed for layer '${layer}'; retrying once." >>"${log_file}"
+              run_create "${layer}" >>"${log_file}" 2>&1
+            fi
+          }
+
+          PIDS=()
+          for layer in "${LAYERS[@]}"; do
+            read -r -u 3
+            (
+              trap 'printf "\n" >&3' EXIT
+              create_layer "${layer}"
+            ) &
+            PIDS+=("$!")
+          done
+
+          FAILED=()
+          for i in "${!LAYERS[@]}"; do
+            layer="${LAYERS[$i]}"
+            pid="${PIDS[$i]}"
+            if wait "${pid}"; then
+              echo "=== Layer '${layer}' built successfully ==="
+              cat "${TMP_DIR}/${layer}.log"
+            else
+              echo "=== Layer '${layer}' FAILED ===" >&2
+              cat "${TMP_DIR}/${layer}.log" >&2
+              FAILED+=("${layer}")
+            fi
+          done
+
+          if [ "${#FAILED[@]}" -gt 0 ]; then
+            echo "Failed to build layer(s): ${FAILED[*]}" >&2
+            exit 1
+          fi
+      - description: "Rename flavored package files by removing the flavor suffix"
+        task: utils:rename-flavored-packages
+
   - name: single-layer
     inputs:
       layer:
@@ -183,13 +239,19 @@ tasks:
       shim_bundle:
         default: "true"
         description: "Whether to create the shim bundle or not (base layer only)"
+      skip_pepr_build:
+        default: "false"
+        description: "Skip building the Pepr module (set to true when pepr-build was already run up front)"
+      skip_rename:
+        default: "false"
+        description: "Skip renaming flavored package files (set to true when caller renames after parallel builds)"
     actions:
       - task: utils:validate-flavor
       # Note: Maru does not support `or` for this conditional task so we just duplicate it for each case
       - task: pepr-build
-        if: ${{ eq .inputs.layer "standard" }}
+        if: ${{ and (eq .inputs.layer "standard") (ne .inputs.skip_pepr_build "true") }}
       - task: pepr-build
-        if: ${{ eq .inputs.layer "base" }}
+        if: ${{ and (eq .inputs.layer "base") (ne .inputs.skip_pepr_build "true") }}
       - description: "Create build output directory"
         cmd: "mkdir -p build"
       - description: "Create the UDS Core Zarf Package"
@@ -212,6 +274,7 @@ tasks:
             create_package
           fi
       - description: "Rename flavored package files by removing the flavor suffix"
+        if: ${{ ne .inputs.skip_rename "true" }}
         task: utils:rename-flavored-packages
       - description: "Create the shim bundle (Base only)"
         if: ${{ eq .inputs.layer "base" }}
