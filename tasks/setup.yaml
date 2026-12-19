@@ -110,7 +110,7 @@ tasks:
 
       - description: "Initialize the cluster with Zarf"
         # renovate: datasource=github-tags depName=zarf-dev/zarf versioning=semver
-        cmd: "./uds zarf init oci://ghcr.io/zarf-dev/packages/init:v1.1.0 --confirm"
+        cmd: "./uds zarf init oci://ghcr.io/zarf-dev/packages/init:v1.2.0 --confirm"
 
       - description: "Verify K3s server version"
         shell:
