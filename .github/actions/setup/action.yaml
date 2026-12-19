@@ -45,5 +45,5 @@ runs:
       with:
         # Pin to avoid checksum mismatches when the latest release changes.
         # renovate: datasource=custom.chainctl depName=chainctl versioning=semver extractVersion=^\s*version\s+"(?<version>\d+\.\d+\.\d+)"$
-        version: 0.2.428
+        version: 0.2.433
         identity: ${{ inputs.chainguardIdentity }}
