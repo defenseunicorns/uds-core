@@ -17,10 +17,10 @@ memcached:
   image:
     registry: docker.io
     repository: memcached
-    tag: 1.6.46-alpine
+    tag: 1.6.47-alpine
 
 sidecar:
   image:
     registry: docker.io
     repository: kiwigrid/k8s-sidecar
-    tag: 2.14.3
+    tag: 2.18.0
