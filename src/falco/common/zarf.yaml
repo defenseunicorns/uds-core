@@ -14,7 +14,7 @@ components:
     charts:
       - name: uds-falco-config
         namespace: falco
-        version: 0.1.0
+        version: 0.2.0
         localPath: ../chart
         valuesFiles:
           - ../chart/values.yaml
@@ -43,3 +43,16 @@ components:
               - .falco.falco.falcoctl.image
               - .falco.falco.falcoctl.artifact.install.securityContext
               - .falco.falco.falcoctl.artifact.follow.securityContext
+    actions:
+      onDeploy:
+        before:
+          - description: Adopt an existing PolicyReport CRD into the Falco config release
+            cmd: |
+              if ./zarf tools kubectl get crd policyreports.wgpolicyk8s.io >/dev/null 2>&1; then
+                ./zarf tools kubectl label crd policyreports.wgpolicyk8s.io \
+                  app.kubernetes.io/managed-by=Helm --overwrite
+                ./zarf tools kubectl annotate crd policyreports.wgpolicyk8s.io \
+                  meta.helm.sh/release-name=uds-falco-config \
+                  meta.helm.sh/release-namespace=falco \
+                  --overwrite
+              fi

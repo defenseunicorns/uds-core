@@ -1,0 +1,18 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+suite: Falco UDS Package
+templates:
+  - templates/uds-package.yaml
+
+tests:
+  - it: permits Falcosidekick to publish PolicyReports
+    asserts:
+      - equal:
+          path: spec.network.allow[4]
+          value:
+            direction: Egress
+            selector:
+              app.kubernetes.io/name: falcosidekick
+            remoteGenerated: KubeAPI
+            description: Publish Falco events as Kubernetes PolicyReports

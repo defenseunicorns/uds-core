@@ -1,5 +1,5 @@
 /**
- * Copyright 2024 Defense Unicorns
+ * Copyright 2024-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
@@ -27,6 +27,7 @@ vi.mock("pepr", () => ({
 describe("isPendingOrCurrent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    uidSeen.clear();
 
     (K8s as Mock).mockImplementation(() => ({
       Create: vi.fn(),
@@ -45,6 +46,7 @@ describe("isPendingOrCurrent", () => {
   });
 
   it("should return true for a CR with current generation on subsequent calls", () => {
+    uidSeen.add("1");
     const cr = {
       metadata: { uid: "1", generation: 1 },
       status: { observedGeneration: 1 },
@@ -53,11 +55,29 @@ describe("isPendingOrCurrent", () => {
   });
 
   it("should return false for a CR with different generation on subsequent calls", () => {
+    uidSeen.add("1");
     const cr = {
       metadata: { uid: "1", generation: 2 },
       status: { observedGeneration: 1 },
     } as UDSPackage;
     expect(shouldSkip(cr)).toBe(false);
+  });
+
+  it("should return false when resuming a suspended CR with an observed generation", () => {
+    uidSeen.add("1");
+    const cr = {
+      metadata: { uid: "1", generation: 1 },
+      status: { phase: Phase.Suspended, observedGeneration: 1 },
+    } as UDSPackage;
+    expect(shouldSkip(cr)).toBe(false);
+  });
+
+  it("should return true for a suspended CR being deleted", () => {
+    const cr = {
+      metadata: { uid: "1", deletionTimestamp: new Date() },
+      status: { phase: Phase.Suspended, observedGeneration: 1 },
+    } as UDSPackage;
+    expect(shouldSkip(cr)).toBe(true);
   });
 });
 

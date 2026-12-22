@@ -53,7 +53,7 @@ components:
     charts:
       - name: uds-cluster-crds
         namespace: pepr-system
-        version: 0.2.0
+        version: 0.3.0
         localPath: uds-cluster-crds
     actions:
       onDeploy:

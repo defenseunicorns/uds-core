@@ -1051,6 +1051,7 @@ export enum Phase {
   RemovalFailed = "RemovalFailed",
   Removing = "Removing",
   Retrying = "Retrying",
+  Suspended = "Suspended",
 }
 
 RegisterKind(Package, {

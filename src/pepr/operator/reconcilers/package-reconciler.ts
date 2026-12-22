@@ -3,7 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
-import { getReadinessConditions, handleFailure, shouldSkip, updateStatus, writeEvent } from ".";
+import {
+  getReadinessConditions,
+  getSuspendedConditions,
+  handleFailure,
+  PACKAGE_RECONCILE_ANNOTATION,
+  PACKAGE_RECONCILE_SUSPENDED,
+  shouldSkip,
+  updateStatus,
+  writeEvent,
+} from ".";
 import { Component, setupLogger } from "../../logger";
 import { caBundleConfigMap } from "../controllers/ca-bundles/ca-bundle";
 import { UDSConfig } from "../controllers/config/config";
@@ -52,6 +61,22 @@ export async function packageReconciler(pkg: UDSPackage) {
   log.info(
     `Processing Package ${namespace}/${name}, status.phase: ${pkg.status?.phase}, observedGeneration: ${pkg.status?.observedGeneration}, retryAttempt: ${pkg.status?.retryAttempt}`,
   );
+
+  // Complete an initial reconciliation before allowing suspension. This ensures the finalizer can
+  // safely clean up resources created by a partial or successful reconciliation.
+  if (
+    metadata.annotations?.[PACKAGE_RECONCILE_ANNOTATION] === PACKAGE_RECONCILE_SUSPENDED &&
+    pkg.status?.observedGeneration !== undefined
+  ) {
+    if (pkg.status?.phase !== Phase.Suspended) {
+      await updateStatus(pkg, {
+        ...pkg.status,
+        phase: Phase.Suspended,
+        conditions: getSuspendedConditions(),
+      });
+    }
+    return;
+  }
 
   if (shouldSkip(pkg)) {
     log.info(
@@ -185,7 +210,11 @@ export async function packageFinalizer(pkg: UDSPackage) {
   }
 
   // Skip running the finalizer if the CR has not completed initial reconciliation - running this during reconciliation can lead to orphaned resources and failed cleanup
-  if (pkg.status?.phase !== Phase.Ready && pkg.status?.phase !== Phase.Failed) {
+  if (
+    pkg.status?.phase !== Phase.Ready &&
+    pkg.status?.phase !== Phase.Failed &&
+    pkg.status?.phase !== Phase.Suspended
+  ) {
     log.debug(
       `Waiting to finalize package ${pkg.metadata?.namespace}/${pkg.metadata?.name}, package has not completed initial reconciliation.`,
     );

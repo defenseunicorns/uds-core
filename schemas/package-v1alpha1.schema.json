@@ -1404,7 +1404,8 @@
         "Failed",
         "Retrying",
         "Removing",
-        "RemovalFailed"
+        "RemovalFailed",
+        "Suspended"
       ],
       "title": "Phase"
     }

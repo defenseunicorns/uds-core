@@ -1,9 +1,17 @@
-# Copyright 2025 Defense Unicorns
+# Copyright 2025-2026 Defense Unicorns
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+includes:
+  - common-setup: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.30.0/tasks/lint.yaml
 
 tasks:
   - name: validate
     actions:
+      - description: Validate PolicyReport CRD
+        wait:
+          cluster:
+            kind: CustomResourceDefinition
+            name: policyreports.wgpolicyk8s.io
       - description: Validate Falcosidekick Deployment
         wait:
           cluster:
@@ -64,3 +72,54 @@ tasks:
             echo "Error: Failed to download incubating rules"
             exit 1
           fi
+
+  - name: update-policyreport-crd
+    description: "Update the PolicyReport CRD used by Falcosidekick"
+    actions:
+      - description: "Download the PolicyReport CRD pinned by Falcosidekick"
+        shell:
+          darwin: sh
+          linux: sh
+        dir: src/falco
+        cmd: |
+          set -eu
+
+          # renovate: datasource=docker depName=docker.io/falcosecurity/falcosidekick versioning=docker
+          FALCOSIDEKICK_VERSION="2.35.0"
+          GITHUB_RAW_URL="https://raw.githubusercontent.com"
+          GO_MOD_URL="${GITHUB_RAW_URL}/falcosecurity/falcosidekick/${FALCOSIDEKICK_VERSION}/go.mod"
+          MODULE="sigs.k8s.io/wg-policy-prototypes"
+
+          packaged_version="$(awk -F: '/docker.io\/falcosecurity\/falcosidekick:/ { print $NF; exit }' zarf.yaml)"
+          [ "$packaged_version" = "$FALCOSIDEKICK_VERSION" ] || {
+            echo "Falcosidekick image ${packaged_version} does not match CRD source ${FALCOSIDEKICK_VERSION}" >&2
+            exit 1
+          }
+
+          go_mod="$(mktemp)"
+          crd="$(mktemp)"
+          trap 'rm -f "$go_mod" "$crd"' EXIT
+
+          curl -fsSL "$GO_MOD_URL" -o "$go_mod"
+          module_version="$(awk -v module="$MODULE" '$1 == module { print $2 }' "$go_mod")"
+          api_ref="${module_version##*-}"
+          case "$api_ref" in
+            *[!0-9a-f]* | "")
+              echo "Unable to resolve the PolicyReport API commit for Falcosidekick ${FALCOSIDEKICK_VERSION}" >&2
+              exit 1
+              ;;
+          esac
+          [ "${#api_ref}" -eq 12 ] || {
+            echo "Unexpected PolicyReport API commit length for Falcosidekick ${FALCOSIDEKICK_VERSION}" >&2
+            exit 1
+          }
+
+          crd_url="${GITHUB_RAW_URL}/kubernetes-retired/wg-policy-prototypes/${api_ref}/policy-report/crd/v1alpha2/wgpolicyk8s.io_policyreports.yaml"
+          mkdir -p chart/templates/crds
+          curl -fsSL "$crd_url" -o "$crd"
+          mv "$crd" chart/templates/crds/policyreports.wgpolicyk8s.io.yaml
+
+      - description: "Add license header to the PolicyReport CRD"
+        task: common-setup:fix-license
+        with:
+          paths: src/falco/chart/templates/crds

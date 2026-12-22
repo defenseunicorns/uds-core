@@ -1,0 +1,21 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+suite: PolicyReport CRD
+templates:
+  - templates/crds/policyreports.wgpolicyk8s.io.yaml
+
+tests:
+  - it: installs the PolicyReport API expected by Falcosidekick
+    asserts:
+      - equal:
+          path: metadata.name
+          value: policyreports.wgpolicyk8s.io
+      - equal:
+          path: spec.scope
+          value: Namespaced
+      - equal:
+          path: spec.versions[1].name
+          value: v1alpha2
+      - isNotEmpty:
+          path: spec.versions[1].schema.openAPIV3Schema.properties.results

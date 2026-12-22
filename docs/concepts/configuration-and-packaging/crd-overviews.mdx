@@ -40,6 +40,17 @@ A Package can declare things like:
 > [!TIP]
 > See [Networking & Service Mesh](/concepts/core-features/networking/) for how Package networking declarations work in practice.
 
+### Suspend reconciliation
+
+Set the `uds.dev/reconcile: suspended` annotation on a `Package` to pause reconciliation without
+deleting its generated resources. The operator reports the `Suspended` phase and does not advance
+`status.observedGeneration`. The operator completes an initial reconciliation before honoring
+suspension so partially created resources remain recoverable through normal finalization.
+Remove the annotation to reconcile the latest `Package` generation.
+
+Suspension does not block other controllers or users from changing generated resources. Use RBAC
+or admission controls when another operator must hold those resources in a durable state.
+
 ## Exemption
 
 The platform enforces a strict security baseline out of the box: no privileged containers, no root execution, restricted volume types. But sometimes a workload genuinely needs to break a rule. A node-level metrics agent, for example, needs host access that would normally be blocked.

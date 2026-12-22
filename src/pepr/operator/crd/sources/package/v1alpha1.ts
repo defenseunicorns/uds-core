@@ -733,7 +733,15 @@ export const v1alpha1: V1CustomResourceDefinitionVersion = {
               },
             },
             phase: {
-              enum: ["Pending", "Ready", "Failed", "Retrying", "Removing", "RemovalFailed"],
+              enum: [
+                "Pending",
+                "Ready",
+                "Failed",
+                "Retrying",
+                "Removing",
+                "RemovalFailed",
+                "Suspended",
+              ],
               type: "string",
             },
             ssoClients: {

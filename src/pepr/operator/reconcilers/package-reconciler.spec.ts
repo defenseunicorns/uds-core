@@ -77,7 +77,7 @@ vi.mock("pepr", () => ({
 
 // ---- Imports that depend on mocks ----
 import { K8s, Log } from "pepr";
-import { uidSeen, writeEvent } from ".";
+import { PACKAGE_RECONCILE_ANNOTATION, PACKAGE_RECONCILE_SUSPENDED, uidSeen, writeEvent } from ".";
 import { caBundleConfigMap } from "../controllers/ca-bundles/ca-bundle";
 import {
   envoyGatewayResources,
@@ -191,6 +191,79 @@ describe("packageReconciler", () => {
     (caBundleConfigMap as Mock).mockResolvedValue(undefined);
     (authservice as Mock).mockResolvedValue([]);
   });
+
+  test("suspends reconciliation while preserving the observed generation and resource inventory", async () => {
+    mockPackage.metadata!.annotations = {
+      [PACKAGE_RECONCILE_ANNOTATION]: PACKAGE_RECONCILE_SUSPENDED,
+    };
+    mockPackage.status = {
+      phase: Phase.Ready,
+      observedGeneration: 1,
+      networkPolicyCount: 4,
+    };
+
+    await packageReconciler(mockPackage);
+
+    expect(networkPolicies).not.toHaveBeenCalled();
+    expect(mockPatchStatus).toHaveBeenCalledWith({
+      metadata: { name: "test-package", namespace: "test-namespace" },
+      status: expect.objectContaining({
+        phase: Phase.Suspended,
+        observedGeneration: 1,
+        networkPolicyCount: 4,
+        conditions: [
+          expect.objectContaining({
+            type: "Ready",
+            status: "Unknown",
+            reason: "ReconciliationSuspended",
+          }),
+        ],
+      }),
+    });
+  });
+
+  test("completes initial reconciliation before honoring suspension", async () => {
+    mockPackage.metadata!.annotations = {
+      [PACKAGE_RECONCILE_ANNOTATION]: PACKAGE_RECONCILE_SUSPENDED,
+    };
+    mockPackage.status = undefined;
+
+    await packageReconciler(mockPackage);
+
+    expect(networkPolicies).toHaveBeenCalled();
+    expect(mockPatchStatus).toHaveBeenLastCalledWith({
+      metadata: { name: "test-package", namespace: "test-namespace" },
+      status: expect.objectContaining({ phase: Phase.Ready, observedGeneration: 1 }),
+    });
+  });
+
+  test("continues a failed reconciliation retry before honoring suspension", async () => {
+    mockPackage.metadata!.annotations = {
+      [PACKAGE_RECONCILE_ANNOTATION]: PACKAGE_RECONCILE_SUSPENDED,
+    };
+    mockPackage.status = { phase: Phase.Retrying };
+
+    await packageReconciler(mockPackage);
+
+    expect(networkPolicies).toHaveBeenCalled();
+    expect(mockPatchStatus).toHaveBeenLastCalledWith({
+      metadata: { name: "test-package", namespace: "test-namespace" },
+      status: expect.objectContaining({ phase: Phase.Ready, observedGeneration: 1 }),
+    });
+  });
+
+  test("does not rewrite status for an already suspended package", async () => {
+    mockPackage.metadata!.annotations = {
+      [PACKAGE_RECONCILE_ANNOTATION]: PACKAGE_RECONCILE_SUSPENDED,
+    };
+    mockPackage.status = { phase: Phase.Suspended, observedGeneration: 1 };
+
+    await packageReconciler(mockPackage);
+
+    expect(mockPatchStatus).not.toHaveBeenCalled();
+    expect(networkPolicies).not.toHaveBeenCalled();
+  });
+
   test("logs error for invalid package definitions", async () => {
     delete mockPackage.metadata!.namespace;
     (networkPolicies as Mock).mockRejectedValue(new Error("invalid package"));
@@ -290,6 +363,19 @@ describe("packageFinalizer", () => {
   test("should finalize a ready package", async () => {
     mockPackage.status = { phase: Phase.Ready };
     const finalizerRemoved = await packageFinalizer(mockPackage);
+    expect(finalizerRemoved).toEqual(true);
+    expect(retryWithDelay).toHaveBeenCalled();
+    expect(mockCleanupNamespace).toHaveBeenCalled();
+    expect(mockPurgeSSO).toHaveBeenCalled();
+    expect(mockPurgeAuthservice).toHaveBeenCalled();
+    expect(mockReconcileSharedEgressResources).toHaveBeenCalled();
+  });
+
+  test("should finalize a suspended package", async () => {
+    mockPackage.status = { phase: Phase.Suspended };
+
+    const finalizerRemoved = await packageFinalizer(mockPackage);
+
     expect(finalizerRemoved).toEqual(true);
     expect(retryWithDelay).toHaveBeenCalled();
     expect(mockCleanupNamespace).toHaveBeenCalled();

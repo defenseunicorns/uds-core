@@ -1,5 +1,5 @@
 /**
- * Copyright 2024 Defense Unicorns
+ * Copyright 2024-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
@@ -16,6 +16,9 @@ import {
 } from "../crd/generated/package-v1alpha1";
 
 export const uidSeen = new Set<string>();
+
+export const PACKAGE_RECONCILE_ANNOTATION = "uds.dev/reconcile";
+export const PACKAGE_RECONCILE_SUSPENDED = "suspended";
 
 // configure subproject logger
 const log = setupLogger(Component.OPERATOR_RECONCILERS);
@@ -36,6 +39,18 @@ export function shouldSkip(cr: UDSPackage) {
     cr.status?.phase === Phase.RemovalFailed;
   const isCurrentGeneration = cr.metadata?.generation === cr.status?.observedGeneration;
 
+  // Deletion takes precedence over resuming or retrying reconciliation.
+  if (isRemoving) {
+    log.debug(cr, `Should skip? Yes, removing`);
+    return true;
+  }
+
+  // A resumed Package must reconcile even when its generation was observed before suspension.
+  if (cr.status?.phase === Phase.Suspended) {
+    log.debug(cr, `Should skip? No, resuming from suspension`);
+    return false;
+  }
+
   // First check if the CR has been seen before and return false if it has not
   // This ensures that all CRs are processed at least once by this version of pepr-core
   if (!uidSeen.has(cr.metadata!.uid!)) {
@@ -47,12 +62,6 @@ export function shouldSkip(cr: UDSPackage) {
   if (isRetrying) {
     log.debug(cr, `Should skip? No, retrying`);
     return false;
-  }
-
-  // If the CR is removing, it should be skipped
-  if (isRemoving) {
-    log.debug(cr, `Should skip? Yes, removing`);
-    return true;
   }
 
   // This is the second time the CR has been seen, so check if it is pending or the current generation
@@ -194,6 +203,18 @@ export function getReadinessConditions(ready: boolean = true) {
       message:
         ready === true ? "The package is ready for use." : "The package is not ready for use.",
       reason: "ReconciliationComplete",
+    },
+  ];
+}
+
+export function getSuspendedConditions() {
+  return [
+    {
+      type: "Ready",
+      status: StatusEnum.Unknown,
+      lastTransitionTime: new Date(),
+      message: "Package reconciliation is suspended.",
+      reason: "ReconciliationSuspended",
     },
   ];
 }

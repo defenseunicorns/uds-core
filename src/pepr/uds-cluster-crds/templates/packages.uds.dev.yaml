@@ -116,6 +116,7 @@ spec:
                     - Retrying
                     - Removing
                     - RemovalFailed
+                    - Suspended
                   type: string
                 ssoClients:
                   type: array
