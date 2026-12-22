@@ -25,6 +25,7 @@
         "packages/portal/zarf.yaml",
         "packages/standard/zarf.yaml",
         "bundles/k3d-slim-dev/uds-bundle.yaml",
+        "bundles/gvx-slim-dev/uds-bundle.yaml",
         "bundles/k3d-slim-dev-next/bundle.uds.hcl",
         "bundles/k3d-standard/uds-bundle.yaml",
         "bundles/k3d-standard-next/bundle.uds.hcl",
