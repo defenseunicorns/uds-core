@@ -35,7 +35,7 @@ components:
         valuesFiles:
           - "values/upstream-values.yaml"
     images:
-      - quay.io/keycloak/keycloak:26.8.3
+      - quay.io/keycloak/keycloak:26.8.4
       - ghcr.io/defenseunicorns/uds/identity-config:0.35.0
 
   - name: keycloak
@@ -49,5 +49,5 @@ components:
         valuesFiles:
           - "values/unicorn-values.yaml"
     images:
-      - cgr.dev/defenseunicorns.com/keycloak-fips:v26.8.3
+      - cgr.dev/defenseunicorns.com/keycloak-fips:v26.8.4
       - ghcr.io/defenseunicorns/uds/identity-config:0.35.0
