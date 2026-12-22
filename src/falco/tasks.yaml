@@ -85,7 +85,7 @@ tasks:
           set -eu
 
           # renovate: datasource=docker depName=docker.io/falcosecurity/falcosidekick versioning=docker
-          FALCOSIDEKICK_VERSION="2.35.0"
+          FALCOSIDEKICK_VERSION="2.35.1"
           GITHUB_RAW_URL="https://raw.githubusercontent.com"
           GO_MOD_URL="${GITHUB_RAW_URL}/falcosecurity/falcosidekick/${FALCOSIDEKICK_VERSION}/go.mod"
           MODULE="sigs.k8s.io/wg-policy-prototypes"
