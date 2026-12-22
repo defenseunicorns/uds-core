@@ -126,6 +126,23 @@ tasks:
       - description: "Create the slim dev bundle (Base and Identity)"
         cmd: ./uds create bundles/k3d-slim-dev --confirm --no-progress --architecture=${ZARF_ARCHITECTURE}
 
+  - name: gvx-slim-dev-bundle
+    description: "Create the slim dev bundle (Base and Identity) on uds-gvx with UDS CLI Legacy"
+    actions:
+      - description: "Create base package"
+        task: single-layer
+        with:
+          layer: base
+          shim_bundle: "false" # Don't create the shim bundle since we are making the slim-dev bundle
+
+      - description: "Create identity-authorization package"
+        task: single-layer
+        with:
+          layer: identity-authorization
+
+      - description: "Create the slim dev bundle (Base and Identity) on uds-gvx"
+        cmd: ./uds create bundles/gvx-slim-dev --confirm --no-progress --architecture=${ZARF_ARCHITECTURE}
+
   - name: k3d-slim-dev-bundle-next
     description: "Create the slim dev bundle (Base and Identity) with UDS CLI Next"
     inputs:

@@ -15,6 +15,8 @@ includes:
   - lint: ./tasks/lint.yaml
   - diagrams: ./tasks/diagrams.yaml
   - generate: ./tasks/generate.yaml
+  # Builds the patched rungvx that the gvx-slim-dev bundle needs.
+  - gvx: https://raw.githubusercontent.com/willswire/uds-gvx/v0.1.1/tasks.yaml
 
 tasks:
   - name: default
@@ -81,6 +83,18 @@ tasks:
 
       - description: "Deploy slim dev Legacy bundle"
         task: deploy:k3d-slim-dev-bundle
+
+  - name: slim-dev-gvx
+    description: "Build and deploy the slim dev bundle in a gvx sandbox instead of k3d (experimental)"
+    actions:
+      - description: "Build the patched rungvx"
+        task: gvx:build-rungvx
+
+      - description: "Build slim dev bundle on uds-gvx"
+        task: create:gvx-slim-dev-bundle
+
+      - description: "Deploy slim dev bundle on uds-gvx"
+        task: deploy:gvx-slim-dev-bundle
 
   - name: slim-dev-ha
     description: "Build and deploy slim dev bundle with HA configuration"

@@ -1,0 +1,209 @@
+# Copyright 2024-2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+# yaml-language-server: $schema=https://raw.githubusercontent.com/defenseunicorns/uds-cli/refs/heads/main/uds.schema.json
+kind: UDSBundle
+metadata:
+  name: gvx-core-slim-dev
+  description: A UDS bundle for deploying Istio from UDS Core on a development cluster in a gvx sandbox
+  # x-release-please-start-version
+  version: "1.20.0"
+  # x-release-please-end
+
+packages:
+  # k3s in a gvx sandbox instead of k3d in Docker; see README.md. Istio ambient
+  # needs a patched rungvx: `uds run gvx:build-rungvx`.
+  - name: uds-gvx-dev
+    repository: ghcr.io/willswire/packages/uds-gvx
+    ref: 0.1.1
+    keylessVerification:
+      certificateIdentityRegexp: ^https://github\.com/willswire/uds-gvx/\.github/workflows/publish\.yaml@refs/heads/main$
+      certificateOIDCIssuer: https://token.actions.githubusercontent.com
+    overrides:
+      uds-dev-stack:
+        minio:
+          variables:
+            - name: buckets
+              description: "Set Minio Buckets"
+              path: buckets
+            - name: svcaccts
+              description: "Minio Service Accounts"
+              path: svcaccts
+            - name: users
+              description: "Minio Users"
+              path: users
+            - name: policies
+              description: "Minio policies"
+              path: policies
+
+  - name: init
+    repository: ghcr.io/zarf-dev/packages/init
+    ref: v1.1.0
+    keylessVerification:
+      certificateIdentityRegexp: https://github\.com/zarf-dev/zarf/\.github/workflows/release\.yml@refs/tags/v\d+\.\d+\.\d+
+      certificateOIDCIssuer: https://token.actions.githubusercontent.com
+
+  - name: core-base
+    path: ../../build/
+    # x-release-please-start-version
+    ref: 1.20.0
+    # x-release-please-end
+    overrides:
+      pepr-uds-core:
+        module:
+          variables:
+            - name: PEPR_WATCHER_MEMORY_REQUEST
+              description: "Memory requests for the pepr watcher pod"
+              path: "watcher.resources.requests.memory"
+              default: "64Mi"
+            - name: PEPR_ADMISSION_MEMORY_REQUEST
+              description: "Memory requests for the pepr admission pods"
+              path: "admission.resources.requests.memory"
+              default: "64Mi"
+            - name: PEPR_WATCHER_CPU_REQUEST
+              description: "CPU requests for the pepr watcher pod"
+              path: "watcher.resources.requests.cpu"
+              default: "100m"
+            - name: PEPR_ADMISSION_CPU_REQUEST
+              description: "CPU requests for the pepr admission pods"
+              path: "admission.resources.requests.cpu"
+              default: "100m"
+      istio-controlplane:
+        cni:
+          values:
+            - path: "istioOwnedCNIConfig"
+              value: true
+            - path: "ambient.enableAmbientDetectionRetry"
+              value: true
+        istiod:
+          variables:
+            - name: ISTIOD_MEMORY_REQUEST
+              description: "Memory request for Istiod"
+              path: "resources.requests.memory"
+              default: "1024Mi"
+            - name: ISTIOD_CPU_REQUEST
+              description: "CPU request for Istiod"
+              path: "resources.requests.cpu"
+              default: "100m"
+            - name: PROXY_MEMORY_REQUEST
+              description: "Memory request for the Istio Proxy Sidecar"
+              path: "global.proxy.resources.requests.memory"
+              default: "40Mi"
+            - name: PROXY_MEMORY_LIMIT
+              description: "Memory limit for the Istio Proxy Sidecar"
+              path: "global.proxy.resources.limits.memory"
+              default: "1024Mi"
+            - name: PROXY_CPU_REQUEST
+              description: "CPU request for the Istio Proxy Sidecar"
+              path: "global.proxy.resources.requests.cpu"
+              default: "10m"
+            - name: PROXY_CPU_LIMIT
+              description: "CPU limit for the Istio Proxy Sidecar"
+              path: "global.proxy.resources.limits.cpu"
+              default: "2000m"
+      istio-admin-gateway:
+        uds-istio-config:
+          variables:
+            - name: ADMIN_TLS_CERT
+              description: "The TLS cert for the admin gateway (must be base64 encoded)"
+              path: tls.cert
+            - name: ADMIN_TLS_KEY
+              description: "The TLS key for the admin gateway (must be base64 encoded)"
+              path: tls.key
+            - name: ADMIN_TLS1_2_SUPPORT
+              description: "Add support for TLS 1.2 on this gateway"
+              path: tls.supportTLSV1_2
+      istio-tenant-gateway:
+        uds-istio-config:
+          variables:
+            - name: TENANT_TLS_CERT
+              description: "The TLS cert for the tenant gateway (must be base64 encoded)"
+              path: tls.cert
+            - name: TENANT_TLS_KEY
+              description: "The TLS key for the tenant gateway (must be base64 encoded)"
+              path: tls.key
+            - name: TENANT_TLS1_2_SUPPORT
+              description: "Add support for TLS 1.2 on this gateway"
+              path: tls.supportTLSV1_2
+        gateway:
+          variables:
+            - name: TENANT_SERVICE_PORTS
+              description: "The ports that are exposed from the tenant gateway LoadBalancer (useful for non-HTTP(S) traffic)"
+              path: "service.ports"
+
+  - name: core-identity-authorization
+    path: ../../build/
+    # x-release-please-start-version
+    ref: 1.20.0
+    # x-release-please-end
+    overrides:
+      authservice:
+        authservice:
+          variables:
+            - name: AUTHSERVICE_REPLICA_COUNT
+              description: "Number of authservice replicas"
+              default: 1
+              path: replicaCount
+      keycloak:
+        keycloak:
+          variables:
+            - name: KEYCLOAK_MEMORY_REQUEST
+              description: "Memory request for the Keycloak pod"
+              path: "resources.requests.memory"
+              default: "700Mi"
+            - name: KEYCLOAK_CPU_REQUEST
+              description: "CPU request for the Keycloak pod"
+              path: "resources.requests.cpu"
+              default: "100m"
+            - name: KEYCLOAK_MEMORY_LIMIT
+              description: "Memory limit for the Keycloak pod"
+              path: "resources.limits.memory"
+              default: "2Gi"
+            - name: KEYCLOAK_CPU_LIMIT
+              description: "CPU limit for the Keycloak pod"
+              path: "resources.limits.cpu"
+              default: "2"
+            - name: KEYCLOAK_WAYPOINT_HPA_ENABLED
+              description: "Whether the HPA is enabled for the waypoint"
+              path: "waypoint.horizontalPodAutoscaler.enabled"
+              default: false
+            - name: KEYCLOAK_WAYPOINT_CPU_REQUEST
+              description: "CPU Requests for the waypoint"
+              path: "waypoint.deployment.requests.cpu"
+              default: "100m"
+            - name: KEYCLOAK_WAYPOINT_MEMORY_REQUEST
+              description: "Memory Requests for the waypoint"
+              path: "waypoint.deployment.requests.memory"
+              default: "64Mi"
+            - name: INSECURE_ADMIN_PASSWORD_GENERATION
+              description: "Generate an insecure admin password for dev/test"
+              path: insecureAdminPasswordGeneration.enabled
+            - name: KEYCLOAK_HA
+              description: "Enable Keycloak HA"
+              path: autoscaling.enabled
+            - name: KEYCLOAK_PG_USERNAME
+              description: "Keycloak Postgres username"
+              path: postgresql.username
+            - name: KEYCLOAK_PG_PASSWORD
+              description: "Keycloak Postgres password"
+              path: postgresql.password
+            - name: KEYCLOAK_PG_DATABASE
+              description: "Keycloak Postgres database"
+              path: postgresql.database
+            - name: KEYCLOAK_PG_HOST
+              description: "Keycloak Postgres host"
+              path: postgresql.host
+            - name: KEYCLOAK_DEVMODE
+              description: "Enables Keycloak dev mode"
+              path: devMode
+          values:
+            - path: realmInitEnv
+              value:
+                FLEET_CLIENT_ENABLED: "true"
+                GOOGLE_IDP_ENABLED: true
+                GOOGLE_IDP_ID: "C01881u7t"
+                GOOGLE_IDP_SIGNING_CERT: "MIIDdjCCAl6gAwIBAgIGAZUBt5zpMA0GCSqGSIb3DQEBCwUAMHwxFDASBgNVBAoTC0dvb2dsZSBJbmMuMRYwFAYDVQQHEw1Nb3VudGFpbiBWaWV3MQ8wDQYDVQQDEwZHb29nbGUxGTAXBgNVBAsTEEdvb2dsZSBXb3Jrc3BhY2UxCzAJBgNVBAYTAlVTMRMwEQYDVQQIEwpDYWxpZm9ybmlhMB4XDTI1MDIxMzIzNDkyNVoXDTMwMDIxMjIzNDkyNVowfDEUMBIGA1UEChMLR29vZ2xlIEluYy4xFjAUBgNVBAcTDU1vdW50YWluIFZpZXcxDzANBgNVBAMTBkdvb2dsZTEZMBcGA1UECxMQR29vZ2xlIFdvcmtzcGFjZTELMAkGA1UEBhMCVVMxEzARBgNVBAgTCkNhbGlmb3JuaWEwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCIhy74McJ/ykhQw2zTxfe4YiTkQbupa1fzQTZSglQm8FsGZbQoihdg98QmaxyQj20SIOt3svhGEeSdromX4LSxdwxUkPwMsKrQe7ywetsUYfe7KETYCiwDs9xSpq2x1BXqJoy/oi//R/YMMrAoT6HEpE6FiU1NMuNxDiTZx+eVQ5LNlodXdUkqdXa7xsO9BumWwBdCwJgk35dW0cSkxePEBkmpKgdMgUd9SgROo1mxJG77+dQ/C3PGA/i7Gx1n3S+jjvC9sR+b5GFNJpqPYFGnSinhN2o8jQj51U0Jve7EyTV3VFgGfDrbHjYeT1CVQX9vO51FzJPtUzRsDilwpKV3AgMBAAEwDQYJKoZIhvcNAQELBQADggEBAFpeBvkGqtN43T615DxKpJxiz1y9EqDZzi6uyhSs3xbo2kdOduXpJlziXC3Q1l94/DmItZINRJYT3Y5yh9w4yGZQn5Tc+NajjoRND6SILkMeamvEHLagXy7Qh3HzS3sO5pg5GFjwswxHIsrKxhrIoSwyNiWjz3RSvXCUPEunWjNoF4pvyS3RRs7xvi5JHUuM4ThqMY6HvwoCJqcpRMOBJiDbTooz7SJS1fpK6tVMFnXoJ6Tq89+g+yjcmmZnjV0FkeiXcb7yBR/vkuUyAQhh0Mw14B72mDwqY8Ord1AdgCdVlvRSXCrKLF/ii3AxqJ9ET0rGn0HKk5wi/lYMa3AnEZo="
+                GOOGLE_IDP_NAME_ID_FORMAT: "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified"
+                GOOGLE_IDP_CORE_ENTITY_ID: "https://sso.uds.dev/realms/uds"
+                GOOGLE_IDP_ADMIN_GROUP: "uds-core-dev-admin"
+                GOOGLE_IDP_AUDITOR_GROUP: "uds-core-dev-auditor"
