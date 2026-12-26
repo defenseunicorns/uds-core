@@ -31,8 +31,8 @@ components:
     images:
       - docker.io/grafana/loki:3.7.11
       - docker.io/nginxinc/nginx-unprivileged:1.31-alpine
-      - docker.io/memcached:1.6.46-alpine
-      - docker.io/kiwigrid/k8s-sidecar:2.14.3
+      - docker.io/memcached:1.6.47-alpine
+      - docker.io/kiwigrid/k8s-sidecar:2.20.0
 
   - name: loki
     required: true
@@ -49,4 +49,4 @@ components:
       - cgr.dev/defenseunicorns.com/loki-fips:v3.7.11
       - cgr.dev/defenseunicorns.com/nginx-fips:v1.31.11
       - cgr.dev/defenseunicorns.com/memcached-fips:v1.6.47
-      - cgr.dev/defenseunicorns.com/k8s-sidecar-fips:v2.14.3
+      - cgr.dev/defenseunicorns.com/k8s-sidecar-fips:v2.19.0
