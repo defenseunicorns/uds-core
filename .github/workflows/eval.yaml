@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the eval tag and private destination
+      - name: Check the eval tag and internal destination
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -65,7 +65,7 @@ jobs:
           uds run -f tasks/deploy.yaml checkpoint-package --set VERSION="$VERSION" --no-progress
           npm ci
           uds run test:slim-dev --set FLAVOR=unicorn --no-progress
-      - name: Sign, verify and stage private packages
+      - name: Sign, verify and stage internal packages
         id: stage
         env:
           GH_TOKEN: ${{ github.token }}

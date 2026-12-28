@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 set -euo pipefail
 
-repo=ghcr.io/defenseunicorns/packages/private/uds/evals
+repo=ghcr.io/defenseunicorns/packages/private/uds/snapshots/core
 version=${GITHUB_REF_NAME#v}
 packages=(core core-{crds,base,identity-authorization,logging,monitoring,runtime-security,backup-restore,metrics-server,portal} k3d-core-slim-dev)
 
@@ -17,11 +17,11 @@ read_after_write() {
 }
 
 # Never create a package from this public repository. Check the existing
-# Unicorn eval destination before building and again before each upload.
+# Unicorn snapshot destination before building and again before each upload.
 check_destination() {
   local path=${repo#ghcr.io/defenseunicorns/} visibility
   visibility=$(gh api "orgs/defenseunicorns/packages/container/${path//\//%2F}" --jq .visibility)
-  [[ "$visibility" == private ]] || { echo "Expected a private Unicorn eval repository" >&2; exit 1; }
+  [[ "$visibility" == internal ]] || { echo "Expected the internal Unicorn snapshot repository" >&2; exit 1; }
 }
 
 case "$1" in
