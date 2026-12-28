@@ -152,7 +152,7 @@ components:
               # k3d's -v flag accepts volume-name:/path just like docker run.
               k3d cluster create \
                 -p "80:80@server:*" \
-                -p "443:443@server:*" \
+                -p "${UDS_K3D_HTTPS_PORT:-443}:443@server:*" \
                 --api-port 6550 \
                 --k3s-arg "--disable=traefik@server:*" \
                 --k3s-arg "--disable=metrics-server@server:*" \
