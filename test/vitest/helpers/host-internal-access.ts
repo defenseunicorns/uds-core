@@ -34,6 +34,7 @@ export async function checkInternalAccess(
     token?: string,
     cookie?: string,
     target: (typeof targets)[number] = "service",
+    destination = ns,
   ) => {
     const headers = {
       Authorization: fixture.basic,
@@ -42,10 +43,10 @@ export async function checkInternalAccess(
     };
     const url =
       target === "alias"
-        ? `http://${aliasHost}:8081/`
+        ? `http://httpbin-internal.${destination}.svc.cluster.local:8081/`
         : target === "pod"
           ? `http://${podIP}:80${path}`
-          : `http://httpbin.${ns}.svc.cluster.local:8000${path}`;
+          : `http://httpbin.${destination}.svc.cluster.local:8000${path}`;
     const code = `import urllib.request,urllib.error,json\nr=urllib.request.Request(${JSON.stringify(url)},headers=${JSON.stringify(headers)})
 try:
  x=urllib.request.urlopen(r,timeout=3); body=x.read(); h={k.lower():v for k,v in (json.loads(body) if body else {}).get('headers',{}).items()}; print(json.dumps({'status':x.status,'platformToken':'x-uds-authservice-token' in h,'appAuth':h.get('authorization')==${JSON.stringify(fixture.basic)},'cookie':h.get('cookie','')}))
@@ -84,12 +85,6 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
     }
   };
   let validated = false;
-  let authentication:
-    | {
-        metadata: { name: string };
-        spec: { jwtRules: { issuer: string; jwksUri?: string; jwks?: string }[] };
-      }
-    | undefined;
   try {
     if (mode === "sidecar") {
       // Exercise new connections. NetworkPolicy changes need not close established connections.
@@ -132,18 +127,20 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
     await fixture.update();
     const server =
       "from http.server import HTTPServer,BaseHTTPRequestHandler\nclass H(BaseHTTPRequestHandler):\n def do_GET(self): self.send_response(204); self.end_headers()\n def log_message(self,*args): pass\nHTTPServer(('0.0.0.0',8081),H).serve_forever()";
-    await kubectl([
-      "exec",
-      "deployment/httpbin",
-      "-n",
-      ns,
-      "-c",
-      "httpbin",
-      "--",
-      "python3",
-      "-c",
-      `import subprocess,sys; subprocess.Popen([sys.executable,'-c',${JSON.stringify(server)}],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)`,
-    ]);
+    const startAlias = (namespace: string) =>
+      kubectl([
+        "exec",
+        "deployment/httpbin",
+        "-n",
+        namespace,
+        "-c",
+        "httpbin",
+        "--",
+        "python3",
+        "-c",
+        `import subprocess,sys; subprocess.Popen([sys.executable,'-c',${JSON.stringify(server)}],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)`,
+      ]);
+    await startAlias(ns);
     const service = await fixture.read("service/httpbin");
     await fixture.apply({
       apiVersion: "v1",
@@ -235,47 +232,36 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
     expect(received.cookie).toContain("app-session=keep");
     expect(received.cookie.includes("authservice-session-id-cookie")).toBe(false);
 
-    // Use a temporary key only on this fixture's RequestAuthentication to isolate JWT checks.
-    // Real Keycloak keys and browser sessions are exercised by the browser tests.
-    authentication = (
-      await fixture.read("requestauthentication", `uds/package=${ns},uds/for=host-auth`)
-    ).items[0];
-    expect(authentication).toBeDefined();
-    const jwtRule = { ...authentication!.spec.jwtRules[0] };
-    const identity = createJwtTestIdentity(jwtRule.issuer, fixture.browser);
+    const identity = await deployVerifierFixture(fixture, mode, peer);
     const jwt = (changes?: Record<string, unknown>, unsigned = false) =>
       "Bearer " + identity.token(changes, unsigned);
-    delete jwtRule.jwksUri;
-    jwtRule.jwks = identity.jwks;
+    await startAlias(peer);
     for (const client of [clients[0], clients[2]]) {
+      // Keep testing the controller-owned application and both listeners.
       expect((await query(client)).status).toBe(200);
       expect((await query(client, undefined, undefined, "alias")).status).toBe(204);
-      // The Service and alias listeners can observe the test key at different times.
+      for (const target of ["service", "alias"] as const) {
+        expect([401, 403]).toContain(
+          (await query(client, "unrecognized-format", undefined, target)).status,
+        );
+      }
+      // Wait for both listeners to enforce the private verifier before
+      // checking each failure mode against the same key and configuration.
       await vi.waitFor(
         async () => {
-          // Reconciliation after a watcher restart restores the managed Keycloak keys.
-          const current = await fixture.read(
-            `requestauthentication/${authentication!.metadata.name}`,
-          );
-          if (current.spec.jwtRules[0].jwks !== identity.jwks)
-            await fixture.patch("requestauthentication", authentication!.metadata.name, [
-              { op: "replace", path: "/spec/jwtRules", value: [jwtRule] },
-            ]);
-          // Sample both listeners together. A reconcile between sequential
-          // requests can restore the managed verifier for just the second one.
           const token = jwt();
-          const [valid, alias] = await Promise.all([
-            query(client, token),
-            query(client, token, undefined, "alias"),
-          ]);
-          expect(valid.status, `${mode} ${client.name}: ${valid.detail ?? ""}`).toBe(200);
+          const valid = await query(client, token, undefined, "service", peer);
+          expect(valid.status, `${mode} ${client.name}`).toBe(200);
           expect(valid.platformToken).toBe(true);
-          expect(alias.status).toBe(204);
+          expect((await query(client, token, undefined, "alias", peer)).status).toBe(204);
+          expect([401, 403]).toContain(
+            (await query(client, "unrecognized-format", undefined, "alias", peer)).status,
+          );
         },
         { timeout: 30000 },
       );
       for (const token of [jwt({ azp: "another-app" }), jwt() + "corrupt", "unrecognized-format"]) {
-        expect([401, 403]).toContain((await query(client, token, undefined, "alias")).status);
+        expect([401, 403]).toContain((await query(client, token, undefined, "alias", peer)).status);
       }
       for (const token of [
         jwt({ aud: "another-app" }),
@@ -288,17 +274,14 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
         "unrecognized-format",
         jwt() + ", Bearer forged-token",
       ]) {
-        expect([401, 403]).toContain((await query(client, token)).status);
+        expect([401, 403]).toContain(
+          (await query(client, token, undefined, "service", peer)).status,
+        );
       }
     }
     validated = true;
   } finally {
     try {
-      if (authentication) {
-        await fixture.patch("requestauthentication", authentication.metadata.name, [
-          { op: "replace", path: "/spec", value: authentication.spec },
-        ]);
-      }
       spec.network.allow = original;
       if (originalForward === undefined) delete host.forwardToken;
       else host.forwardToken = originalForward;
@@ -322,4 +305,90 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
       await kubectl(["delete", "namespace", peer, "--ignore-not-found", "--wait=false"]);
     }
   }
+}
+
+// Reuse the generated policies on an internal-only backend. The peer namespace
+// has no Package owner and is deleted by checkInternalAccess even on failure.
+async function deployVerifierFixture(
+  fixture: ReturnType<typeof hostAuthenticationFixture>,
+  mode: string,
+  peer: string,
+) {
+  const owner = `uds/package=${fixture.ns},uds/for=host-auth`;
+  const deployment = await fixture.read("deployment/httpbin");
+  const [authentication] = (await fixture.read("requestauthentication", owner)).items;
+  const [channel] = (await fixture.read("trafficextension", owner)).items;
+  expect(authentication.spec.jwtRules).toHaveLength(1);
+  expect(channel.spec.lua.inlineCode).toBeTruthy();
+  const jwtRule = { ...authentication.spec.jwtRules[0] };
+  const identity = createJwtTestIdentity(jwtRule.issuer, fixture.browser);
+  delete jwtRule.jwksUri;
+  jwtRule.jwks = identity.jwks;
+  const imagePullSecrets = process.env.NATIVE_AUTH_TEST_IMAGE
+    ? undefined
+    : [{ name: "private-registry" }];
+  const createAccount = (name: string) =>
+    fixture.apply({
+      apiVersion: "v1",
+      kind: "ServiceAccount",
+      metadata: { name, namespace: peer },
+      imagePullSecrets,
+    });
+  const waypoint = authentication.spec.targetRefs?.[0]?.name;
+  const routingLabels: Record<string, string> = {};
+  if (mode === "ambient") {
+    expect(waypoint).toBeTruthy();
+    await createAccount(waypoint);
+    const gateway = await fixture.read(`gateways.gateway.networking.k8s.io/${waypoint}`);
+    await fixture.apply({
+      apiVersion: gateway.apiVersion,
+      kind: gateway.kind,
+      metadata: { name: waypoint, namespace: peer, labels: { "istio.io/waypoint-for": "all" } },
+      spec: gateway.spec,
+    });
+    await fixture.kube(
+      [
+        "wait",
+        "gateway.gateway.networking.k8s.io/" + waypoint,
+        "--for=condition=Programmed",
+        "--timeout=120s",
+      ],
+      peer,
+    );
+    routingLabels["istio.io/use-waypoint"] = waypoint;
+  }
+  for (const resource of [channel, authentication]) {
+    await fixture.apply({
+      apiVersion: resource.apiVersion,
+      kind: resource.kind,
+      metadata: { name: resource.metadata.name, namespace: peer },
+      spec: resource === channel ? channel.spec : { ...authentication.spec, jwtRules: [jwtRule] },
+    });
+  }
+  await createAccount(deployment.spec.template.spec.serviceAccountName);
+  await fixture.apply({
+    apiVersion: "apps/v1",
+    kind: "Deployment",
+    metadata: { name: "httpbin", namespace: peer },
+    spec: {
+      ...deployment.spec,
+      template: {
+        ...deployment.spec.template,
+        metadata: { labels: { ...deployment.spec.template.metadata.labels, ...routingLabels } },
+      },
+    },
+  });
+  for (const backend of [
+    await fixture.read("service/httpbin"),
+    await fixture.read("service/httpbin-internal"),
+  ]) {
+    await fixture.apply({
+      apiVersion: "v1",
+      kind: "Service",
+      metadata: { name: backend.metadata.name, namespace: peer, labels: routingLabels },
+      spec: { selector: backend.spec.selector, ports: backend.spec.ports },
+    });
+  }
+  await fixture.kube(["rollout", "status", "deployment/httpbin", "--timeout=120s"], peer);
+  return identity;
 }

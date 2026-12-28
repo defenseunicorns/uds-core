@@ -169,8 +169,6 @@ export function hostAuthenticationFixture(mode: string) {
   };
   const kube = (args: string[], namespace = ns) => kubectl(["-n", namespace, ...args]);
   const apply = (value: unknown) => kubectl(["apply", "-f", "-"], JSON.stringify(value));
-  const patch = (kind: string, name: string, operations: unknown[]) =>
-    kube(["patch", kind, name, "--type=json", "-p", JSON.stringify(operations)]);
   const read = async (resource: string, selector?: string, namespace = ns) =>
     JSON.parse(
       await kube(["get", resource, ...(selector ? ["-l", selector] : []), "-o", "json"], namespace),
@@ -286,7 +284,6 @@ export function hostAuthenticationFixture(mode: string) {
     basic,
     spec,
     apply,
-    patch,
     deploy,
     cleanup,
     get,
