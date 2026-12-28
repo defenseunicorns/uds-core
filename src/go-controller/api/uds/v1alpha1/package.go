@@ -8,6 +8,8 @@ package v1alpha1
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 // UDSPackage represents uds.dev/v1alpha1, Kind=Package.
+// +genclient
+// +resourceName=packages
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
 type UDSPackage struct {
 	metav1.TypeMeta   `json:",inline"`

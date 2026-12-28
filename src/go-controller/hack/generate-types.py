@@ -128,12 +128,15 @@ def generate(plural, kind, scope, go_name, filename):
             root_fields.append(declarations.field(go_name, key, node, key in schema.get("required", [])))
 
     marker = "// +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object"
+    client_markers = "// +genclient\n// +resourceName=" + plural + "\n"
+    if scope == "Cluster":
+        client_markers += "// +genclient:nonNamespaced\n"
     source = [
         (MODULE / "hack/boilerplate.go.txt").read_text().rstrip(),
         "// Code generated from " + plural + ".uds.dev.yaml. DO NOT EDIT.",
         'package v1alpha1\n\nimport metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"',
         f'// {go_name} represents {crd["group"]}/{version["name"]}, Kind={names["kind"]}.\n'
-        + marker + f"\ntype {go_name} struct {{\n" + "\n".join(root_fields) + "\n}",
+        + client_markers + marker + f"\ntype {go_name} struct {{\n" + "\n".join(root_fields) + "\n}",
         marker + f"\ntype {go_name}List struct {{\n"
         + 'metav1.TypeMeta `json:",inline"`\nmetav1.ListMeta `json:"metadata,omitempty"`\n'
         + f'Items []{go_name} `json:"items"`\n}}',
