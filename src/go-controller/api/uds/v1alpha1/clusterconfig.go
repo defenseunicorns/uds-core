@@ -8,6 +8,9 @@ package v1alpha1
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 // ClusterConfig represents uds.dev/v1alpha1, Kind=ClusterConfig.
+// +genclient
+// +resourceName=clusterconfig
+// +genclient:nonNamespaced
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
 type ClusterConfig struct {
 	metav1.TypeMeta   `json:",inline"`

@@ -1,0 +1,199 @@
+-- Copyright 2026 Defense Unicorns
+-- SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+{{define "reserved"}}path:sub(1, {{len .ProbePrefix}}) == {{quote .ProbePrefix}} or decoded:sub(1, {{len .ProbePrefix}}) == {{quote .ProbePrefix}} or path:sub(1, {{len .RouteProbePrefix}}) == {{quote .RouteProbePrefix}} or decoded:sub(1, {{len .RouteProbePrefix}}) == {{quote .RouteProbePrefix}}{{end}}
+
+{{define "stripCookie"}}  -- Authservice v1.1.11 uses this exact cookie name when no Domain attribute is configured.
+  -- Read every Cookie field before mutating the header map. Keep app pairs and field order.
+  local cookies = {}
+  local changed = false
+  for index = 0, headers:getNumValues("cookie") - 1 do
+    local field = headers:getAtIndex("cookie", index)
+    local kept = {}
+    local removed = false
+    for pair in field:gmatch("[^;]+") do
+      if pair:match("^%s*([^=;%s]+)%s*=") == {{quote .Cookie}} then
+        removed = true
+      else
+        table.insert(kept, pair)
+      end
+    end
+    changed = changed or removed
+    if not removed then table.insert(cookies, field)
+    elseif #kept > 0 then table.insert(cookies, table.concat(kept, ";")) end
+  end
+  if changed then
+    headers:remove("cookie")
+    if #cookies > 0 then headers:add("cookie", table.concat(cookies, "; ")) end
+  end
+{{end}}
+
+{{define "classify"}}  local headers = handle:headers()
+  local path = (headers:get(":path") or ""):match("^[^?]*")
+  local method = headers:get(":method")
+  local safeMethod = "OTHER"
+  for _, known in ipairs({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"}) do
+    if method == known then safeMethod = known end
+  end
+  handle:streamInfo():dynamicMetadata():set("uds.host_auth", "method", safeMethod)
+  -- Envoy has already normalized this path. Encoded separators remain literal.
+  -- Decoding is an additional safety check, not a way to create a matching path boundary.
+  local ambiguous = false
+  local decoded = path:gsub("%%(%x%x)", function(hex)
+    local byte = tonumber(hex, 16)
+    if byte == 46 or byte == 63 then ambiguous = true end
+    return string.char(byte)
+  end)
+  local index = 1
+  while index <= #decoded do
+    local lead = decoded:byte(index)
+    local remaining = 0
+    local minimum, maximum = 128, 191
+    if lead >= 128 then
+      if lead >= 194 and lead <= 223 then remaining = 1
+      elseif lead >= 224 and lead <= 239 then
+        remaining = 2
+        if lead == 224 then minimum = 160 elseif lead == 237 then maximum = 159 end
+      elseif lead >= 240 and lead <= 244 then
+        remaining = 3
+        if lead == 240 then minimum = 144 elseif lead == 244 then maximum = 143 end
+      else ambiguous = true; break end
+      if index + remaining > #decoded then ambiguous = true; break end
+      local second = decoded:byte(index + 1)
+      if second < minimum or second > maximum then ambiguous = true; break end
+      for offset = 2, remaining do
+        local continuation = decoded:byte(index + offset)
+        if continuation < 128 or continuation > 191 then ambiguous = true end
+      end
+    end
+    index = index + remaining + 1
+  end
+  if path:sub(1, 1) ~= "/" or decoded:find("%%") or decoded:find("\\") or decoded:find("//", 1, true) or decoded:find(";", 1, true) or decoded:find("%c") or decoded:match("/%.%.?/") or decoded:match("/%.%.?$") or ambiguous then
+    handle:respond({[":status"] = "400"}, "Ambiguous request path")
+    return
+  end
+  local channel = "browser"
+  local rule = "browser"
+{{.Tests}}
+{{if .PublishDecision}}  handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", {{quote .MetadataKey}}, channel){{end}}
+{{end}}
+
+{{define "ingress"}}function envoy_on_request(handle)
+  local authority = handle:headers():get(":authority")
+  if authority and authority:lower():match("^([^:]+)") == {{quote .Host}} then
+    local headers = handle:headers()
+    if authority:lower() ~= {{quote .Host}} and authority:lower() ~= {{quote .HostHTTPS}} then
+      handle:respond({[":status"] = "403"}, "Unsupported protected host port")
+      return
+    end
+    if authority ~= {{quote .Host}} then
+      headers:replace(":authority", {{quote .Host}})
+      handle:clearRouteCache()
+    end
+    handle:streamInfo():dynamicMetadata():set("uds.host_auth", "host", {{quote .Host}})
+{{template "classify" .}}
+    local activeRoute = handle:streamInfo():routeName() or ""
+    local currentRoute = activeRoute == {{quote .RouteName}}
+    local activeProtectedRoute = activeRoute:sub(1, 14) == "uds-host-auth-"
+    if {{template "reserved" .}} then
+      handle:respond({[":status"] = "403"}, "Reserved Core path")
+      return
+    end
+    if not currentRoute then
+      -- Another retained generation may own this route. Its guard must make the decision.
+      if not activeProtectedRoute then handle:respond({[":status"] = "403"}, "Unexpected protected host route") end
+      return
+    end
+    handle:streamInfo():dynamicMetadata():set("envoy.filters.http.lua", {{quote .MetadataKey}}, channel)
+    headers:remove({{quote .BrowserHeader}})
+    headers:remove({{quote .MachineHeader}})
+    headers:remove("x-uds-machine-presenter")
+    headers:remove("x-uds-probe-key")
+    handle:streamInfo():dynamicMetadata():set("uds.host_auth", activeRoute, channel)
+    handle:streamInfo():dynamicMetadata():set("uds.host_auth", "rule", rule)
+    handle:streamInfo():dynamicMetadata():set("uds.host_auth", "channel", channel)
+  end
+end{{end}}
+
+{{define "proof"}}function envoy_on_request(handle)
+  local route = handle:streamInfo():routeName() or ""
+  if route ~= {{quote .RouteName}} then return end
+  local info = handle:streamInfo()
+  local marks = info:dynamicMetadata():get("uds.host_auth") or {}
+  if marks[route] == "browser" then
+    local claims = (info:dynamicMetadata():get("envoy.filters.http.jwt_authn") or {})[{{quote .RouteName}}]
+    if not claims or claims.azp ~= {{quote .ClientID}} then
+      handle:respond({[":status"] = "403"}, "Missing verified ingress identity")
+      return
+    end
+  end
+  local headers = handle:headers()
+  -- Authservice has finished reading its cookie. Never forward it to the app.
+{{template "stripCookie" .}}  info:dynamicMetadata():set("uds.host_auth", route .. "-jwt", true)
+end{{end}}
+
+{{define "workload"}}function envoy_on_request(handle)
+  local headers = handle:headers()
+  headers:remove({{quote .MachineHeader}})
+  headers:remove("x-uds-probe-key")
+{{template "stripCookie" .}}  local metadata = handle:streamInfo():dynamicMetadata()
+  metadata:set("uds.host_auth", "host", {{quote .Host}})
+  local info = handle:streamInfo()
+  local principal = info:filterState():get("io.istio.peer_principal")
+  if not principal then
+    local tls = info:downstreamSslConnection()
+    if tls then principal = tls:uriSanPeerCertificate()[1] end
+  end
+  local gatewayPeer = principal == "spiffe://cluster.local/ns/istio-tenant-gateway/sa/tenant-ingressgateway"
+  local ingressPeer = principal and principal:match("^spiffe://cluster%.local/ns/istio%-.+%-gateway/sa/.+%-ingressgateway$") ~= nil
+  local claims = (info:dynamicMetadata():get("envoy.filters.http.jwt_authn") or {})["payload"]
+  local audience = false
+  if claims then
+    if type(claims.aud) == "table" then
+      for _, value in pairs(claims.aud) do if value == {{quote .ClientID}} then audience = true end end
+    else audience = claims.aud == {{quote .ClientID}} end
+  end
+  local validToken = claims and type(claims.exp) == "number" and claims.exp > os.time() and claims.iss == {{quote .Issuer}} and claims.azp == {{quote .ClientID}} and audience
+  -- JWT validation precedes this filter. Reject unrecognized header formats too.
+  if (claims or headers:get({{quote .BrowserHeader}})) and not validToken then
+    handle:respond({[":status"] = "403"}, "Invalid platform identity")
+    return
+  end
+  if not ingressPeer then
+    if {{not .ForwardToken}} or not validToken then headers:remove({{quote .BrowserHeader}}) end
+    local path = (headers:get(":path") or "/"):match("^[^?]*")
+    local decoded = path:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+    if {{template "reserved" .}} then
+      handle:respond({[":status"] = "403"}, "Reserved Core path")
+      return
+    end
+    local method = headers:get(":method")
+    local safeMethod = "OTHER"
+    for _, known in ipairs({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"}) do
+      if method == known then safeMethod = known end
+    end
+    metadata:set("uds.host_auth", "method", safeMethod)
+    metadata:set("uds.host_auth", "channel", "internal")
+    metadata:set("uds.host_auth", "rule", "internal")
+    -- Existing network controls decide access. Internal calls do not need a public exception.
+    return
+  end
+{{template "classify" .}}
+  if {{not .ForwardToken}} or channel ~= "browser" then headers:remove({{quote .BrowserHeader}}) end
+  metadata:set("uds.host_auth", "channel", channel)
+  metadata:set("uds.host_auth", "rule", rule)
+  local destinationPort = info:downstreamLocalAddress():match(":(%d+)$")
+  local authority = (headers:get(":authority") or ""):lower():match("^([^:]+)")
+  local approvedGateway = gatewayPeer and authority == {{quote .Host}} and destinationPort == "{{.Port}}"
+  if {{template "reserved" .}} then
+    handle:respond({[":status"] = "403"}, "Reserved Core path")
+    return
+  end
+  if not approvedGateway then
+    handle:respond({[":status"] = "403"}, "Unapproved ingress host or source")
+    return
+  end
+  if channel == "browser" and not validToken then
+    handle:respond({[":status"] = "403"}, "Missing verified browser identity")
+  end
+end{{end}}
