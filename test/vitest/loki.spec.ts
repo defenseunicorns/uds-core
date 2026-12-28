@@ -176,6 +176,8 @@ describe("Loki Tests", () => {
 
   test.each(Object.entries(podLabelQueries))(
     "Validate Vector pod label %s is queryable in Loki",
+    // Allow the bounded 15s HTTP request and response parsing to finish on large log sets.
+    { timeout: 20000 },
     async (_label, query) => {
       const data = await queryLogs(query);
       expect(data).toHaveProperty("status", "success");
