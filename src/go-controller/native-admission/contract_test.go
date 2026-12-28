@@ -3,9 +3,20 @@
 
 package nativeadmission
 
-import "testing"
+import (
+	"bytes"
+	"os"
+	"testing"
+)
 
-func TestEmbeddedPolicyContract(t *testing.T) {
+func TestEmbeddedRuntimeContractIsTheDeployedChartContract(t *testing.T) {
+	chart, err := os.ReadFile("../chart/files/native-admission/policies.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(chart, []byte(encodedContract)) {
+		t.Fatal("runtime policy authority differs from the deployed chart artifact")
+	}
 	first, err := Contract()
 	if err != nil || len(first) != 24 {
 		t.Fatal("incomplete native policy and binding contract", len(first), err)
