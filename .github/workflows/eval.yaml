@@ -1,0 +1,87 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+name: Publish a Unicorn eval
+run-name: Eval ${{ github.ref_name }}
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+-eval.*.[0-9]+"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    if: github.repository == 'defenseunicorns/uds-core' && github.ref_protected && github.event.created
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'uds-ubuntu-24-arm64-4-core' || 'uds-ubuntu-big-boy-8-core' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      amd64: ${{ steps.stage.outputs.amd64 }}
+      arm64: ${{ steps.stage.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the eval tag
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-eval\.[a-z][a-z0-9-]*\.[1-9][0-9]*$ ]]
+          [[ "${GITHUB_REF_NAME%%-eval.*}" == "v$(jq -r '.["."]' .release-please-manifest.json)" ]]
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup
+        with:
+          ghToken: ${{ github.token }}
+          chainguardIdentity: ${{ secrets.CHAINGUARD_IDENTITY }}
+      - name: Build the controller from source when present
+        if: hashFiles('src/go-controller/zarf.yaml') != ''
+        uses: ./.github/actions/build-controller
+        with:
+          flavor: unicorn
+      - name: Build the standard package and functional layers
+        run: |
+          for manifest in packages/*/zarf.yaml; do
+            uds zarf tools yq -i '.metadata.version = strenv(VERSION)' "$manifest"
+          done
+          uds run -f tasks/create.yaml standard-package --set FLAVOR=unicorn --no-progress
+          uds run -f tasks/create.yaml functional-layers --set FLAVOR=unicorn --no-progress
+      - name: Checkpoint the same base and identity packages, then restore and test
+        run: |
+          hcledit attribute set locals.version "\"$VERSION\"" --file bundles/k3d-slim-dev-next/bundle.uds.hcl --update
+          CLI_FEATURES=NextMode=true uds bundle create --unsigned bundles/k3d-slim-dev-next
+          uds run -f tasks/deploy.yaml k3d-slim-dev-bundle-next --set VERSION="$VERSION" --no-progress
+          uds run -f tasks/create.yaml checkpoint-dev-package --no-progress
+          uds run -f tasks/deploy.yaml checkpoint-package --set VERSION="$VERSION" --no-progress
+          npm ci
+          uds run test:slim-dev --set FLAVOR=unicorn --no-progress
+      - name: Sign, verify and stage private packages
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: bash .github/scripts/eval.sh stage
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          ghToken: ${{ github.token }}
+      - name: Publish both architectures by digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+        run: bash .github/scripts/eval.sh publish
