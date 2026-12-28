@@ -10,8 +10,7 @@ on:
       - ".github/actions/setup-tools/**"
       - "mise.toml"
       - "src/go-controller/**"
-      - "src/pepr/uds-cluster-crds/templates/exemptions.uds.dev.yaml"
-      - "src/uds-api/chart/templates/admissionparameters.policy.uds.dev.json"
+      - "src/uds-api/chart/templates/**"
   push:
     branches: [main]
     paths: *policy_paths

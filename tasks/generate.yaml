@@ -3,7 +3,7 @@
 
 includes:
   - lint: ./lint.yaml
-  - pepr: ../src/pepr/tasks.yaml
+  - controller: ../src/go-controller/tasks.yaml
   - istio: ../src/istio/tasks.yaml
   - prometheus: ../src/prometheus-stack/tasks.yaml
   - keycloak: ../src/keycloak/tasks.yaml
@@ -14,10 +14,10 @@ tasks:
   - name: all
     description: "Regenerate all generated files checked by CI"
     actions:
-      - task: lint:install-pepr-deps
+      - task: lint:install-schema-tools
       - description: Ensure addlicense is installed
         cmd: command -v addlicense
-      - task: pepr:gen-crds
+      - task: controller:gen-crds
       - task: istio:gen-crds
       - task: istio:update-gateway-api-crds
       - task: prometheus:gen-crds

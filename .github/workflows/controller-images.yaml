@@ -4,6 +4,9 @@ name: Build controller images
 on:
   workflow_call:
     inputs:
+      publish:
+        type: boolean
+        default: false
       tag:
         type: string
         required: true
@@ -21,7 +24,7 @@ jobs:
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     permissions:
       contents: read
-      packages: read
+      packages: write
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,18 +32,52 @@ jobs:
         with:
           ghToken: ${{ secrets.GITHUB_TOKEN }}
           chainguardIdentity: ${{ matrix.flavor == 'unicorn' && secrets.CHAINGUARD_IDENTITY || '' }}
-      - name: Build and verify the candidate image
+      - name: Build, verify, and optionally publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_FLAVOR: ${{ matrix.flavor }}
           IMAGE_ARCH: ${{ matrix.architecture }}
           IMAGE_TAG: ${{ inputs.tag }}
-        run: bash src/go-controller/hack/image-ci.sh "$IMAGE_FLAVOR" "$IMAGE_ARCH" "$IMAGE_TAG" test
+          IMAGE_MODE: ${{ inputs.publish && 'publish' || 'test' }}
+        run: bash src/go-controller/hack/image-ci.sh "$IMAGE_FLAVOR" "$IMAGE_ARCH" "$IMAGE_TAG" "$IMAGE_MODE"
       - name: Retain compiler receipt, runtime proof, and SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: controller-${{ matrix.flavor }}-${{ matrix.architecture }}
           path: build/controller/
+          if-no-files-found: error
+  manifests:
+    if: inputs.publish && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'schedule' && github.ref == 'refs/heads/main'))
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      matrix:
+        flavor: [upstream, unicorn]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          ghToken: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download the same-run architecture build receipts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: controller-${{ matrix.flavor }}-*
+          path: build/controller
+          merge-multiple: true
+      - name: Publish and verify the multi-architecture manifest
+        env:
+          IMAGE_FLAVOR: ${{ matrix.flavor }}
+          IMAGE_TAG: ${{ inputs.tag }}
+        run: bash src/go-controller/hack/publish-index.sh "$IMAGE_FLAVOR" "${IMAGE_TAG#v}"
+      - name: Retain the signed index reference for package creation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: controller-index-${{ matrix.flavor }}
+          path: build/controller/${{ matrix.flavor }}/index.ref
           if-no-files-found: error
   transition-tools:
     timeout-minutes: 20

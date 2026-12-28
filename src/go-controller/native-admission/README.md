@@ -1,6 +1,6 @@
 # Core native admission
 
-The candidate controller uses Kubernetes native policies and a Go webhook for admission. The stock Core packages still install Pepr at this stage. Its policy, diagnostic, resource, waypoint, name, regex, and Package differential fixtures follow Core 1.16 at `129d6e4a1928ce2b10ba6c5c8b5a0e7350f4053c`, including immutable deletion specifications and generated probe-client reservations. Core requires Kubernetes 1.36 or newer and the complete Go webhook.
+Core uses Kubernetes native policies and the Go webhook for admission. Its policy, diagnostic, resource, waypoint, name, regex, and Package differential fixtures follow Core 1.16 at `129d6e4a1928ce2b10ba6c5c8b5a0e7350f4053c`, including immutable deletion specifications and generated probe-client reservations. Core requires Kubernetes 1.36 or newer and the complete Go webhook.
 
 ## Admission ownership
 

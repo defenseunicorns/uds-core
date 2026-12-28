@@ -22,11 +22,16 @@ runs:
         DIFFS=false
 
         if [ -n "$(git status --short -- \
-          src/pepr/operator/crd/generated/ \
-          src/pepr/operator/crd/sources/istio/virtualservice-v1.ts \
+          src/go-controller/api/ \
+          src/go-controller/client/ \
+          src/go-controller/native-admission/ \
+          src/go-controller/chart/files/native-admission/ \
+          src/go-controller/manifests/ \
+          src/uds-api/generated/ \
+          src/uds-api/sources/istio/virtualservice-v1.ts \
           schemas/ \
           docs/reference/operator-and-crds/ \
-          src/pepr/uds-cluster-crds/templates/ \
+          src/uds-api/chart/templates/ \
           src/istio/gateway-api-crds/chart/templates/gateway-api-crds.yaml)" ]; then
           # Diffs for CRDs
           DIFFS=true

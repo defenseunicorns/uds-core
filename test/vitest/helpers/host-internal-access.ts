@@ -4,7 +4,7 @@
  */
 import { expect, vi } from "vitest";
 import { createJwtTestIdentity } from "./host-jwt";
-import { Direction } from "../../../src/pepr/operator/crd/generated/package-v1alpha1";
+import { Direction } from "../../../src/uds-api/generated/package-v1alpha1";
 import { hostAuthenticationFixture, kubectl } from "./host-authentication";
 
 export async function checkInternalAccess(
@@ -261,10 +261,16 @@ except (urllib.error.URLError,TimeoutError,ConnectionError): print(json.dumps({'
             await fixture.patch("requestauthentication", authentication!.metadata.name, [
               { op: "replace", path: "/spec/jwtRules", value: [jwtRule] },
             ]);
-          const valid = await query(client, jwt());
+          // Sample both listeners together. A reconcile between sequential
+          // requests can restore the managed verifier for just the second one.
+          const token = jwt();
+          const [valid, alias] = await Promise.all([
+            query(client, token),
+            query(client, token, undefined, "alias"),
+          ]);
           expect(valid.status, `${mode} ${client.name}: ${valid.detail ?? ""}`).toBe(200);
           expect(valid.platformToken).toBe(true);
-          expect((await query(client, jwt(), undefined, "alias")).status).toBe(204);
+          expect(alias.status).toBe(204);
         },
         { timeout: 30000 },
       );
