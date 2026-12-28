@@ -58,8 +58,8 @@ export default defineConfig([
   },
   {
     files: [
-      "src/pepr/operator/crd/generated/istio/trafficextension-v1alpha1.ts",
-      "src/pepr/operator/crd/generated/istio/envoyfilter-v1alpha3.ts",
+      "src/uds-api/generated/istio/trafficextension-v1alpha1.ts",
+      "src/uds-api/generated/istio/envoyfilter-v1alpha3.ts",
     ],
     rules: {
       // The upstream pluginConfig and EnvoyFilter patch values accept arbitrary JSON.

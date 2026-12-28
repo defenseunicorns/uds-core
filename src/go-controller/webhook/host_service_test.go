@@ -112,6 +112,21 @@ func TestServiceAdmissionWaitsForPriorHostRoute(t *testing.T) {
 	}
 }
 
+func TestServiceAdmissionChecksPeerBeforeProtectedServiceExists(t *testing.T) {
+	pkg := hostPackage(t)
+	network := pkg.Object["spec"].(map[string]any)["network"].(map[string]any)
+	exposures := network["expose"].([]any)
+	exposures[0].(map[string]any)["service"] = "web"
+	network["expose"] = append(exposures, map[string]any{"host": "other", "service": "workload", "selector": map[string]any{"app": "other"}})
+	handler := hostServiceHandler(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "apps"}}, pkg)
+	if result := guardAdmission(t, handler, "Service", admissionv1.Create, "tenant", guardObject("Service", "demo"), nil); result.Allowed || !strings.Contains(result.Result.Message, "Cannot isolate") {
+		t.Fatal("accepted a peer overlapping the declared host selector", result.Result)
+	}
+	if result := guardAdmission(t, handler, "Service", admissionv1.Create, "tenant", guardObject("Service", "other"), nil); !result.Allowed {
+		t.Fatal(result.Result)
+	}
+}
+
 func TestHostWaypointRequiresFullConvergedSelector(t *testing.T) {
 	pkg := hostPackage(t)
 	ws := store.NewWaypointStore()

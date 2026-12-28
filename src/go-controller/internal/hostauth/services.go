@@ -73,7 +73,13 @@ func ValidateProtectedService(pkg *api.UDSPackage, expose *api.Expose, service, 
 	}
 	if ambient(pkg) && pkg.Spec != nil && pkg.Spec.Network != nil {
 		for i, rule := range pkg.Spec.Network.Allow {
-			if rule.Direction == api.Ingress && value(rule.RemoteProtocol) != api.RemoteProtocolUDP && SelectorsOverlap(selector, rule.Selector) && !MatchesLabels(selector, rule.Selector) {
+			// Older Packages set podLabels. Pepr migrated this field before
+			// validating the resolved Service selector.
+			allowed := rule.Selector
+			if rule.PodLabels != nil {
+				allowed = rule.PodLabels
+			}
+			if rule.Direction == api.Ingress && value(rule.RemoteProtocol) != api.RemoteProtocolUDP && SelectorsOverlap(selector, allowed) && !MatchesLabels(selector, allowed) {
 				return nil, fmt.Errorf("Ambient host authentication requires network.allow[%d].selector to cover the full selector of Service %s", i, name)
 			}
 		}

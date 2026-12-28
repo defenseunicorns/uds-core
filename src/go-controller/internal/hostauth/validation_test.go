@@ -136,6 +136,11 @@ func TestResolveProtectedService(t *testing.T) {
 	if err := ResolveHostSelectors(ctx, kube, pkg); err == nil || !strings.Contains(err.Error(), "network.allow[0]") {
 		t.Fatal(err)
 	}
+	rule := &pkg.Spec.Network.Allow[0]
+	rule.PodLabels, rule.Selector = rule.Selector, nil
+	if err := CheckHostServices(ctx, kube, pkg); err == nil || !strings.Contains(err.Error(), "network.allow[0]") {
+		t.Fatal("ignored deprecated ingress selector", err)
+	}
 	pkg.Spec.Network.Allow[0].RemoteProtocol = pointer(api.RemoteProtocolUDP)
 	if err := ResolveHostSelectors(ctx, kube, pkg); err != nil {
 		t.Fatal(err)
