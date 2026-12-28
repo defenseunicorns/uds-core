@@ -152,3 +152,17 @@ func TestPeriodicResyncRetainsExternalFailureRetryAndDeletion(t *testing.T) {
 		t.Fatal("clean recovery cache skipped live API finalization")
 	}
 }
+
+func TestPeriodicResyncQueuesPackageBeforeFirstStatus(t *testing.T) {
+	ctrl, _, indexer := resyncFixture(t, 0)
+	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{
+		Name: "new", Namespace: "apps", UID: "new", Generation: 1,
+	}}
+	if err := indexer.Add(pkg); err != nil {
+		t.Fatal(err)
+	}
+	ctrl.Resync()
+	if ctrl.queue.Len() != 1 || pkg.Status != nil {
+		t.Fatal("resync must enqueue a new Package without mutating its cached status")
+	}
+}

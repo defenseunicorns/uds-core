@@ -93,9 +93,13 @@ func routeName(pkg *api.UDSPackage, expose *api.Expose, client *api.Sso, prefix,
 	if uris := hostcheck.EffectiveRedirectURIs(pkg, client, domain); len(uris) > 0 {
 		redirect = &uris[0]
 	}
-	rules := client.Authservice.Host.ExcludedRoutes
-	if rules == nil {
-		rules = []api.ExcludedRoutes{}
+	// Pepr hashes the object returned by the Kubernetes API. Its unstructured
+	// encoder orders fields lexically, while the Go CRD type declares name
+	// before methods. Preserve the wire order to reuse the live route and
+	// gateway policies even when the Package generation has not changed.
+	rules := make([]object, 0, len(client.Authservice.Host.ExcludedRoutes))
+	for _, rule := range client.Authservice.Host.ExcludedRoutes {
+		rules = append(rules, object{"methods": rule.Methods, "name": rule.Name, "path": rule.Path})
 	}
 	target := expose.TargetPort
 	if target == nil {

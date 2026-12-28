@@ -122,7 +122,8 @@ func (c *PackageController) handleFinalizer(ctx context.Context, pkg *udsv1alpha
 
 func (c *PackageController) cleanupPackage(ctx context.Context, pkg *udsv1alpha1.UDSPackage) error {
 	if c.flags.SSO {
-		journalSSOOwnership(pkg)
+		// Only the persisted journal establishes ownership. A rejected spec
+		// may name another Package's client even after this finalizer was added.
 		if c.flags.IstioIngress && pkg.UID != "" {
 			if err := hostauth.CleanupHostAuthentication(ctx, c.dynamicClient, pkg); err != nil {
 				return fmt.Errorf("withdraw protected routes: %w", err)
@@ -195,7 +196,7 @@ func (c *PackageController) queueAll(invalidate bool) {
 	for _, pkg := range packages {
 		// Exhausted external failures may recover without a Kubernetes event.
 		// Keep their periodic retry while preserving clean Ready generations.
-		if invalidate || (pkg.Status.Phase != nil && *pkg.Status.Phase == udsv1alpha1.PhaseFailed) {
+		if invalidate || ptr.Deref(pkg.GetStatus().Phase, "") == udsv1alpha1.PhaseFailed {
 			c.recovery.invalidate(pkg.UID)
 		}
 		c.enqueue(pkg)

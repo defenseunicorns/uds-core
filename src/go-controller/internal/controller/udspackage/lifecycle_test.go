@@ -135,3 +135,28 @@ func TestFirstReconcilePreservesAbsentSpecAndCreatesStatus(t *testing.T) {
 		t.Fatal("reconciliation mutated its input object")
 	}
 }
+
+func TestFinalizerSkipsClientsThatFailedOwnershipChecks(t *testing.T) {
+	now := metav1.Now()
+	pkg := &udstypes.UDSPackage{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "rejected", Namespace: "apps", UID: "rejected",
+			Finalizers: []string{packageFinalizer}, DeletionTimestamp: &now,
+		},
+		Spec: &udstypes.Spec{Sso: []udstypes.Sso{{
+			ClientID: "other-owner", EnableAuthserviceSelector: map[string]string{"app": "web"},
+		}}},
+		Status: &udstypes.PackageStatus{Phase: ptr.To(udstypes.PhaseRetrying)},
+	}
+	ctrl, uds, kube := fixtureController(t, pkg, featureflags.Flags{SSO: true})
+	if err := ctrl.handleFinalizer(t.Context(), pkg.DeepCopy()); err != nil {
+		t.Fatal(err)
+	}
+	if len(kube.Actions()) != 0 {
+		t.Fatal("cleanup touched the shared Authservice configuration without journaled ownership")
+	}
+	got, err := uds.UdsV1alpha1().UDSPackages(pkg.Namespace).Get(t.Context(), pkg.Name, metav1.GetOptions{})
+	if err != nil || len(got.Finalizers) != 0 || len(got.Status.SsoClients) != 0 || len(got.Status.AuthserviceClients) != 0 {
+		t.Fatal("finalization claimed an unowned external client", got, err)
+	}
+}

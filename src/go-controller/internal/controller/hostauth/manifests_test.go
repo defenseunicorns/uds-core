@@ -13,6 +13,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
 
 	api "github.com/defenseunicorns/uds-core/src/go-controller/api/uds/v1alpha1"
@@ -142,10 +143,11 @@ func TestGatewayRevisionAndNativeClassification(t *testing.T) {
 		{Name: "event", Methods: []string{"PATCH"}, Path: api.Path{Contains: ptr.To("events/")}},
 		{Name: "download", Methods: []string{"GET"}, Path: api.Path{Suffix: ptr.To("/raw")}},
 	}
+	checkLiveRouteIdentity(t, pkg)
 	updated := renderHost(t, pkg)
 	checkPeprManifests(t, updated)
 	route := HostAuthRouteName(pkg, expose, browser)
-	if route != "uds-host-auth-pkg-308f7d5a1b00e3bc" || updated[1].obj.GetName() != original[1].obj.GetName() ||
+	if route != "uds-host-auth-pkg-9d401aa1c66a1a5e" || updated[1].obj.GetName() != original[1].obj.GetName() ||
 		updated[2].obj.GetName() == original[2].obj.GetName() || !reflect.DeepEqual(updated[2].obj.Object["spec"], original[2].obj.Object["spec"]) {
 		t.Fatalf("gateway revision changed the active decision key or workload binding: %s", route)
 	}
@@ -181,18 +183,53 @@ func TestGatewayRevisionAndNativeClassification(t *testing.T) {
 	}
 }
 
+func checkLiveRouteIdentity(t *testing.T, pkg *api.UDSPackage) {
+	t.Helper()
+	// Exercise the key order seen by a Pepr watcher, not the field order
+	// of either the original TypeScript fixture or our typed Go struct.
+	content, err := runtime.DefaultUnstructuredConverter.ToUnstructured(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := runtime.Encode(unstructured.UnstructuredJSONScheme, &unstructured.Unstructured{Object: content})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(wire), `"excludedRoutes":[{"methods":["GET","PUT"],"name":"data","path":`) {
+		t.Fatalf("unexpected Kubernetes serialization of excludedRoutes: %s", wire)
+	}
+	var live api.UDSPackage
+	if err := json.Unmarshal(wire, &live); err != nil {
+		t.Fatal(err)
+	}
+	// Neither the handoff itself nor a subsequent reconciliation increments
+	// generation, so every route-scoped policy must reuse its existing name.
+	live.Generation = 1
+	for mode, revision := range map[api.Mode]string{api.Ambient: "9d401aa1c66a1a5e", api.Sidecar: "93237c86f2dd9aa5"} {
+		live.Spec.Network.ServiceMesh.Mode = &mode
+		resources := renderHost(t, &live)
+		for index, suffix := range map[int]string{0: "logging", 2: "browser", 5: "forward"} {
+			want := "host-auth-pkg-" + revision + "-" + suffix
+			if got := resources[index].obj.GetName(); got != want {
+				t.Errorf("%s handoff would duplicate %s as %s", mode, want, got)
+			}
+		}
+	}
+}
+
 // Pin all six hostManifests outputs from UDS Core 1.20.0 (6294c5fd),
-// including the exact rendered Lua. Each digest is over encoding/json's
-// canonical map encoding of one Pepr result. Pepr adds apiVersion during Apply.
+// including the exact rendered Lua. The Pepr input is the Package returned by
+// the API, with excludedRoutes keys in methods, name, path order. Each digest
+// covers one JSON result encoded as a map. Pepr adds apiVersion during Apply.
 func checkPeprManifests(t *testing.T, manifests []manifest) {
 	t.Helper()
 	want := []string{
-		"f2c371a652348cfd59b40c19fd2c364e47d29aed1f773d3582133b32b9adfb87",
+		"7b700ce5145e0f9f3448018a39e6b9e75c2955abad870711fd42bc885d44dd7f",
 		"90d4fea0e67b5052f145822bd3134ae3c48799b32798034a4d267adefcc674bb",
-		"aeb49013eda7c415b1b57fd13cd48217f88fe3166f3ecaf0a0204b1945872f55",
+		"869b9b9439d004baa2ff615b3729002bbbbd71a7edee19a24fcdd93cd35ea42e",
 		"8d6f5a885c695627762797defde8e01a70f0de98155cbca46638b8eea606cb1a",
 		"5032ee7131ba2a16144d1d9a31946645bfaf5269c79c405511493d0739ccdafd",
-		"6fc5150025a299c8683b0a8801e54a759a5b8fea90eb01cb8fb240348afe826a",
+		"bd08572b0005526f2667e7990029119e199152139706930930dd4c9a1cd40fec",
 	}
 	if len(manifests) != len(want) {
 		t.Fatalf("got %d manifests, Pepr rendered %d", len(manifests), len(want))

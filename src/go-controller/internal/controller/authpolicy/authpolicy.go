@@ -345,17 +345,37 @@ func getAllowPorts(allow udstypes.Allow) []string {
 
 func generateAllowName(allow udstypes.Allow) string {
 	if allow.Description != nil && *allow.Description != "" {
-		return *allow.Description
+		return "ingress-" + *allow.Description
 	}
-	parts := []string{string(allow.Direction)}
-	sel := mergeSelectors(allow.Selector, allow.PodLabels)
-	if len(sel) > 0 {
-		parts = append(parts, joinMapValues(sel))
+	// Match Pepr's direct grant identity. Rules targeting the same pods can
+	// have different peers and must not overwrite one another during apply.
+	local := allowSelectorName(mergeSelectors(allow.PodLabels, allow.Selector))
+	if allow.RemoteGenerated != nil {
+		return "ingress-" + local + "-" + string(*allow.RemoteGenerated)
 	}
-	if allow.RemoteNamespace != nil {
-		parts = append(parts, *allow.RemoteNamespace)
+	namespace := ptr.Deref(allow.RemoteNamespace, "")
+	if namespace == "" {
+		namespace = "default"
 	}
-	return strings.Join(parts, "-")
+	remote := allowSelectorName(mergeSelectors(allow.RemotePodLabels, allow.RemoteSelector))
+	return "ingress-" + local + "-" + namespace + "-" + remote
+}
+
+func allowSelectorName(selector map[string]string) string {
+	if selector == nil {
+		return "all pods"
+	}
+	// Pepr reads Object.values in the apiserver's serialized key order.
+	keys := make([]string, 0, len(selector))
+	for key := range selector {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	values := make([]string, 0, len(keys))
+	for _, key := range keys {
+		values = append(values, selector[key])
+	}
+	return strings.Join(values, "-")
 }
 
 func mergeSelectors(primary, deprecated map[string]string) map[string]string {
