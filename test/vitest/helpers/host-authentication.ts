@@ -185,6 +185,7 @@ export function hostAuthenticationFixture(mode: string) {
           pkg.status.observedGeneration !== pkg.metadata.generation
         )
           throw new Error(`Waiting for ${ns}: ${pkg.status?.phase}`);
+        return pkg;
       },
       { timeout: 240000, interval: 500 },
     );
@@ -197,7 +198,7 @@ export function hostAuthenticationFixture(mode: string) {
       "-p",
       JSON.stringify({ spec: nextSpec }),
     ]);
-    if (!dryRun) await waitForReconciliation();
+    if (!dryRun) return waitForReconciliation();
   };
   const createNamespace = async (name: string, labels: Record<string, string> = {}) => {
     await apply({ apiVersion: "v1", kind: "Namespace", metadata: { name, labels } });

@@ -159,6 +159,11 @@ tasks:
           test -n "$gateway_ip"
           curl --fail --silent --show-error --insecure --resolve "passthrough-test.uds.dev:443:$gateway_ip" https://passthrough-test.uds.dev/
 
+      # Package readiness means the Authservice configuration was written.
+      # Wait for replicas serving the previous client list to leave the rollout.
+      - description: Wait for Authservice to serve the test clients
+        cmd: ./uds zarf tools kubectl rollout status deployment/authservice -n authservice --timeout=120s
+
       # Check standard sidecar authservice protection
       - task: check-authservice-protection
         with:

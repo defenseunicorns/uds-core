@@ -90,8 +90,8 @@ for (const mode of ["ambient", "sidecar"]) {
         await fixture.kube(["scale", "deployment/httpbin", "--replicas=0"]);
         await fixture.kube(["wait", "pod", "-l", "app=httpbin", "--for=delete", "--timeout=120s"]);
         spec.network.expose[0].description = "reconcile without application endpoints";
-        await fixture.update();
-        const pkg = await fixture.readPackage();
+        // Check the exact generation that converged before another watch event enqueues it.
+        const pkg = await fixture.update();
         expect(pkg.status.phase).toBe("Ready");
         expect(pkg.status.observedGeneration).toBe(pkg.metadata.generation);
         const pods = await fixture.read("pods", "app=httpbin");
@@ -143,18 +143,34 @@ for (const mode of ["ambient", "sidecar"]) {
       const cookieFilter = stripHostSessionCookie(fixture.browser);
       expect(original).toContain(cookieFilter);
       const marker = randomUUID();
-      const modified = original
-        .replace(cookieFilter, "")
-        .replace(
-          "local headers = handle:headers()",
-          `local headers = handle:headers()\n  headers:replace("x-uds-test-cookie-boundary", "${marker}")`,
-        );
-      const patch = (code: string) =>
-        fixture.patch("trafficextension", guard.metadata.name, [
-          { op: "replace", path: "/spec/lua/inlineCode", value: code },
-        ]);
+      // The controller repairs drift on its own TrafficExtension. Observe what
+      // arrived from ingress before the workload AUTHZ filter strips cookies.
+      const observer = "cookie-boundary-" + marker;
+      expect(guard.spec.phase).toBe("AUTHZ");
       try {
-        await patch(modified);
+        await fixture.apply({
+          apiVersion: guard.apiVersion,
+          kind: "TrafficExtension",
+          metadata: { namespace: fixture.ns, name: observer },
+          spec: {
+            ...guard.spec,
+            phase: "AUTHN",
+            lua: {
+              inlineCode: `function envoy_on_request(handle)
+  local headers = handle:headers()
+  if headers:get(":authority") ~= ${JSON.stringify(authority)} or headers:get(":path") ~= "/headers" then return end
+  local count = headers:getNumValues("cookie")
+  local result = count == 0 and "empty" or "app"
+  for i = 0, count - 1 do
+    for pair in headers:getAtIndex("cookie", i):gmatch("[^;]+") do
+      if pair:match("^%s*([^=;%s]+)%s*=") == ${JSON.stringify(name)} then result = "platform" end
+    end
+  end
+  headers:replace("x-uds-test-cookie-boundary", "${marker}-" .. result)
+end`,
+            },
+          },
+        });
         await vi.waitFor(
           async () => {
             const response = await wireHostRequest(origin, authority, {
@@ -166,8 +182,7 @@ for (const mode of ["ambient", "sidecar"]) {
             });
             expect(response.status).toBe(200);
             const headers = new Headers((await response.json()).headers);
-            // A unique echo proves this request used the filter with workload stripping disabled.
-            expect(headers.get("x-uds-test-cookie-boundary")).toBe(marker);
+            expect(headers.get("x-uds-test-cookie-boundary")).toBe(marker + "-app");
             expect(
               headers
                 .get("cookie")
@@ -177,12 +192,14 @@ for (const mode of ["ambient", "sidecar"]) {
             expect(headers.get("authorization")).toBe(basic);
             const onlyPlatform = await get("/headers", { Cookie: pending });
             expect(onlyPlatform.status).toBe(200);
-            expect(new Headers((await onlyPlatform.json()).headers).has("cookie")).toBe(false);
+            const stripped = new Headers((await onlyPlatform.json()).headers);
+            expect(stripped.get("x-uds-test-cookie-boundary")).toBe(marker + "-empty");
+            expect(stripped.has("cookie")).toBe(false);
           },
           { timeout: 30000 },
         );
       } finally {
-        await patch(original);
+        await fixture.kube(["delete", "trafficextension", observer, "--ignore-not-found"]);
         await vi.waitFor(
           async () => {
             const response = await get("/headers");
@@ -194,7 +211,7 @@ for (const mode of ["ambient", "sidecar"]) {
           { timeout: 30000 },
         );
       }
-    });
+    }, 90000);
     test.each([false, true])(
       "preserves explicit default authority on the wire (HTTP/2=%s)",
       async http2 => {
