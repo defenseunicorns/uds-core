@@ -94,7 +94,7 @@ Each flavor uploads a `k0s-node-logs-<flavor>` artifact with container state, K0
 
 Core pipelines include two types of testing. They provide faster feedback on some failures and options for local developer testing.
 
-Upgrade tests first install a released Core baseline. The Legacy baseline deployment retries once only when that released Pepr webhook returns its known transport EOF. Policy denials, other fixture errors, and replacement-controller errors fail normally. Compatibility matrix cases finish independently, so a fixture failure does not cancel unrelated cases. The deployment checks, test assertions, and job deadlines are unchanged.
+Upgrade tests first install a released Core baseline. The Legacy baseline deployment retries once only when that released Pepr webhook returns its known transport EOF. Policy denials, other fixture errors, and replacement-controller errors fail normally. Compatibility matrix cases finish independently, so a fixture failure does not cancel unrelated cases. Full Core install and values jobs have 60 minutes to build the controller, run the browser and API suites in both mesh modes, and complete cleanup. Individual functional layer installs have 30 minutes.
 
 ### Smoke tests
 

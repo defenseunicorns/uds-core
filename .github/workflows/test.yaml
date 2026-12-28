@@ -53,8 +53,8 @@ jobs:
   test:
     # Use the 8 core runner for full-core or 4 core runner (with larger disk) for func layers tests
     runs-on: "${{ inputs.package == 'all' && 'uds-ubuntu-big-boy-8-core' || 'uds-ubuntu-big-boy-4-core'}}"
-    # Increase the timeout for longer upgrades
-    timeout-minutes: ${{ inputs.test_type == 'upgrade' && 60 || 30 }}
+    # Full Core runs build the controller, deploy the stack, exercise both mesh modes and tear down.
+    timeout-minutes: ${{ (inputs.package == 'all' || inputs.test_type == 'upgrade') && 60 || 30 }}
     name: Test
     env:
       UDS_LAYER: ${{ inputs.package }}
