@@ -14,7 +14,7 @@ UDS Core publishes two **flavors**: `unicorn` and `upstream`. They use different
 
 Choose a flavor based on your deployment's security, compliance, and support requirements.
 
-- **`unicorn`:** Defense Unicorns curates and patches images to maintain a near-zero count of known vulnerabilities (CVEs). The flavor includes FIPS-validated cryptographic modules. Defense Unicorns distributes these packages privately through its support agreements.
+- **`unicorn`:** Defense Unicorns curates and patches images to maintain a near-zero count of known vulnerabilities (CVEs). The flavor includes FIPS-validated cryptographic modules. The Unicorn controller checks that Go FIPS mode is enabled before it starts. Defense Unicorns distributes these packages privately through its support agreements.
 - **`upstream`:** Public packages use images from the open source projects that UDS Core builds on.
 
 Review the CVE counts for your target package version in the [UDS Registry](https://registry.defenseunicorns.com/repo/airgap-store/core/versions).

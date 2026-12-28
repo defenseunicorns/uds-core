@@ -10,7 +10,7 @@ import subprocess
 
 
 MODULE = Path(__file__).resolve().parents[1]
-CHART = MODULE.parent / "pepr/uds-cluster-crds/templates"
+CHART = MODULE.parent / "uds-api/chart/templates"
 API = MODULE / "api/uds/v1alpha1"
 
 # Most Go identifiers are just the exported JSON field. These names distinguish

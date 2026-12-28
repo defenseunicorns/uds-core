@@ -43,7 +43,7 @@ func testExemptionLifecycle(t *testing.T, ctx context.Context, kube kubernetes.I
 	const snapshotName = "uds-native-grants"
 
 	// Use the existing application-facing CRD for the source objects.
-	raw, err := os.ReadFile("../../pepr/uds-cluster-crds/templates/exemptions.uds.dev.yaml")
+	raw, err := os.ReadFile("../../uds-api/chart/templates/exemptions.uds.dev.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,9 +10,8 @@ on:
       - ".github/actions/setup-tools/**"
       - "mise.toml"
       - "src/go-controller/**"
-      - "src/pepr/operator/crd/sources/**"
-      - "src/pepr/scripts/gen-crds.ts"
-      - "src/pepr/uds-cluster-crds/templates/**"
+      - "src/uds-api/sources/**"
+      - "src/uds-api/chart/templates/**"
   push:
     branches: [main]
     paths: *contract_paths

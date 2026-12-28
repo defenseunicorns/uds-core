@@ -21,7 +21,7 @@ const compat = new FlatCompat({
 });
 
 export default defineConfig([
-  globalIgnores(["**/node_modules", "**/dist", "**/uds-docs/"]),
+  globalIgnores(["**/node_modules", "**/dist", "**/uds-docs/", "src/go-controller/native-admission/reference/**"]),
   {
     extends: compat.extends("eslint:recommended", "plugin:@typescript-eslint/recommended"),
 
@@ -58,8 +58,8 @@ export default defineConfig([
   },
   {
     files: [
-      "src/pepr/operator/crd/generated/istio/trafficextension-v1alpha1.ts",
-      "src/pepr/operator/crd/generated/istio/envoyfilter-v1alpha3.ts",
+      "src/uds-api/generated/istio/trafficextension-v1alpha1.ts",
+      "src/uds-api/generated/istio/envoyfilter-v1alpha3.ts",
     ],
     rules: {
       // The upstream pluginConfig and EnvoyFilter patch values accept arbitrary JSON.
