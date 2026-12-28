@@ -10,6 +10,8 @@ UDS Core runs pipelines for different validation goals. These pipelines vary by 
 - Where: Tests run on k3d, Kubernetes distributions, and sometimes cloud providers.
 - What: Tests validate different UDS Core configurations.
 
+For pre-merge testing across release windows, see [Test a UDS Core eval release](eval-releases.md).
+
 All tests run before release on the release-please PR to validate Core before publishing. Since GitHub Actions opens release PRs, pipelines do not run automatically. Add a milestone to the release PR to start them.
 
 On PRs opened by [Renovate](https://github.com/renovatebot/renovate), pipelines run after the renovate-readiness action/scripts determine the PR is ready and upstream and Unicorn images have aligned versions. You can also start CI manually by adding the `renovate-ready` label to the PR.
