@@ -32,10 +32,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the eval tag
+      - name: Check the eval tag and private destination
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-eval\.[a-z][a-z0-9-]*\.[1-9][0-9]*$ ]]
           [[ "${GITHUB_REF_NAME%%-eval.*}" == "v$(jq -r '.["."]' .release-please-manifest.json)" ]]
+          bash .github/scripts/eval.sh check
           echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup
         with:
