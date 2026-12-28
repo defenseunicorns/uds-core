@@ -1,0 +1,56 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+name: Go admission policy contract
+
+on:
+  pull_request:
+    paths: &policy_paths
+      - ".github/workflows/go-admission.yaml"
+      - ".github/actions/setup-tools/**"
+      - "mise.toml"
+      - "src/go-controller/**"
+      - "src/uds-api/chart/templates/**"
+  push:
+    branches: [main]
+    paths: *policy_paths
+
+permissions:
+  contents: read
+
+jobs:
+  live-admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kubernetes: [v1.36.5-k3s1, v1.37.1-k3s1]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-tools
+      - name: Check generated admission policies
+        run: |
+          python3 -B src/go-controller/native-admission/render.py
+          git diff --exit-code -- src/go-controller/native-admission
+      - name: Create a disposable API server
+        env:
+          KUBERNETES: ${{ matrix.kubernetes }}
+        run: |
+          k3d cluster create native-policy --image "rancher/k3s:${KUBERNETES}" --no-lb --wait \
+            --kubeconfig-update-default=false --kubeconfig-switch-context=false
+          umask 077
+          k3d kubeconfig get native-policy > "$RUNNER_TEMP/native-policy.kubeconfig"
+      - name: Verify policy behavior and exemption revocation
+        working-directory: src/go-controller
+        env:
+          GOWORK: "off"
+          GOTOOLCHAIN: local
+          UDS_NATIVE_TEST_KUBECONFIG: ${{ runner.temp }}/native-policy.kubeconfig
+        run: |
+          go_version=$(awk '$1 == "go" { print $2 }' go.mod)
+          mise install "go@${go_version}"
+          mise exec "go@${go_version}" -- go test -mod=readonly ./native-admission -run '^TestLiveNativeAdmission$' -v -count=1
+      - name: Remove disposable API server
+        if: always()
+        run: k3d cluster delete native-policy

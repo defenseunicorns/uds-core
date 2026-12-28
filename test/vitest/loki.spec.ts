@@ -150,11 +150,10 @@ describe("Loki Tests", () => {
   });
 
   test("Validate pod logs from vector are present in Loki", async () => {
+    const operatorLogSelector =
+      '{namespace="uds-system", app="uds-controller", job="uds-system/uds-controller", collector="vector"}';
     const data = await pollUntilSuccess(
-      () =>
-        queryLogs(
-          '{namespace="pepr-system", app="pepr-uds-core", job="pepr-system/pepr-uds-core", collector="vector"}',
-        ),
+      () => queryLogs(operatorLogSelector),
       result => result.status === "success" && result.data.result.length > 0,
       "Vector pod logs to be available in Loki",
       60000,
@@ -177,6 +176,8 @@ describe("Loki Tests", () => {
 
   test.each(Object.entries(podLabelQueries))(
     "Validate Vector pod label %s is queryable in Loki",
+    // Allow the bounded 15s HTTP request and response parsing to finish on large log sets.
+    { timeout: 20000 },
     async (_label, query) => {
       const data = await queryLogs(query);
       expect(data).toHaveProperty("status", "success");
