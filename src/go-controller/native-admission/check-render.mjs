@@ -40,6 +40,16 @@ for (const name of [
 const resources = callbacks.find(w => w.name === "validate-resources-istio-system.uds.dev");
 assert.deepEqual(resources.rules[0].resources, ["packages", "exemptions"]);
 assert.equal(resources.rules[0].scope, "Namespaced");
+for (const name of ["validate-resources.uds.dev", "validate-resources-istio-system.uds.dev"]) {
+  const entry = callbacks.find(w => w.name === name);
+  assert.deepEqual(entry.rules[1], {
+    apiGroups: [""],
+    apiVersions: ["v1"],
+    resources: ["services"],
+    operations: ["CREATE", "UPDATE", "DELETE"],
+    scope: "Namespaced",
+  });
+}
 for (const name of ["pods.waypoint.uds.dev", "services.waypoint.uds.dev"]) {
   const entry = callbacks.find(w => w.name === name);
   assert.deepEqual(

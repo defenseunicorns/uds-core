@@ -93,3 +93,16 @@ func TestTopologyUIDReplacementAndDeletionCannotRetainOldOwner(t *testing.T) {
 		t.Fatal("deletion did not revoke the current Package topology")
 	}
 }
+
+func TestReadyHostTopologyUsesResolvedStatusSelector(t *testing.T) {
+	pkg := convergedTopologyPackage()
+	pkg.Spec.Sso = []udstypes.Sso{{ClientID: "browser", Authservice: &udstypes.Authservice{Host: udstypes.Host{ExposeHost: "web"}}}}
+	pkg.Spec.Network = &udstypes.Network{Expose: []udstypes.Expose{{Host: ptr.To("web"), Selector: map[string]string{"app": "web"}}}}
+	pkg.Status.AuthserviceClients = []udstypes.AuthserviceClient{{ClientID: "browser", Selector: map[string]string{"app": "web", "version": "v1"}}}
+	ctrl, _, _ := fixtureController(t, pkg, featureflags.Flags{SSO: true, IstioInjection: true})
+	ctrl.addPackage(pkg)
+	got := ctrl.waypointStore.Get(pkg.Namespace)
+	if len(got) != 1 || got[0].WaypointName != "browser-waypoint" || !reflect.DeepEqual(got[0].Selector, pkg.Status.AuthserviceClients[0].Selector) {
+		t.Fatalf("serving replica lost the live Service selector: %#v", got)
+	}
+}

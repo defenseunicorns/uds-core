@@ -27,7 +27,7 @@ The action performs the following steps:
      - `needs-review`: If PR is NOT waiting on image updates
      - `major-helm-update`: If the PR contains a major chart version bump
      - `major-image-update`: If the PR contains a major image version bump
-   - If any `waiting on` labels are applied, the action sets `should_process` to `false` to prevent running CI.
+   - The action fails when `waiting on unicorn` or `helm-chart-only` applies.
 
 ## Usage
 

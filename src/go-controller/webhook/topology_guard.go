@@ -9,6 +9,7 @@ import (
 	"maps"
 	"sort"
 
+	api "github.com/defenseunicorns/uds-core/src/go-controller/api/uds/v1alpha1"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/store"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/utils"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,13 +19,16 @@ import (
 )
 
 type topologyClient struct {
-	ClientID string            `json:"clientId"`
-	Selector map[string]string `json:"enableAuthserviceSelector"`
+	ClientID         string            `json:"clientId"`
+	Selector         map[string]string `json:"enableAuthserviceSelector"`
+	Authservice      *api.Authservice  `json:"authservice"`
+	declaredSelector map[string]string
 }
 type topologyPackage struct {
 	Metadata metav1.ObjectMeta `json:"metadata"`
 	Spec     struct {
 		Network struct {
+			Expose      []api.Expose `json:"expose"`
 			ServiceMesh struct {
 				Mode string `json:"mode"`
 			} `json:"serviceMesh"`
@@ -98,10 +102,43 @@ func topologyPackageSnapshot(informer cache.SharedIndexInformer, namespace strin
 		if pkg.Metadata.UID == "" {
 			return nil, fmt.Errorf("Ambient SSO topology Package owner is missing; retry the request")
 		}
+		pkg.resolveHostSelectors()
 		result = append(result, pkg)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Metadata.UID < result[j].Metadata.UID })
 	return result, nil
+}
+
+// The admission snapshot never grants a waypoint based on a broad exposure
+// selector. Only a converged Service selector and matching store entry can do
+// that. Pending Packages still have to allow creation of the protected Service.
+func (pkg *topologyPackage) resolveHostSelectors() {
+	ready := pkg.Status.Phase == "Ready" && pkg.Status.ObservedGeneration == pkg.Metadata.Generation
+	for i := range pkg.Spec.SSO {
+		client := &pkg.Spec.SSO[i]
+		if client.Authservice == nil {
+			continue
+		}
+		for _, expose := range pkg.Spec.Network.Expose {
+			if expose.Host != nil && *expose.Host == client.Authservice.Host.ExposeHost {
+				client.declaredSelector = expose.Selector
+				break
+			}
+		}
+		for j := range pkg.Status.AuthserviceClients {
+			entry := &pkg.Status.AuthserviceClients[j]
+			if entry.ClientID != client.ClientID {
+				continue
+			}
+			// Older Pepr ownership journals use {} until resolution. An
+			// unresolved journal must never select the entire namespace.
+			if len(entry.Selector) == 0 {
+				entry.Selector = nil
+			} else if ready {
+				client.Selector = entry.Selector
+			}
+		}
+	}
 }
 
 func packageWaypoint(ws *store.WaypointStore, pkg topologyPackage, selectedLabels map[string]string) (string, bool) {

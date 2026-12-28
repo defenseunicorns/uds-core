@@ -34,6 +34,8 @@ These benefits apply to both native SSO and Authservice. Authservice adds platfo
 
 The UDS Operator supports two SSO integration patterns.
 
+For Authservice protection, you can protect workloads by matching a workload selector or by protecting a specific tenant HTTP host. Selector-based protection applies at the workload boundary; host-based protection applies to the managed tenant route and supports explicit path and method exclusions. See [Protect tenant hosts with Authservice](/how-to-guides/identity-and-authorization/protect-apps-with-authservice-host/) for host-based requirements and limitations.
+
 <Tabs>
   <TabItem label="Native SSO">
     Applications that implement OIDC natively use the credentials from the operator-managed secret to speak directly to Keycloak. The application handles login redirects, token validation, and session management itself. Native SSO can be the right choice for a mature application with a robust integration and application-specific identity requirements.
@@ -53,9 +55,9 @@ The UDS Operator supports two SSO integration patterns.
     - The application should receive complete protection without adding authentication code
     - Consistent platform-level policy and group-based access should apply across applications
 
-    Authservice does not remove application visibility into identity. Authservice forwards the authenticated OIDC ID token to the application, while Istio preserves an inbound bearer token when one is already present. For Authservice-protected workloads, `groups.anyOf` provides a platform-level coarse-grained gate that determines whether a user can reach the workload at all. After access is granted, application code can use the forwarded identity and, when configured, `groups` claims to enforce fine-grained authorization based on application data, resource ownership, business roles, or features. See [Register and customize SSO clients](/how-to-guides/identity-and-authorization/register-and-customize-sso-clients/) for the group membership mapper. Istio and Authservice remain part of the platform observability path.
+    Selector-based Authservice protection forwards the authenticated OIDC ID token to the application, while Istio preserves an inbound bearer token when one is already present. Host-based protection preserves application credentials and cookies; it removes the Authservice cookie and `x-uds-authservice-token` by default. Set `authservice.host.forwardToken: true` only when the application needs the validated token. For selector-protected workloads, `groups.anyOf` provides a platform-level coarse-grained gate that determines whether a user can reach the workload at all. After access is granted, application code can use the forwarded identity and, when configured, `groups` claims to enforce fine-grained authorization based on application data, resource ownership, business roles, or features. See [Register and customize SSO clients](/how-to-guides/identity-and-authorization/register-and-customize-sso-clients/) for the group membership mapper. Istio and Authservice remain part of the platform observability path.
 
-    Authservice-protected workloads can also use Keycloak-issued service-account tokens for machine-to-machine access. `groups.anyOf` restrictions apply during the browser-based authentication flow and do not restrict client-credentials callers. A `Package` author can give a service account an audience for an application in another namespace. If machine identities need separate authorization, enforce it with an application or mesh policy. See [Configure service account clients](/how-to-guides/identity-and-authorization/configure-service-accounts/) for the required audience mapping.
+    Selector-protected workloads can also use Keycloak-issued service-account tokens for machine-to-machine access. `groups.anyOf` restrictions apply during the browser-based authentication flow and do not restrict client-credentials callers. A `Package` author can give a service account an audience for an application in another namespace. If machine identities need separate authorization, enforce it with an application or mesh policy. See [Configure service account clients](/how-to-guides/identity-and-authorization/configure-service-accounts/) for the required audience mapping.
 
     For COTS applications, evaluate native OIDC or SAML based on the application's actual session, group, and authorization behavior. Protocol support alone does not establish that native integration is the best fit.
   </TabItem>
@@ -63,9 +65,11 @@ The UDS Operator supports two SSO integration patterns.
 
 ## Authentication and authorization boundaries
 
-Authservice provides authentication enforcement at the platform boundary. The `Package` CR can declare group-based access requirements for an SSO client, which UDS Core enforces as a coarse-grained gate during browser-based authentication. Authservice does not replace application user management or fine-grained, domain-specific authorization. After the platform grants access, application teams still own decisions that depend on application data, business roles, resource ownership, or workflow state.
+Authservice provides authentication enforcement at the platform boundary. For selector-based protection, the `Package` CR can declare group-based access requirements for an SSO client, which UDS Core enforces as a coarse-grained gate during browser-based authentication. Neither protection mode replaces application user management or fine-grained, domain-specific authorization. After the platform grants access, application teams still own decisions that depend on application data, business roles, resource ownership, or workflow state.
 
-Authservice protection is intended for complete protection of the selected workload. In the current UDS Core implementation, application traffic to a protected workload requires a valid UDS JWT. The operator adds exceptions for configured Prometheus endpoints and the sidecar metrics endpoint. If an application requires unauthenticated routes or a machine-authentication flow that cannot use a Keycloak-issued service-account token, evaluate native SSO or another supported application design before enabling Authservice.
+Selector-based Authservice protection is intended for complete protection of the selected workload. Application traffic to a protected workload requires a valid UDS JWT, except for configured Prometheus endpoints and the sidecar metrics endpoint. If an application requires unauthenticated routes or a machine-authentication flow that cannot use a Keycloak-issued service-account token, evaluate native SSO or another supported application design before enabling selector-based Authservice.
+
+Uptime probes support selector-based Authservice protection. Public uptime probes are not supported for host-based Authservice protection.
 
 ## Platform groups
 

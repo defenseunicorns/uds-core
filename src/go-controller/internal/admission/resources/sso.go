@@ -13,7 +13,8 @@ import (
 
 var allowedAttributes = map[string]bool{
 	"access.token.lifespan": true, "backchannel.logout.revoke.offline.tokens": true,
-	"backchannel.logout.session.required": true, "client.session.idle.timeout": true,
+	"backchannel.logout.session.required": true, "backchannel.logout.url": true,
+	"client.session.idle.timeout": true,
 	"client.session.max.lifespan": true, "logout.confirmation.enabled": true,
 	"oauth2.device.authorization.grant.enabled": true, "oidc.ciba.grant.enabled": true,
 	"pkce.code.challenge.method": true, "post.logout.redirect.uris": true,
@@ -61,7 +62,8 @@ func validateSSO(namespace string, spec Object, existing []Object, allowPublic, 
 			return prefix + "uses an invalid secret name " + secret.String("name")
 		}
 		standard := !client.Has("standardFlowEnabled") || client.Bool("standardFlowEnabled")
-		if standard && len(client.Strings("redirectUris")) == 0 {
+		generatedCallback := client.Object("authservice").Object("host").Truthy("exposeHost") && !client.Has("redirectUris")
+		if standard && !generatedCallback && len(client.Strings("redirectUris")) == 0 {
 			return prefix + "must specify redirectUris if standardFlowEnabled is turned on (it is enabled by default)"
 		}
 		if client.Bool("publicClient") {

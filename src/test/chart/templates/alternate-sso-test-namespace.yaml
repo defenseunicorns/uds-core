@@ -27,16 +27,16 @@ spec:
           app.kubernetes.io/name: alt-protected-oauth2-proxy
         remoteNamespace: alternate-sso-test
         remoteSelector:
-          app.kubernetes.io/component: alt-protected-upstream
-        port: 9898
+          app.kubernetes.io/name: alt-protected-httpbin
+        port: 80
         description: "Protected test app upstream"
       - direction: Ingress
         selector:
-          app.kubernetes.io/component: alt-protected-upstream
+          app.kubernetes.io/name: alt-protected-httpbin
         remoteNamespace: alternate-sso-test
         remoteSelector:
           app.kubernetes.io/name: alt-protected-oauth2-proxy
-        port: 9898
+        port: 80
         description: "Protected test app upstream ingress"
     expose:
       - service: alt-protected-oauth2-proxy

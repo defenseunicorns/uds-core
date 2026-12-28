@@ -172,6 +172,17 @@ rules:
       - patch
       - watch
 
+  # Tenant host authentication policies
+  - apiGroups: ["extensions.istio.io"]
+    resources: ["trafficextensions"]
+    verbs: ["create", "delete", "get", "list", "patch", "watch"]
+  - apiGroups: ["telemetry.istio.io"]
+    resources: ["telemetries"]
+    verbs: ["create", "delete", "get", "list", "patch", "watch"]
+  - apiGroups: ["networking.istio.io"]
+    resources: ["envoyfilters"]
+    verbs: ["create", "delete", "get", "list", "patch", "watch"]
+
   # Istio networking resources
   - apiGroups:
       - networking.istio.io

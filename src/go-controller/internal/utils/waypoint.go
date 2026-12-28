@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 package utils
 
-import "strings"
+import (
+	"github.com/defenseunicorns/uds-core/src/go-controller/internal/hostauth"
+	"k8s.io/apimachinery/pkg/util/validation"
+)
 
 func WaypointName(clientID string) string {
-	name := SanitizeResourceName(clientID)
-	if strings.HasSuffix(name, "-waypoint") {
-		return name
+	// Valid host client IDs may begin or end in digits. Keep them intact.
+	if len(validation.IsDNS1123Label(clientID)) != 0 {
+		clientID = SanitizeResourceName(clientID)
 	}
-	return name + "-waypoint"
+	return hostauth.WaypointName(clientID)
 }

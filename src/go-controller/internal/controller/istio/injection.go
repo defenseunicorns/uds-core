@@ -50,6 +50,10 @@ func CleanupNamespace(ctx context.Context, coreClient corev1client.CoreV1Interfa
 	if err != nil {
 		return fmt.Errorf("get namespace: %w", err)
 	}
+	key := "uds.dev/pkg-" + pkg.Name
+	if _, owned := ns.Annotations[key]; !owned && ns.Annotations[restartPendingAnnotation] == "" {
+		return nil
+	}
 	target := ""
 	for key := range ns.Annotations {
 		if strings.HasPrefix(key, "uds.dev/pkg-") && key != "uds.dev/pkg-"+pkg.Name {
@@ -64,8 +68,9 @@ func CleanupNamespace(ctx context.Context, coreClient corev1client.CoreV1Interfa
 	if target == "" {
 		target = ns.Annotations[restartPendingAnnotation]
 	}
-	if target == "" { // No ownership marker: no namespace side effect occurred.
-		return nil
+	if target != "ambient" && target != "sidecar" && target != "none" &&
+		!strings.HasPrefix(target, "injection-") && !strings.HasPrefix(target, "dataplane-") {
+		return fmt.Errorf("cannot restore namespace %s: missing or invalid original Istio state", pkg.Namespace)
 	}
 	return updateMesh(ctx, coreClient, ns, target, true, pkg.Name)
 }
@@ -100,7 +105,7 @@ func updateMesh(ctx context.Context, coreClient corev1client.CoreV1Interface, ns
 	desiredLabels := meshLabels(target)
 	wantSidecar := desiredLabels[injectionLabel] == "enabled"
 	current := meshState(ns.Labels)
-	restart := (wantSidecar && current != "sidecar") || (!wantSidecar && current == "sidecar") || ns.Annotations[restartPendingAnnotation] != ""
+	restart := (wantSidecar && current != "sidecar") || (!wantSidecar && current == "sidecar") || ns.Annotations[restartPendingAnnotation] != "" || (cleanup && ns.Annotations["uds.dev/pkg-"+pkgName] == "cleanup-pending")
 	annotations := map[string]interface{}{}
 	if cleanup {
 		annotations["uds.dev/pkg-"+pkgName] = nil

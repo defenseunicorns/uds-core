@@ -19,6 +19,8 @@ After exemption revocation, Core can still retire its own waypoint labels from a
 
 `pods/ephemeralcontainers` updates evaluate current policy, including privileged-container restrictions. They do not compare the Pod's stored mutation revision because Kubernetes discards metadata changes on this subresource. Pod creation and ordinary Pod updates retain the mutation-to-validation revision check. Service validation uses the current exemption snapshot directly; its mutation annotations are informational and do not require a revision match.
 
+For [tenant hosts protected by Authservice](/how-to-guides/identity-and-authorization/protect-apps-with-authservice-host/), the Go webhook checks the exposed Service selector and port against the `Package`. Withdraw the protected route before changing the Service selector or deleting the Service. The controller waits for a compatible Service before it publishes a protected route.
+
 Only the UDS controller service account can create or update `AdmissionParameters`. Change `Exemption` resources to manage grants. The namespace controller can delete parameters during namespace teardown; other identities cannot delete them through the resource API. The Go webhook exports `uds_admission_decisions_total` with `handler`, `allowed`, and `policy` labels and logs denied requests with their namespace and name.
 
 ### Mutations

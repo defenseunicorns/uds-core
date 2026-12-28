@@ -69,8 +69,7 @@ func ReconcileAuthservice(ctx context.Context, kubeClient kubernetes.Interface, 
 
 		client, ok := ssoClients[ssoSpec.ClientID]
 		if !ok {
-			slog.Warn("SSO client not found for authservice", "clientId", ssoSpec.ClientID)
-			continue
+			return nil, fmt.Errorf("missing Keycloak client %q for Authservice", ssoSpec.ClientID)
 		}
 
 		chain := buildChain(ssoSpec, client, domain)
@@ -85,10 +84,7 @@ func ReconcileAuthservice(ctx context.Context, kubeClient kubernetes.Interface, 
 		})
 	}
 
-	// Sort chains by name for deterministic output
-	sort.Slice(authConfig.Chains, func(i, j int) bool {
-		return authConfig.Chains[i].Name < authConfig.Chains[j].Name
-	})
+	sortChains(authConfig.Chains)
 
 	// Write back the config, rolling out authservice if it changed
 	_, err = updateAuthserviceConfig(ctx, coreClient, authConfig)
@@ -148,6 +144,17 @@ func PurgeAuthserviceClients(ctx context.Context, kubeClient kubernetes.Interfac
 	return nil
 }
 
+// Authservice selects the first match. A prefix must never shadow an exact host.
+func sortChains(chains []AuthserviceChain) {
+	sort.Slice(chains, func(i, j int) bool {
+		iExact, jExact := chains[i].Match.Equality != "", chains[j].Match.Equality != ""
+		if iExact != jExact {
+			return iExact
+		}
+		return chains[i].Name < chains[j].Name
+	})
+}
+
 func buildChain(sso udstypes.Sso, client Client, domain string) AuthserviceChain {
 	callbackURI := ""
 	hostname := ""
@@ -160,15 +167,19 @@ func buildChain(sso udstypes.Sso, client Client, domain string) AuthserviceChain
 		}
 	}
 
+	match := AuthserviceMatch{Header: ":authority", Prefix: hostname}
+	var token *IDToken
+	if sso.Authservice != nil {
+		match = AuthserviceMatch{Header: ":authority", Equality: hostname}
+		token = &IDToken{Header: "x-uds-authservice-token", Preamble: "Bearer"}
+	}
 	return AuthserviceChain{
-		Name: client.ClientID,
-		Match: AuthserviceMatch{
-			Header: ":authority",
-			Prefix: hostname,
-		},
+		Name:  client.ClientID,
+		Match: match,
 		Filters: []AuthserviceFilter{
 			{
 				OIDCOverride: &OIDCOverride{
+					IDToken:          token,
 					AuthorizationURI: fmt.Sprintf("https://sso.%s/realms/%s/protocol/openid-connect/auth", domain, keycloakRealm),
 					TokenURI:         fmt.Sprintf("https://sso.%s/realms/%s/protocol/openid-connect/token", domain, keycloakRealm),
 					CallbackURI:      callbackURI,

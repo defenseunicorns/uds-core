@@ -176,7 +176,11 @@ func (c *Controller) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create admission client: %w", err)
 	}
-	if err := webhook.StartWebhookServer(ctx, admissionClient, exemptions, ws, rawPackageInformer); err != nil {
+	admissionDynamic, err := dynamic.NewForConfig(admissionClientConfig(c.config))
+	if err != nil {
+		return fmt.Errorf("create admission route client: %w", err)
+	}
+	if err := webhook.StartWebhookServer(ctx, admissionClient, admissionDynamic, exemptions, ws, rawPackageInformer); err != nil {
 		return fmt.Errorf("Failed to start webhook server: %w", err)
 	}
 	if err := health.Serve(ctx, ":9090"); err != nil {

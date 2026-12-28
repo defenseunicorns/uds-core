@@ -206,7 +206,7 @@ export interface Allow {
    */
   ports?: number[];
   /**
-   * Custom generated policy CIDR
+   * Destination or source CIDR. Use a `/32` for a single IPv4 address.
    */
   remoteCidr?: string;
   /**
@@ -214,7 +214,8 @@ export interface Allow {
    */
   remoteGenerated?: RemoteGenerated;
   /**
-   * Remote host to allow traffic out to
+   * Exact DNS hostname for HTTP or TLS egress through Istio. Use `remoteCidr` for a literal
+   * IP address.
    */
   remoteHost?: string;
   /**
@@ -227,10 +228,8 @@ export interface Allow {
    */
   remotePodLabels?: { [key: string]: string };
   /**
-   * The protocol for this Allow entry. When using `remoteHost`, prefer `TLS` or `HTTP`; `TLS`
-   * is the default if omitted. For all other remotes, use `TCP` or `UDP` based on the
-   * connection type; `TCP` is the default if omitted. `UDP` cannot be combined with
-   * `remoteHost`.
+   * Protocol for this allow rule. With `remoteHost`, use `TLS` (default) or `HTTP`. For other
+   * remotes, use `TCP` (default) or `UDP` where supported.
    */
   remoteProtocol?: RemoteProtocol;
   /**
@@ -274,10 +273,8 @@ export enum RemoteGenerated {
 }
 
 /**
- * The protocol for this Allow entry. When using `remoteHost`, prefer `TLS` or `HTTP`; `TLS`
- * is the default if omitted. For all other remotes, use `TCP` or `UDP` based on the
- * connection type; `TCP` is the default if omitted. `UDP` cannot be combined with
- * `remoteHost`.
+ * Protocol for this allow rule. With `remoteHost`, use `TLS` (default) or `HTTP`. For other
+ * remotes, use `TCP` (default) or `UDP` where supported.
  */
 export enum RemoteProtocol {
   HTTP = "HTTP",
@@ -805,6 +802,10 @@ export interface Sso {
    */
   attributes?: { [key: string]: string };
   /**
+   * Protect a tenant HTTP exposure with Authservice.
+   */
+  authservice?: Authservice;
+  /**
    * Default URL to use when the auth server needs to redirect or link back to the client.
    */
   baseUrl?: string;
@@ -825,8 +826,8 @@ export interface Sso {
    */
   description?: string;
   /**
-   * Labels to match pods to automatically protect with authservice. Leave empty to disable
-   * authservice protection
+   * Pod labels for selector-based Authservice protection. Omit when using
+   * authservice.host.exposeHost.
    */
   enableAuthserviceSelector?: { [key: string]: string };
   /**
@@ -862,8 +863,10 @@ export interface Sso {
    */
   publicClient?: boolean;
   /**
-   * Valid URI pattern a browser can redirect to after a successful login. Simple wildcards
-   * are allowed. For example, a wildcard may follow the path prefix
+   * Valid URI pattern a browser can redirect to after a successful login. For host
+   * Authservice clients, Core registers https://<exposed-host>/authservice/callback when this
+   * field is omitted. The first explicit URI overrides that default. Simple wildcards are
+   * allowed for other clients. For example, a wildcard may follow the path prefix
    * 'https://unicorns.uds.dev/'
    */
   redirectUris?: string[];
@@ -910,6 +913,55 @@ export interface Sso {
    * not include the '*' wildcard though. To permit all origins, explicitly add '*'.
    */
   webOrigins?: string[];
+}
+
+/**
+ * Protect a tenant HTTP exposure with Authservice.
+ */
+export interface Authservice {
+  host: Host;
+}
+
+export interface Host {
+  /**
+   * Explicit routes delegated to application authentication. Matching requests are publicly
+   * reachable before application authentication; an exclusion does not authenticate the
+   * caller.
+   */
+  excludedRoutes?: ExcludedRoute[];
+  /**
+   * Host from spec.network.expose in this Package. In Ambient, overlapping network.allow
+   * ingress selectors must cover the protected Service's full selector.
+   */
+  exposeHost: string;
+  /**
+   * Forward the validated Authservice token to the application. Disabled by default. The
+   * application must protect the token from logging and disclosure.
+   */
+  forwardToken?: boolean;
+}
+
+export interface ExcludedRoute {
+  methods: string[];
+  name: string;
+  /**
+   * Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not
+   * participate in matching. Exact, prefix, and suffix start with /. Prefix and contains end
+   * with /.
+   */
+  path: Path;
+}
+
+/**
+ * Exactly one literal exact, prefix, suffix, or contains matcher. Query parameters do not
+ * participate in matching. Exact, prefix, and suffix start with /. Prefix and contains end
+ * with /.
+ */
+export interface Path {
+  contains?: string;
+  exact?: string;
+  prefix?: string;
+  suffix?: string;
 }
 
 /**

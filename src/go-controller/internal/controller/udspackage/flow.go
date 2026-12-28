@@ -16,14 +16,17 @@ import (
 
 	udsv1alpha1 "github.com/defenseunicorns/uds-core/src/go-controller/api/uds/v1alpha1"
 
+	"github.com/defenseunicorns/uds-core/src/go-controller/internal/config"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/authpolicy"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/cabundle"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/envoygateway"
+	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/hostauth"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/istio"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/monitoring"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/network"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/probes"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/sso"
+	hostcheck "github.com/defenseunicorns/uds-core/src/go-controller/internal/hostauth"
 
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/store"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/utils"
@@ -43,6 +46,20 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 	var probeNames []string
 	var waypointEntries []store.WaypointEntry
 
+	// Resolve host targets on a working copy. Persist the declared spec and only
+	// journal the resolved selectors in status for failover and later cleanup.
+	declared := pkg
+	if hasHostAuthentication(pkg) {
+		cfg := config.Get()
+		if err := hostcheck.ValidatePackage(pkg, cfg.Domain, cfg.AdminDomain); err != nil {
+			return err
+		}
+		pkg = pkg.DeepCopy()
+		if err := hostcheck.ResolveHostSelectors(ctx, c.kubeClient.CoreV1(), pkg); err != nil {
+			return err
+		}
+	}
+
 	// 1. Network Policies
 	if c.flags.NetworkPolicies {
 		c.logger.Info("Reconciling network policies", "namespace", namespace, "package", pkg.Name, "istioMode", istioMode)
@@ -54,6 +71,28 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 		c.logger.Info("Network policies reconciled", "count", count, "namespace", namespace, "package", pkg.Name)
 	} else {
 		c.logger.Debug("Skipping network policies (disabled)", "package", pkg.Name)
+	}
+
+	// Install host protection before enabling the mesh or publishing routes.
+	identity := c.flags.SSO && isIdentityDeployed(ctx, c.udsClient)
+	var ssoClients map[string]sso.Client
+	if identity {
+		if err := sso.EnsureOperatorSecret(ctx, c.kubeClient.CoreV1()); err != nil {
+			return err
+		}
+		var err error
+		ssoClients, err = sso.ReconcileKeycloak(ctx, c.kubeClient.CoreV1(), pkg)
+		if err != nil {
+			return fmt.Errorf("keycloak: %w", err)
+		}
+		for id := range ssoClients {
+			ssoClientNames = append(ssoClientNames, id)
+		}
+		if err := hostauth.ApplyHostPolicies(ctx, c.dynamicClient, c.kubeClient.CoreV1(), pkg); err != nil {
+			return fmt.Errorf("install host authentication: %w", err)
+		}
+	} else if c.flags.SSO && len(pkg.GetSpec().Sso) > 0 {
+		return fmt.Errorf("Identity & Authorization is not deployed, but the package has SSO configuration")
 	}
 
 	// 2. Authorization Policies
@@ -80,69 +119,32 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 		c.logger.Debug("Skipping istio injection (disabled)", "package", pkg.Name)
 	}
 
-	// 4. SSO (Keycloak + Authservice)
-	// Preserve the last converged admission topology through retries. Stage the
-	// replacement until all side effects and Ready status have succeeded.
-	if c.flags.SSO {
-		c.logger.Info("Checking SSO configuration", "package", pkg.Name, "ssoCount", len(pkg.GetSpec().Sso))
-		if isIdentityDeployed(ctx, c.udsClient) {
-			// Ensure the operator secret exists before reconciling Keycloak clients.
-			// This handles the case where the Go controller started before the keycloak namespace existed.
-			if err := sso.EnsureOperatorSecret(ctx, c.kubeClient.CoreV1()); err != nil {
-				return err
+	// Publish waypoint topology to admission only after all side effects and
+	// the Ready status commit. Failed attempts retain the prior topology.
+	if identity {
+		if c.flags.IstioInjection && istioMode == udsv1alpha1.Ambient {
+			if err := sso.ReconcileAuthserviceWaypoints(ctx, c.dynamicClient, c.kubeClient, pkg, namespace); err != nil {
+				return fmt.Errorf("authservice waypoints: %w", err)
 			}
-			c.logger.Info("Identity is deployed, reconciling Keycloak clients", "package", pkg.Name)
-			ssoClients, err := sso.ReconcileKeycloak(ctx, c.kubeClient.CoreV1(), pkg)
-			if err != nil {
-				return fmt.Errorf("keycloak: %w", err)
-			}
-			for clientID := range ssoClients {
-				ssoClientNames = append(ssoClientNames, clientID)
-			}
-			c.logger.Info("Keycloak clients reconciled", "clientCount", len(ssoClients), "package", pkg.Name)
-
-			c.logger.Debug("Reconciling authservice configuration", "package", pkg.Name)
-			ac, err := sso.ReconcileAuthservice(ctx, c.kubeClient, pkg, ssoClients)
-			if err != nil {
-				return fmt.Errorf("authservice: %w", err)
-			}
-			authserviceClients = ac
-			c.logger.Info("Authservice clients reconciled", "clientCount", len(ac), "package", pkg.Name)
-
-			if c.flags.AuthorizationPolicies {
-				c.logger.Debug("Reconciling authservice Istio policies", "package", pkg.Name)
-				if err := sso.ReconcileAuthservicePolicies(ctx, c.dynamicClient, pkg, namespace, istioMode); err != nil {
-					return fmt.Errorf("authservice policies: %w", err)
-				}
-			}
-
-			if c.flags.IstioInjection && istioMode == udsv1alpha1.Ambient {
-				c.logger.Debug("Reconciling authservice waypoints", "package", pkg.Name)
-				if err := sso.ReconcileAuthserviceWaypoints(ctx, c.dynamicClient, c.kubeClient, pkg, namespace); err != nil {
-					return fmt.Errorf("authservice waypoints: %w", err)
-				}
-				// Populate the waypoint store so the mutating webhook can label new pods/services
-				for _, ssoSpec := range pkg.GetSpec().Sso {
-					if ssoSpec.EnableAuthserviceSelector == nil {
-						continue
-					}
+			for _, spec := range pkg.GetSpec().Sso {
+				if spec.EnableAuthserviceSelector != nil {
 					waypointEntries = append(waypointEntries, store.WaypointEntry{
-						Selector:     ssoSpec.EnableAuthserviceSelector,
-						WaypointName: utils.WaypointName(ssoSpec.ClientID),
+						Selector:     spec.EnableAuthserviceSelector,
+						WaypointName: utils.WaypointName(spec.ClientID),
 					})
 				}
-			} else if c.flags.IstioInjection {
-				if err := sso.PurgeAuthserviceWaypoints(ctx, c.dynamicClient, c.kubeClient, pkg, namespace); err != nil {
-					return err
-				}
 			}
-		} else if len(pkg.GetSpec().Sso) > 0 {
-			return fmt.Errorf("Identity & Authorization is not deployed, but the package has SSO configuration")
-		} else {
-			c.logger.Debug("No SSO configuration and identity not deployed, skipping", "package", pkg.Name)
 		}
-	} else {
-		c.logger.Debug("Skipping SSO (disabled)", "package", pkg.Name)
+		var err error
+		authserviceClients, err = sso.ReconcileAuthservice(ctx, c.kubeClient, pkg, ssoClients)
+		if err != nil {
+			return fmt.Errorf("authservice: %w", err)
+		}
+		if c.flags.AuthorizationPolicies {
+			if err := sso.ReconcileAuthservicePolicies(ctx, c.dynamicClient, pkg, namespace, istioMode); err != nil {
+				return fmt.Errorf("authservice policies: %w", err)
+			}
+		}
 	}
 
 	// 5. Istio Ingress
@@ -159,6 +161,33 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 		c.logger.Info("Istio ingress resources reconciled", "endpointCount", len(ep), "endpoints", ep, "package", pkg.Name)
 	} else {
 		c.logger.Debug("Skipping istio ingress (disabled)", "package", pkg.Name)
+	}
+
+	// Withdraw old protections and credentials only once the associated
+	// routes have switched or disappeared from the API.
+	if identity {
+		if c.flags.AuthorizationPolicies {
+			if err := sso.RetireAuthservicePolicies(ctx, c.dynamicClient, pkg); err != nil {
+				return fmt.Errorf("retire selector policies: %w", err)
+			}
+		}
+		if c.flags.IstioInjection {
+			if istioMode == udsv1alpha1.Ambient {
+				if err := sso.RetireAuthserviceWaypoints(ctx, c.dynamicClient, c.kubeClient, pkg); err != nil {
+					return err
+				}
+			} else if err := sso.PurgeAuthserviceWaypoints(ctx, c.dynamicClient, c.kubeClient, pkg, namespace); err != nil {
+				return err
+			}
+		}
+		if err := sso.PurgeSSOSecrets(ctx, c.kubeClient.CoreV1(), pkg); err != nil {
+			return fmt.Errorf("purge obsolete credentials: %w", err)
+		}
+	}
+	if c.flags.IstioIngress && pkg.Generation > 1 && pkg.UID != "" {
+		if err := hostauth.PurgeHostPolicies(ctx, c.dynamicClient, pkg); err != nil {
+			return fmt.Errorf("retire host policies: %w", err)
+		}
 	}
 
 	// 6. Istio Egress
@@ -239,7 +268,7 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 	authPolCountWithAuthservice := int64(authPolCount + len(authserviceClients)*2)
 	netPolCount64 := int64(netPolCount)
 
-	pkg.Status = &udsv1alpha1.PackageStatus{
+	declared.Status = &udsv1alpha1.PackageStatus{
 		Phase:                    ptr.To(udsv1alpha1.PhaseReady),
 		Conditions:               readinessConditions(true, pkg.GetStatus().Conditions...),
 		ObservedGeneration:       &pkg.Generation,
@@ -252,8 +281,8 @@ func (c *PackageController) reconcilePackageFlow(ctx context.Context, pkg *udsv1
 		NetworkPolicyCount:       &netPolCount64,
 		AuthorizationPolicyCount: &authPolCountWithAuthservice,
 	}
-	pkg.Status.RetryAttempt.Set(0)
-	_, err := c.udsClient.UDSPackages(pkg.Namespace).UpdateStatus(ctx, pkg, metav1.UpdateOptions{})
+	declared.Status.RetryAttempt.Set(0)
+	_, err := c.udsClient.UDSPackages(pkg.Namespace).UpdateStatus(ctx, declared, metav1.UpdateOptions{})
 	if err == nil {
 		c.waypointStore.SetForPackage(namespace, string(pkg.UID), waypointEntries)
 	}

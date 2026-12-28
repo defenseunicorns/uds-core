@@ -30,13 +30,22 @@ func ensurePackageStatus(pkg *udstypes.UDSPackage) {
 	}
 }
 
+func hasHostAuthentication(pkg *udstypes.UDSPackage) bool {
+	for _, client := range pkg.GetSpec().Sso {
+		if client.Authservice != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func journalSSOOwnership(pkg *udstypes.UDSPackage) {
 	ensurePackageStatus(pkg)
 	pkg.Status.SsoClients = append(pkg.Status.SsoClients, desiredSSOClients(pkg)...)
 	sort.Strings(pkg.Status.SsoClients)
 	pkg.Status.SsoClients = slices.Compact(pkg.Status.SsoClients)
 	for _, client := range pkg.GetSpec().Sso {
-		if client.EnableAuthserviceSelector == nil {
+		if client.EnableAuthserviceSelector == nil && client.Authservice == nil {
 			continue
 		}
 		found := false
@@ -116,8 +125,19 @@ func (c *PackageController) syncWaypointStore(pkg *udstypes.UDSPackage) {
 	}
 	var entries []store.WaypointEntry
 	for _, entry := range pkg.GetSpec().Sso {
-		if entry.EnableAuthserviceSelector != nil {
-			entries = append(entries, store.WaypointEntry{Selector: entry.EnableAuthserviceSelector, WaypointName: utils.WaypointName(entry.ClientID)})
+		selector := entry.EnableAuthserviceSelector
+		if entry.Authservice != nil {
+			// Host protection uses the full live Service selector resolved by
+			// the leader. A declared exposure can select a broader set of pods.
+			for _, ready := range pkg.Status.AuthserviceClients {
+				if ready.ClientID == entry.ClientID && len(ready.Selector) > 0 {
+					selector = ready.Selector
+					break
+				}
+			}
+		}
+		if selector != nil {
+			entries = append(entries, store.WaypointEntry{Selector: selector, WaypointName: utils.WaypointName(entry.ClientID)})
 		}
 	}
 	c.waypointStore.SetForPackage(pkg.Namespace, string(pkg.UID), entries)

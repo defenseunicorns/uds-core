@@ -69,17 +69,17 @@ func Reconcile(ctx context.Context, netClient networkingv1client.NetworkingV1Int
 			"port", allow.Port,
 			"remoteGenerated", allow.RemoteGenerated,
 			"remoteHost", allow.RemoteHost)
-		// In ambient mode, redirect ingress selectors that match an authservice client to the waypoint pod
-		if allow.Direction == udstypes.Ingress && len(mergeSelectors(allow.Selector, allow.PodLabels)) > 0 {
-			if waypointName := findMatchingWaypoint(pkg, mergeSelectors(allow.Selector, allow.PodLabels), istioMode); waypointName != "" {
-				allow.Selector = waypointSelector(waypointName)
-				allow.PodLabels = nil
+		for index, target := range AllowTargets(pkg, allow) {
+			grant := allow
+			grant.Selector, grant.PodLabels = target.Selector, nil
+			pol := generatePolicy(namespace, grant, istioMode)
+			if index > 0 {
+				pol.Name = target.GrantName
 			}
-		}
-		pol := generatePolicy(namespace, allow, istioMode)
-		policies = append(policies, pol)
-		if allow.Direction == udstypes.Egress && allow.RemoteGenerated != nil && *allow.RemoteGenerated == udstypes.KubeAPI {
-			controlAPIPolicies = append(controlAPIPolicies, pol)
+			policies = append(policies, pol)
+			if allow.Direction == udstypes.Egress && allow.RemoteGenerated != nil && *allow.RemoteGenerated == udstypes.KubeAPI {
+				controlAPIPolicies = append(controlAPIPolicies, pol)
+			}
 		}
 	}
 
@@ -117,8 +117,14 @@ func Reconcile(ctx context.Context, netClient networkingv1client.NetworkingV1Int
 		slog.Debug("Generating monitor ingress policy",
 			"package", pkgName, "portName", monitor.PortName,
 			"targetPort", monitor.TargetPort)
-		pol := generateMonitorPolicy(namespace, monitor, pkg, istioMode)
-		policies = append(policies, pol)
+		for index, target := range MonitorTargets(pkg, monitor, monitor.Selector) {
+			pol := generateMonitorPolicy(namespace, monitor, pkg, istioMode)
+			pol.Spec.PodSelector.MatchLabels = target.Selector
+			if index > 0 {
+				pol.Name = target.Waypoint + "-" + pol.Name
+			}
+			policies = append(policies, pol)
+		}
 	}
 
 	// 7. SSO/Authservice policies
@@ -130,12 +136,15 @@ func Reconcile(ctx context.Context, netClient networkingv1client.NetworkingV1Int
 		slog.Debug("Generating SSO authservice/keycloak policies",
 			"package", pkgName, "clientId", sso.ClientID,
 			"selector", sso.EnableAuthserviceSelector)
-		policies = append(policies, authserviceEgress(namespace, sso, istioMode, waypointName))
-		policies = append(policies, keycloakEgress(namespace, sso, istioMode, waypointName))
+		// Host policies call Authservice from the tenant gateway.
+		if sso.Authservice == nil {
+			policies = append(policies, authserviceEgress(namespace, sso, istioMode, waypointName))
+			policies = append(policies, keycloakEgress(namespace, sso, istioMode, waypointName))
+		}
 
 		// In ambient mode, add waypoint-specific network policies
 		if istioMode == udstypes.Ambient {
-			policies = append(policies, waypointIstiodEgress(namespace, waypointName))
+			policies = append(policies, waypointIstiodEgress(namespace, waypointName, sso.ClientID))
 			policies = append(policies, waypointToAppEgress(namespace, waypointName, sso.EnableAuthserviceSelector))
 			policies = append(policies, appFromWaypointIngress(namespace, waypointName, sso.EnableAuthserviceSelector))
 			policies = append(policies, waypointMonitoringIngress(namespace, waypointName))

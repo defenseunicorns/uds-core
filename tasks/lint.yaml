@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
 
 includes:
-  - remote: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.34.1/tasks/lint.yaml
+  - remote: https://raw.githubusercontent.com/defenseunicorns/uds-common/v1.35.0/tasks/lint.yaml
 
 tasks:
   - name: fix
@@ -179,7 +179,7 @@ tasks:
             exit 1
           fi
           if [ "$(printf '%s\n' "$MATRIX_FLAVORS" | sort)" != "$(printf '%s\n' unicorn upstream)" ]; then
-            echo "ERROR: Kubernetes test matrix must contain each supported flavor exactly once"
+            echo "ERROR: Kubernetes test matrix must contain upstream and unicorn exactly once"
             exit 1
           fi
 

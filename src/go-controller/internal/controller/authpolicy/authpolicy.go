@@ -19,6 +19,8 @@ import (
 
 	udstypes "github.com/defenseunicorns/uds-core/src/go-controller/api/uds/v1alpha1"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/config"
+	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/network"
+	"github.com/defenseunicorns/uds-core/src/go-controller/internal/hostauth"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/resources"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/utils"
 )
@@ -52,20 +54,23 @@ func Reconcile(ctx context.Context, client dynamic.Interface, pkg *udstypes.UDSP
 			continue
 		}
 
-		selector := mergeSelectors(allow.Selector, allow.PodLabels)
 		source := buildAllowSource(allow, namespace)
 		ports := getAllowPorts(allow)
-
-		sso := findMatchingSsoClient(pkg, selector, istioMode)
-		if sso != nil {
-			waypointName := utils.WaypointName(sso.ClientID)
-			waypointSelector := map[string]string{"istio.io/gateway-name": waypointName}
-			name := utils.SanitizeResourceName(fmt.Sprintf("protect-%s-allow-%s-%s", pkgName, generateAllowName(allow), waypointName))
-			pol := buildAuthPolicy(name, namespace, generation, ownerRefs, waypointSelector, source, ports, pkgName, istioMode)
-			policies = append(policies, pol)
-		} else {
-			name := utils.SanitizeResourceName(fmt.Sprintf("protect-%s-%s", pkgName, generateAllowName(allow)))
-			pol := buildAuthPolicy(name, namespace, generation, ownerRefs, selector, source, ports, pkgName, istioMode)
+		for _, target := range network.AllowTargets(pkg, allow) {
+			suffix := target.GrantName
+			if suffix == "" {
+				suffix = generateAllowName(allow)
+			}
+			name := utils.SanitizeResourceName(fmt.Sprintf("protect-%s-%s", pkgName, suffix))
+			pol := buildAuthPolicy(name, namespace, generation, ownerRefs, target.Selector, source, ports, pkgName, istioMode)
+			labels := pol.GetLabels()
+			if target.Waypoint != "" {
+				labels["uds/waypoint"] = target.Waypoint
+			}
+			if allow.RemoteGenerated != nil {
+				labels["uds/generated"] = string(*allow.RemoteGenerated)
+			}
+			pol.SetLabels(labels)
 			policies = append(policies, pol)
 		}
 	}
@@ -124,29 +129,39 @@ func Reconcile(ctx context.Context, client dynamic.Interface, pkg *udstypes.UDSP
 		}
 	}
 
-	// Process monitor rules
-	for _, monitor := range pkg.GetSpec().Monitor {
-		monitorSelector := monitor.Selector
-		if monitor.PodSelector != nil {
-			monitorSelector = monitor.PodSelector
-		}
+	monitorNames := map[string]bool{}
+	for i, monitor := range pkg.GetSpec().Monitor {
+		selector := mergeSelectors(monitor.PodSelector, monitor.Selector)
 		port := fmt.Sprintf("%d", int32(monitor.TargetPort))
-
-		source := map[string]interface{}{
-			"principals": []interface{}{prometheusPrincipal},
+		source := map[string]any{"principals": []any{prometheusPrincipal}}
+		path := ""
+		if istioMode == udstypes.Sidecar {
+			for _, client := range pkg.GetSpec().Sso {
+				if client.Authservice != nil && hostauth.SelectorsOverlap(selector, client.EnableAuthserviceSelector) {
+					path = ptr.Deref(monitor.Path, "")
+					if path == "" {
+						path = "/metrics"
+					}
+					break
+				}
+			}
 		}
-
-		sso := findMatchingSsoClient(pkg, monitorSelector, istioMode)
-		if sso != nil {
-			waypointName := utils.WaypointName(sso.ClientID)
-			waypointSelector := map[string]string{"istio.io/gateway-name": waypointName}
-			monitorName := generateMonitorName(monitor)
-			name := utils.SanitizeResourceName(fmt.Sprintf("protect-%s-monitor-%s-%s", pkgName, monitorName, waypointName))
-			pol := buildAuthPolicy(name, namespace, generation, ownerRefs, waypointSelector, source, []string{port}, pkgName, istioMode)
-			policies = append(policies, pol)
-		} else {
-			name := utils.SanitizeResourceName(fmt.Sprintf("protect-%s-%s-%s-metrics", pkgName, port, joinMapValues(monitorSelector)))
-			pol := buildAuthPolicy(name, namespace, generation, ownerRefs, monitorSelector, source, []string{port}, pkgName, istioMode)
+		for _, target := range network.MonitorTargets(pkg, monitor, selector) {
+			suffix := generateMonitorName(monitor)
+			if target.Waypoint != "" {
+				suffix = "monitor-" + suffix + "-" + target.Waypoint
+			}
+			name := utils.SanitizeResourceName(fmt.Sprintf("protect-%s-%s", pkgName, suffix))
+			if monitorNames[name] {
+				name = utils.SanitizeResourceName(fmt.Sprintf("protect-%s-%d-%s", pkgName, i+1, suffix))
+			}
+			monitorNames[name] = true
+			pol := buildAuthPolicy(name, namespace, generation, ownerRefs, target.Selector, source, []string{port}, pkgName, istioMode, path)
+			if target.Waypoint != "" {
+				labels := pol.GetLabels()
+				labels["uds/waypoint"] = target.Waypoint
+				pol.SetLabels(labels)
+			}
 			policies = append(policies, pol)
 		}
 	}
@@ -171,6 +186,12 @@ func Reconcile(ctx context.Context, client dynamic.Interface, pkg *udstypes.UDSP
 			waypointName := utils.WaypointName(ssoSpec.ClientID)
 			denyPol := buildDenyWaypointPolicy(waypointName, namespace, generation, ownerRefs, ssoSpec.EnableAuthserviceSelector, pkgName, istioMode)
 			policies = append(policies, denyPol)
+			if ssoSpec.Authservice != nil {
+				// An overlapping ALLOW rule activates the workload allowlist.
+				// Preserve the connection from this waypoint only.
+				source := map[string]any{"principals": []any{fmt.Sprintf("cluster.local/ns/%s/sa/%s", namespace, waypointName)}}
+				policies = append(policies, buildAuthPolicy("allow-from-"+waypointName, namespace, generation, ownerRefs, ssoSpec.EnableAuthserviceSelector, source, nil, pkgName, istioMode))
+			}
 		}
 	}
 
@@ -190,7 +211,7 @@ func Reconcile(ctx context.Context, client dynamic.Interface, pkg *udstypes.UDSP
 	return len(policies), nil
 }
 
-func buildAuthPolicy(name, namespace, generation string, ownerRefs []metav1.OwnerReference, selector map[string]string, source map[string]interface{}, ports []string, pkgName string, istioMode udstypes.Mode) *unstructured.Unstructured {
+func buildAuthPolicy(name, namespace, generation string, ownerRefs []metav1.OwnerReference, selector map[string]string, source map[string]interface{}, ports []string, pkgName string, istioMode udstypes.Mode, path ...string) *unstructured.Unstructured {
 	spec := map[string]interface{}{
 		"action": "ALLOW",
 	}
@@ -212,13 +233,11 @@ func buildAuthPolicy(name, namespace, generation string, ownerRefs []metav1.Owne
 		for _, p := range ports {
 			portInterfaces = append(portInterfaces, p)
 		}
-		rule["to"] = []interface{}{
-			map[string]interface{}{
-				"operation": map[string]interface{}{
-					"ports": portInterfaces,
-				},
-			},
+		operation := map[string]any{"ports": portInterfaces}
+		if len(path) > 0 && path[0] != "" {
+			operation["paths"] = []any{path[0]}
 		}
+		rule["to"] = []any{map[string]any{"operation": operation}}
 	}
 	spec["rules"] = []interface{}{rule}
 

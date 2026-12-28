@@ -24,6 +24,8 @@ import (
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 
 	udstypes "github.com/defenseunicorns/uds-core/src/go-controller/api/uds/v1alpha1"
+	"github.com/defenseunicorns/uds-core/src/go-controller/internal/config"
+	"github.com/defenseunicorns/uds-core/src/go-controller/internal/hostauth"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/utils"
 )
 
@@ -55,6 +57,7 @@ func ReconcileKeycloak(ctx context.Context, coreClient corev1client.CoreV1Interf
 		"ssoClientCount", len(pkg.GetSpec().Sso), "generation", generation)
 
 	for _, ssoSpec := range pkg.GetSpec().Sso {
+		ssoSpec.RedirectUris = hostauth.EffectiveRedirectURIs(pkg, &ssoSpec, config.Get().Domain)
 		client := convertSsoToClient(ssoSpec)
 		if err := addCoreAudienceOwner(&client, pkg); err != nil {
 			return nil, err
@@ -103,14 +106,12 @@ func ReconcileKeycloak(ctx context.Context, coreClient corev1client.CoreV1Interf
 		}
 	}
 
-	// Purge orphaned secrets
-	slog.Debug("Purging orphaned SSO secrets",
-		"package", pkgName, "namespace", namespace, "generation", generation)
-	if err := purgeOrphanSecrets(ctx, coreClient, namespace, pkgName, generation, pkg.UID); err != nil {
-		return nil, err
-	}
-
 	return clients, nil
+}
+
+// PurgeSSOSecrets retires obsolete credentials once ingress has switched routes.
+func PurgeSSOSecrets(ctx context.Context, coreClient corev1client.CoreV1Interface, pkg *udstypes.UDSPackage) error {
+	return purgeOrphanSecrets(ctx, coreClient, pkg.Namespace, pkg.Name, utils.PkgGeneration(pkg), pkg.UID)
 }
 
 // PurgeSSOClients removes Keycloak clients that are no longer referenced.

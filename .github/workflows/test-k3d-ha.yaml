@@ -12,6 +12,7 @@ on:
     # labeled is added to support renovate-ready labelling on PRs
     types: [milestoned, labeled, opened, reopened, synchronize]
     paths:
+      - ".github/actions/setup/**"
       - ".github/workflows/test-k3d-ha.yaml"
       - "bundles/k3d-standard/**"
       - "bundles/k3d-standard-next/**"

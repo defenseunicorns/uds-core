@@ -55,6 +55,7 @@ vi.mock("../../../pepr/operator/crd/validators/package-validator", async importO
         object: unknown;
         old: unknown;
         existing: unknown[];
+        services?: unknown[];
         config: typeof UDSConfig;
         allowed?: boolean;
         message?: string;
@@ -86,6 +87,16 @@ vi.mock("../../../pepr/operator/crd/validators/package-validator", async importO
       try {
         return await original.validator(req);
       } finally {
+        // Core 1.20's host checks inspect the Service list returned by the
+        // pinned test's K8s mock. Replay the same snapshot in the Go validator.
+        if (req.Raw.spec?.sso?.some(client => "authservice" in client && client.authservice)) {
+          const { K8s, kind } = await import("pepr");
+          const get = K8s(kind.Service).InNamespace(req.Raw.metadata!.namespace!).Get;
+          if (vi.isMockFunction(get)) {
+            const result = get.mock.settledResults.at(-1);
+            if (result?.type === "fulfilled") entry.services = structuredClone(result.value.items);
+          }
+        }
         capture.cases.push(entry);
         denyMock.mockImplementation(deny ?? (() => undefined));
         approveMock.mockImplementation(approve ?? (() => undefined));

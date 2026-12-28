@@ -471,6 +471,12 @@
             }
           },
           "failurePolicy": "Fail",
+          "matchConditions": [
+            {
+              "expression": "request.operation == 'DELETE' || (!( (request.namespace=='uds-system' \u0026\u0026 request.resource.group=='' \u0026\u0026 request.resource.resource=='pods' \u0026\u0026 (!has(request.subResource)||request.subResource=='') \u0026\u0026 (has(request.userInfo) \u0026\u0026 ((has(request.userInfo.username) \u0026\u0026 request.userInfo.username in ['system:kube-controller-manager','system:serviceaccount:kube-system:replicaset-controller']) || (has(request.userInfo.groups) \u0026\u0026 request.userInfo.groups.exists(g,g=='system:masters')))) \u0026\u0026 has(object.spec.serviceAccountName) \u0026\u0026 object.spec.serviceAccountName=='uds-controller' \u0026\u0026 ((has(object.metadata.name) \u0026\u0026 object.metadata.name.startsWith('uds-controller-')) || (has(object.metadata.generateName) \u0026\u0026 object.metadata.generateName.startsWith('uds-controller-'))) \u0026\u0026 has(object.metadata.ownerReferences) \u0026\u0026 object.metadata.ownerReferences.exists(r,r.apiVersion=='apps/v1' \u0026\u0026 r.kind=='ReplicaSet' \u0026\u0026 r.name.startsWith('uds-controller-') \u0026\u0026 has(r.controller) \u0026\u0026 r.controller) \u0026\u0026 object.spec.containers.size()==1 \u0026\u0026 object.spec.containers[0].name=='controller' \u0026\u0026 (!has(object.metadata.labels)||!['uds/user','uds/group','uds/fsgroup'].exists(k,k in object.metadata.labels \u0026\u0026 object.metadata.labels[k]!='')) \u0026\u0026 (!has(object.spec.initContainers)||object.spec.initContainers.size()==0) \u0026\u0026 (!has(object.spec.ephemeralContainers)||object.spec.ephemeralContainers.size()==0)) || (request.namespace=='uds-system' \u0026\u0026 request.resource.group=='' \u0026\u0026 request.resource.resource=='services' \u0026\u0026 (!has(request.subResource)||request.subResource=='') \u0026\u0026 (has(request.userInfo) \u0026\u0026 ((has(request.userInfo.username) \u0026\u0026 request.userInfo.username in ['system:kube-controller-manager','system:serviceaccount:kube-system:replicaset-controller']) || (has(request.userInfo.groups) \u0026\u0026 request.userInfo.groups.exists(g,g=='system:masters')))) \u0026\u0026 object.metadata.name=='uds-controller' \u0026\u0026 has(object.spec.type) \u0026\u0026 object.spec.type=='ClusterIP' \u0026\u0026 object.spec.ports.size()==1 \u0026\u0026 object.spec.ports[0].port==443 \u0026\u0026 object.spec.ports[0].targetPort==9443) ))",
+              "name": "authenticated-controller-recovery"
+            }
+          ],
           "matchPolicy": "Equivalent",
           "name": "validate-resources.uds.dev",
           "namespaceSelector": {
@@ -504,6 +510,23 @@
                 "exemptions",
                 "clusterconfig"
               ]
+            },
+            {
+              "apiGroups": [
+                ""
+              ],
+              "apiVersions": [
+                "v1"
+              ],
+              "operations": [
+                "CREATE",
+                "UPDATE",
+                "DELETE"
+              ],
+              "resources": [
+                "services"
+              ],
+              "scope": "Namespaced"
             }
           ],
           "sideEffects": "None",
@@ -522,6 +545,12 @@
             }
           },
           "failurePolicy": "Fail",
+          "matchConditions": [
+            {
+              "expression": "request.operation != 'DELETE' || request.resource.resource != 'services' || request.name != 'istiod'",
+              "name": "allow-istiod-teardown"
+            }
+          ],
           "matchPolicy": "Equivalent",
           "name": "validate-resources-istio-system.uds.dev",
           "namespaceSelector": {
@@ -550,6 +579,23 @@
               "resources": [
                 "packages",
                 "exemptions"
+              ],
+              "scope": "Namespaced"
+            },
+            {
+              "apiGroups": [
+                ""
+              ],
+              "apiVersions": [
+                "v1"
+              ],
+              "operations": [
+                "CREATE",
+                "UPDATE",
+                "DELETE"
+              ],
+              "resources": [
+                "services"
               ],
               "scope": "Namespaced"
             }

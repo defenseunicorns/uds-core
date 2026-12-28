@@ -4,12 +4,12 @@
 min_version = "2026.9.7"
 
 [tools]
-hk = "2.14.0"
+hk = "2.16.0"
 jq = "1.8.2"
 k3d = "5.9.0"
-node = "26.13.1"
+node = "26.15.0"
 go = "1.27.4"
-opentofu = "1.13.10"
+opentofu = "1.13.11"
 
 # renovate: datasource=pypi depName=codespell versioning=pep440
 "pypi:codespell" = "2.4.3"
@@ -24,7 +24,7 @@ opentofu = "1.13.10"
 # renovate: datasource=github-tags depName=google/addlicense versioning=semver
 "aqua:google/addlicense" = "1.2.0"
 # renovate: datasource=github-tags depName=defenseunicorns/uds-cli versioning=semver
-"aqua:defenseunicorns/uds-cli" = "0.42.0"
+"aqua:defenseunicorns/uds-cli" = "0.43.0"
 
 # renovate: datasource=github-releases depName=sigstore/cosign versioning=semver
 "github:sigstore/cosign" = "3.1.4"

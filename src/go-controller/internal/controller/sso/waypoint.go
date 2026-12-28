@@ -61,6 +61,12 @@ func ReconcileAuthserviceWaypoints(ctx context.Context, dynamicClient dynamic.In
 		}
 	}
 
+	return nil
+}
+
+// RetireAuthserviceWaypoints removes obsolete gateways only after routes have moved.
+func RetireAuthserviceWaypoints(ctx context.Context, dynamicClient dynamic.Interface, clientset kubernetes.Interface, pkg *udstypes.UDSPackage) error {
+	namespace, pkgName, generation := pkg.Namespace, pkg.Name, utils.PkgGeneration(pkg)
 	desired := map[string]bool{}
 	for _, entry := range pkg.GetSpec().Sso {
 		if entry.EnableAuthserviceSelector != nil {

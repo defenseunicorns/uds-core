@@ -24,6 +24,28 @@ test("package creation rejects unsupported flavors even for the flavor-neutral C
   }
 });
 
+test("the Core build task rejects a second flavor in create_options", () => {
+  const result = spawnSync(
+    "uds",
+    [
+      "run",
+      "-f",
+      "tasks/create.yaml",
+      "single-layer",
+      "--with",
+      "layer=crds",
+      "--with",
+      "create_options=--skip-sbom --flavor=registry1",
+      "--set",
+      "FLAVOR=upstream",
+      "--no-progress",
+    ],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /Select the Core flavor with --set FLAVOR/);
+});
+
 test("base and standard install the controller by default, without a Pepr component", () => {
   for (const pkg of ["base", "standard"]) {
     const doc = load(`packages/${pkg}/zarf.yaml`);

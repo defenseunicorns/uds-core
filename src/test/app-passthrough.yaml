@@ -57,7 +57,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: httpbin
-          image: docker.io/kong/httpbin:0.2.3
+          image: docker.io/kong/httpbin:0.3.0
           securityContext:
             allowPrivilegeEscalation: false
             runAsUser: 10001

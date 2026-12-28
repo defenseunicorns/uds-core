@@ -97,11 +97,18 @@ func trustedWaypointRetirement(req *admissionv1.AdmissionRequest, ws *store.Wayp
 	return trustedTopologyRepair(req, ws, informers, req.Kind.Kind == "Service")
 }
 
+func (client topologyClient) matchesRepair(selected map[string]string) bool {
+	if client.Selector != nil {
+		return selectorMatches(client.Selector, selected)
+	}
+	return len(client.declaredSelector) > 0 && selectorMatches(client.declaredSelector, selected)
+}
+
 func authorizedTopologyLabels(pkg topologyPackage, ws *store.WaypointStore, selected, old, current map[string]string, service bool) bool {
 	desired := ""
 	if pkg.Metadata.DeletionTimestamp == nil && (pkg.Spec.Network.ServiceMesh.Mode == "" || pkg.Spec.Network.ServiceMesh.Mode == "ambient") {
 		for _, client := range pkg.Spec.SSO {
-			if client.Selector != nil && selectorMatches(client.Selector, selected) {
+			if client.matchesRepair(selected) {
 				desired = utils.WaypointName(client.ClientID)
 				break
 			}
@@ -120,7 +127,7 @@ func authorizedTopologyLabels(pkg topologyPackage, ws *store.WaypointStore, sele
 		// journal may still describe only the old selector. Finalization must
 		// also retire this exact same-owner declared route, without publishing it.
 		for _, client := range pkg.Spec.SSO {
-			if client.Selector != nil && utils.WaypointName(client.ClientID) == oldRoute && selectorMatches(client.Selector, selected) {
+			if utils.WaypointName(client.ClientID) == oldRoute && client.matchesRepair(selected) {
 				return true
 			}
 		}

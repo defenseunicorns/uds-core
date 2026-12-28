@@ -14,7 +14,7 @@ func TestDeletingPackageUsesAdmissionOldObject(t *testing.T) {
 		"metadata": map[string]interface{}{"name": "app", "namespace": "apps", "deletionTimestamp": "2026-10-31T00:00:00Z"},
 		"spec":     map[string]interface{}{"sso": []interface{}{map[string]interface{}{"clientId": "original", "standardFlowEnabled": false}}},
 	}
-	handler := ValidateResources(topologyInformer(t, nil))
+	handler := ValidateResources(topologyInformer(t, nil), nil, nil)
 	current := cloneMap(old)
 	current["metadata"].(map[string]interface{})["finalizers"] = []interface{}{}
 	if result := guardAdmission(t, handler, "Package", admissionv1.Update, "controller", current, old); !result.Allowed {

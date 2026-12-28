@@ -35,7 +35,7 @@ func dnsEgress(namespace string) *networkingv1.NetworkPolicy {
 	port53 := intstr.FromInt32(53)
 	return &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "egress-all-pods-kube-system-kube-dns-53",
+			Name:      "egress-dns-lookup-via-coredns",
 			Namespace: namespace,
 			Annotations: map[string]string{
 				"uds/description": "DNS lookup via CoreDNS",
@@ -136,7 +136,7 @@ func sidecarMonitoring(namespace string) *networkingv1.NetworkPolicy {
 func ambientHealthProbes(namespace string) *networkingv1.NetworkPolicy {
 	return &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "ingress-all-pods-169-254-7-127-32",
+			Name:      "ingress-ambient-healthprobes",
 			Namespace: namespace,
 			Annotations: map[string]string{
 				"uds/description": "Ambient Healthprobes",

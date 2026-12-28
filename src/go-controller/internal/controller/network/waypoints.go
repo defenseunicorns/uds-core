@@ -84,9 +84,9 @@ func keycloakEgress(namespace string, sso udstypes.Sso, istioMode udstypes.Mode,
 }
 
 // waypointIstiodEgress allows the waypoint pod to reach istiod (required for control-plane registration).
-func waypointIstiodEgress(namespace, waypointName string) *networkingv1.NetworkPolicy {
+func waypointIstiodEgress(namespace, waypointName, clientID string) *networkingv1.NetworkPolicy {
 	port := intstr.FromInt32(15012)
-	desc := fmt.Sprintf("%s istiod egress", waypointName)
+	desc := fmt.Sprintf("Egress Istiod communication for %s", clientID)
 	return &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      utils.SanitizeResourceName(desc),
@@ -117,7 +117,7 @@ func waypointIstiodEgress(namespace, waypointName string) *networkingv1.NetworkP
 
 // waypointToAppEgress allows the waypoint pod to forward traffic to the protected app pods.
 func waypointToAppEgress(namespace, waypointName string, appSelector map[string]string) *networkingv1.NetworkPolicy {
-	desc := fmt.Sprintf("Allow traffic from %s to app", waypointName)
+	desc := fmt.Sprintf("Egress Allow traffic from %s to app", waypointName)
 	return &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      utils.SanitizeResourceName(desc),
@@ -140,7 +140,7 @@ func waypointToAppEgress(namespace, waypointName string, appSelector map[string]
 
 // appFromWaypointIngress allows the app pods to receive traffic forwarded by the waypoint.
 func appFromWaypointIngress(namespace, waypointName string, appSelector map[string]string) *networkingv1.NetworkPolicy {
-	desc := fmt.Sprintf("Allow traffic from %s to app pods", waypointName)
+	desc := fmt.Sprintf("Ingress Allow traffic from %s to app pods", waypointName)
 	return &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      utils.SanitizeResourceName(desc),
@@ -164,7 +164,7 @@ func appFromWaypointIngress(namespace, waypointName string, appSelector map[stri
 // waypointMonitoringIngress allows prometheus to scrape the waypoint's metrics endpoint.
 func waypointMonitoringIngress(namespace, waypointName string) *networkingv1.NetworkPolicy {
 	port := intstr.FromInt32(15020)
-	desc := fmt.Sprintf("Allow health checks from monitoring to %s", waypointName)
+	desc := fmt.Sprintf("Ingress Allow health checks from monitoring to %s", waypointName)
 	return &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      utils.SanitizeResourceName(desc),

@@ -25,6 +25,7 @@ import (
 
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/envoygateway"
 
+	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/hostauth"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/istio"
 
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/controller/probes"
@@ -122,6 +123,11 @@ func (c *PackageController) handleFinalizer(ctx context.Context, pkg *udsv1alpha
 func (c *PackageController) cleanupPackage(ctx context.Context, pkg *udsv1alpha1.UDSPackage) error {
 	if c.flags.SSO {
 		journalSSOOwnership(pkg)
+		if c.flags.IstioIngress && pkg.UID != "" {
+			if err := hostauth.CleanupHostAuthentication(ctx, c.dynamicClient, pkg); err != nil {
+				return fmt.Errorf("withdraw protected routes: %w", err)
+			}
+		}
 		removed := pkg.DeepCopy()
 		if removed.Spec != nil {
 			removed.Spec.Sso = nil

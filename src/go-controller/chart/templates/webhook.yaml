@@ -142,6 +142,9 @@ metadata:
 {{ include "uds.admission.lifecycleOwner" . | indent 2 }}
 webhooks:
   - name: validate-resources.uds.dev
+    matchConditions:
+      - name: authenticated-controller-recovery
+        expression: {{ printf "request.operation == 'DELETE' || (%s)" (include "uds.admission.bootstrapCallback" .) | quote }}
     admissionReviewVersions:
       - v1
     sideEffects: None
@@ -167,6 +170,11 @@ webhooks:
         operations:
           - CREATE
           - UPDATE
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [services]
+        operations: [CREATE, UPDATE, DELETE]
+        scope: Namespaced
     namespaceSelector:
       matchExpressions:
         - key: kubernetes.io/metadata.name
@@ -177,6 +185,9 @@ webhooks:
             - istio-system
             - zarf
   - name: validate-resources-istio-system.uds.dev
+    matchConditions:
+      - name: allow-istiod-teardown
+        expression: "request.operation != 'DELETE' || request.resource.resource != 'services' || request.name != 'istiod'"
     admissionReviewVersions:
       - v1
     sideEffects: None
@@ -201,6 +212,11 @@ webhooks:
         operations:
           - CREATE
           - UPDATE
+        scope: Namespaced
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [services]
+        operations: [CREATE, UPDATE, DELETE]
         scope: Namespaced
     namespaceSelector:
       matchExpressions:

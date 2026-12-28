@@ -120,7 +120,7 @@ uds zarf tools kubectl get envoyfilter -n istio-tenant-gateway tenant-proxy-prot
 
 Expected: `allow_requests_without_proxy_protocol: true` under `spec.configPatches[0].patch.value.typed_config`.
 
-Send external traffic through the NLB and confirm gateway access logs report the original client IP rather than the NLB IP:
+Send external traffic through the NLB and confirm the tenant gateway access log's `downstream_remote_address` field reports the original client IP rather than the NLB IP:
 
 ```bash
 uds zarf tools kubectl logs -n istio-tenant-gateway -l app=tenant-ingressgateway --tail=20

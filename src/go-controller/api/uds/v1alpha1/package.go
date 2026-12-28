@@ -323,6 +323,29 @@ type Monitor struct {
 	Authorization          *Authorization          `json:"authorization,omitempty"`
 }
 
+type Path struct {
+	Exact    *string `json:"exact,omitempty"`
+	Prefix   *string `json:"prefix,omitempty"`
+	Suffix   *string `json:"suffix,omitempty"`
+	Contains *string `json:"contains,omitempty"`
+}
+
+type ExcludedRoutes struct {
+	Name    string   `json:"name"`
+	Methods []string `json:"methods"`
+	Path    Path     `json:"path"`
+}
+
+type Host struct {
+	ExposeHost     string           `json:"exposeHost"`
+	ForwardToken   *bool            `json:"forwardToken,omitempty"`
+	ExcludedRoutes []ExcludedRoutes `json:"excludedRoutes,omitzero"`
+}
+
+type Authservice struct {
+	Host Host `json:"host"`
+}
+
 type SecretConfig struct {
 	Name        *string           `json:"name,omitempty"`
 	Labels      map[string]string `json:"labels,omitzero"`
@@ -357,6 +380,7 @@ type Groups struct {
 }
 
 type Sso struct {
+	Authservice               *Authservice             `json:"authservice,omitempty"`
 	EnableAuthserviceSelector map[string]string        `json:"enableAuthserviceSelector,omitzero"`
 	SecretConfig              *SecretConfig            `json:"secretConfig,omitempty"`
 	ClientID                  string                   `json:"clientId"`

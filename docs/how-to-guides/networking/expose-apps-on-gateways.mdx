@@ -78,6 +78,8 @@ After completing this guide, your application will be accessible through one of 
 
    Add an `expose` entry to route traffic through a gateway. The UDS Operator creates the necessary `VirtualService` and `AuthorizationPolicy` resources automatically. Use the **tenant** gateway for end-user traffic and the **admin** gateway for platform-administration interfaces. The root domain is served on the **tenant** gateway.
 
+   The tenant gateway uses the same JSON access log for every host, including requests it rejects before host classification. The format omits raw URLs and arbitrary request headers because they can contain credentials. Use `downstream_remote_address` to [verify client IP preservation](/how-to-guides/networking/configure-nlb-proxy-protocol/).
+
    <Tabs>
      <TabItem label="Tenant gateway">
 

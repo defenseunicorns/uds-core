@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -50,11 +51,11 @@ func ReconcileAuthservicePolicies(ctx context.Context, dynamicClient dynamic.Int
 		"package", pkgName, "namespace", namespace, "istioMode", istioMode)
 
 	for _, ssoSpec := range pkg.GetSpec().Sso {
-		if ssoSpec.EnableAuthserviceSelector == nil {
+		if ssoSpec.Authservice != nil || ssoSpec.EnableAuthserviceSelector == nil {
 			continue
 		}
 
-		name := utils.SanitizeResourceName(ssoSpec.ClientID)
+		name := ssoSpec.ClientID
 		labelSelector := ssoSpec.EnableAuthserviceSelector
 		exemptions := computeMonitorExemptions(pkg, labelSelector, istioMode)
 		waypointName := utils.WaypointName(ssoSpec.ClientID)
@@ -81,7 +82,12 @@ func ReconcileAuthservicePolicies(ctx context.Context, dynamicClient dynamic.Int
 		}
 	}
 
-	// Purge orphaned authservice policies (separate label from network auth policies)
+	return nil
+}
+
+// RetireAuthservicePolicies runs after the replacement routes and guards are installed.
+func RetireAuthservicePolicies(ctx context.Context, dynamicClient dynamic.Interface, pkg *udstypes.UDSPackage) error {
+	namespace, pkgName, generation := pkg.Namespace, pkg.Name, utils.PkgGeneration(pkg)
 	extraLabels := map[string]string{"uds/for": authserviceLabel}
 	if err := resources.PurgeOrphans(ctx, dynamicClient, authPolicyGVR, namespace, pkgName, generation, extraLabels, pkg.UID); err != nil {
 		return err
@@ -89,7 +95,45 @@ func ReconcileAuthservicePolicies(ctx context.Context, dynamicClient dynamic.Int
 	if err := resources.PurgeOrphans(ctx, dynamicClient, requestAuthGVR, namespace, pkgName, generation, extraLabels, pkg.UID); err != nil {
 		return err
 	}
+	return retirePeprSelectorPolicies(ctx, dynamicClient, pkg)
+}
 
+// Pepr selector policies predate the uds/for=authservice label. A migration
+// can keep the client ID while replacing all three selector resources.
+func retirePeprSelectorPolicies(ctx context.Context, client dynamic.Interface, pkg *udstypes.UDSPackage) error {
+	legacy := map[string]bool{}
+	for _, old := range pkg.GetStatus().AuthserviceClients {
+		for _, suffix := range []string{"-authservice", "-jwt-authz", "-jwt-authn"} {
+			legacy[utils.SanitizeResourceName(old.ClientID+suffix)] = true
+		}
+	}
+	if len(legacy) == 0 {
+		return nil
+	}
+	for _, gvr := range []schema.GroupVersionResource{authPolicyGVR, requestAuthGVR} {
+		rc := client.Resource(gvr).Namespace(pkg.Namespace)
+		list, err := rc.List(ctx, metav1.ListOptions{LabelSelector: "uds/package=" + pkg.Name + ",!uds/for"})
+		if err != nil {
+			return err
+		}
+		for i := range list.Items {
+			item := &list.Items[i]
+			if !legacy[item.GetName()] || !resources.OwnedByPackage(item, pkg.UID) {
+				continue
+			}
+			uid, version := item.GetUID(), item.GetResourceVersion()
+			err := rc.Delete(ctx, item.GetName(), metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid, ResourceVersion: &version}})
+			if err != nil && !apierrors.IsNotFound(err) {
+				return err
+			}
+			if _, err := rc.Get(ctx, item.GetName(), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+				if err != nil {
+					return err
+				}
+				return fmt.Errorf("waiting for selector policy %s/%s to retire", pkg.Namespace, item.GetName())
+			}
+		}
+	}
 	return nil
 }
 

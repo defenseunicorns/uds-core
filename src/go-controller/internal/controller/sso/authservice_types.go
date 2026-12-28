@@ -57,8 +57,9 @@ type AuthserviceChain struct {
 
 // AuthserviceMatch represents the match criteria for a chain.
 type AuthserviceMatch struct {
-	Header string `json:"header"`
-	Prefix string `json:"prefix"`
+	Header   string `json:"header"`
+	Prefix   string `json:"prefix,omitempty"`
+	Equality string `json:"equality,omitempty"`
 }
 
 // AuthserviceFilter represents a filter in a chain.
@@ -68,6 +69,7 @@ type AuthserviceFilter struct {
 
 // OIDCOverride is the OIDC configuration override for a chain.
 type OIDCOverride struct {
+	IDToken          *IDToken      `json:"id_token,omitempty"`
 	AuthorizationURI string        `json:"authorization_uri"`
 	TokenURI         string        `json:"token_uri"`
 	CallbackURI      string        `json:"callback_uri"`

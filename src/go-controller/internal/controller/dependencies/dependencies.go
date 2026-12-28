@@ -27,6 +27,7 @@ import (
 	"log/slog"
 	"reflect"
 	"sigs.k8s.io/yaml"
+	"strings"
 	"sync"
 	"time"
 )
@@ -124,6 +125,21 @@ func (c *Controller) ownedChanged(obj interface{}) {
 	if sharedResource(obj) {
 		c.packages.RequeueAll()
 		return
+	}
+	// Gateway policies live outside the Package namespace, so Kubernetes
+	// records the Namespace owner. The immutable resource name embeds the
+	// Package UID, which RequeueOwned checks against the informer.
+	if accessor.GetNamespace() == "istio-tenant-gateway" && accessor.GetLabels()["uds/for"] == "host-auth" {
+		const prefix = "host-auth-"
+		name := strings.TrimPrefix(accessor.GetName(), prefix)
+		if name != accessor.GetName() && len(name) > 36 && name[36] == '-' {
+			for _, owner := range accessor.GetOwnerReferences() {
+				if owner.APIVersion == "v1" && owner.Kind == "Namespace" && owner.UID != "" {
+					c.packages.RequeueOwned(owner.Name, accessor.GetLabels()["uds/package"], types.UID(name[:36]))
+					return
+				}
+			}
+		}
 	}
 	// Discovery labels alone cannot invalidate another Package's recovery cache.
 	for _, owner := range accessor.GetOwnerReferences() {

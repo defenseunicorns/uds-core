@@ -36,7 +36,7 @@ npx --no-install tsx compareImagesAndCharts.ts <old-extract-path> <new-extract-p
 This script will:
 1. Compare chart versions between old and new, detecting major updates
 2. Compare image versions between old and new, detecting major updates
-3. Identify whether the PR is waiting for a Unicorn image update
+3. Identify if the PR is waiting on Unicorn image updates
 4. Output a list of changes and labels to apply to the PR
 
 ## Labels

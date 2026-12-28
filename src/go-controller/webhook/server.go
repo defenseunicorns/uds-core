@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"time"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 
@@ -34,7 +35,7 @@ const (
 // StartWebhookServer loads the shared serving certificate, patches its CA bundle into the
 // ValidatingWebhookConfiguration and MutatingWebhookConfiguration resources, and starts an
 // HTTPS server on port 9443. The server shuts down when ctx is cancelled.
-func StartWebhookServer(ctx context.Context, clientset kubernetes.Interface, exemptions *ExemptionStore, ws *store.WaypointStore, packageInformer cache.SharedIndexInformer) error {
+func StartWebhookServer(ctx context.Context, clientset kubernetes.Interface, dynamicClient dynamic.Interface, exemptions *ExemptionStore, ws *store.WaypointStore, packageInformer cache.SharedIndexInformer) error {
 	servingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	manager, err := newServingManager(servingCtx, clientset)
 	cancel()
@@ -46,7 +47,7 @@ func StartWebhookServer(ctx context.Context, clientset kubernetes.Interface, exe
 	mux.HandleFunc("/readyz", manager.Ready)
 	mux.HandleFunc("/livez", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 	register("/validate-clusterconfig-delete", DenyClusterConfigDeletion())
-	register("/validate-resources", ValidateResources(packageInformer))
+	register("/validate-resources", ValidateResources(packageInformer, clientset.CoreV1(), dynamicClient))
 	register("/validate-pods", topologyPolicyHandler(exemptions, false, ws, packageInformer))
 	register("/mutate-pods", topologyPolicyHandler(exemptions, true, ws, packageInformer))
 	register("/mutate-pod-waypoint", MutatePodWaypoint(ws, packageInformer))

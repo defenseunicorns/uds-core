@@ -4,27 +4,40 @@
 package resources
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
 
+	api "github.com/defenseunicorns/uds-core/src/go-controller/api/uds/v1alpha1"
+	"github.com/defenseunicorns/uds-core/src/go-controller/internal/hostauth"
 	"github.com/defenseunicorns/uds-core/src/go-controller/internal/utils"
 )
 
 type Config struct {
 	Domain, AdminDomain string
 	AllowPublicClients  bool
+	CheckHostServices   func(*api.UDSPackage) error
 }
 
-// ValidatePackage mirrors the pinned Core validator against an immutable cache
-// snapshot. The controller waits for its package informer before serving it.
+func samePackageSpec(pkg, old Object) bool {
+	if old == nil {
+		return false
+	}
+	if bytes.Equal(pkg["spec"], old["spec"]) {
+		return true
+	}
+	var currentSpec, oldSpec any
+	return json.Unmarshal(pkg["spec"], &currentSpec) == nil && json.Unmarshal(old["spec"], &oldSpec) == nil && reflect.DeepEqual(currentSpec, oldSpec)
+}
+
+// ValidatePackage uses a synchronized Package snapshot for uniqueness checks.
+// Only changed host-protected specs also require a live Service lookup.
 func ValidatePackage(pkg, old Object, existing []Object, config Config) string {
-	if pkg.Object("metadata").Truthy("deletionTimestamp") {
-		var currentSpec, oldSpec any
-		if old == nil || json.Unmarshal(pkg["spec"], &currentSpec) != nil || json.Unmarshal(old["spec"], &oldSpec) != nil || !reflect.DeepEqual(currentSpec, oldSpec) {
-			return "Package spec cannot change during deletion."
-		}
+	unchanged := samePackageSpec(pkg, old)
+	if pkg.Object("metadata").Truthy("deletionTimestamp") && !unchanged {
+		return "Package spec cannot change during deletion."
 	}
 	metadata, spec := pkg.Object("metadata"), pkg.Object("spec")
 	namespace := defaultString(metadata.String("namespace"), "_unknown_")
@@ -44,6 +57,11 @@ func ValidatePackage(pkg, old Object, existing []Object, config Config) string {
 	}
 	network := spec.Object("network")
 	mode := defaultString(network.Object("serviceMesh").String("mode"), "ambient")
+	if !unchanged {
+		if message := validateHostSpec(namespace, pkg["spec"], spec.List("sso"), config); message != "" {
+			return message
+		}
+	}
 	if message := validateExpose(name, namespace, metadata.Truthy("deletionTimestamp"), network.List("expose"), existing, config); message != "" {
 		return message
 	}
@@ -54,6 +72,48 @@ func ValidatePackage(pkg, old Object, existing []Object, config Config) string {
 		return message
 	}
 	return validateMonitors(name, spec.List("monitor"))
+}
+
+func validateHostSpec(namespace string, raw json.RawMessage, clients []Object, config Config) string {
+	protected := false
+	for _, client := range clients {
+		if !client.Truthy("authservice") {
+			continue
+		}
+		protected = true
+		// The CRD deliberately preserves unknown rule and path fields. Reject
+		// them here before decoding into the generated, closed Go types.
+		for _, rule := range client.Object("authservice").Object("host").List("excludedRoutes") {
+			for key := range rule {
+				if key != "name" && key != "methods" && key != "path" {
+					return "excludedRoutes only support name, methods, and path; header conditions are not authentication"
+				}
+			}
+			for key := range rule.Object("path") {
+				if key != "exact" && key != "prefix" && key != "suffix" && key != "contains" {
+					return "excludedRoutes.path requires exactly one of exact, prefix, suffix, or contains"
+				}
+			}
+		}
+	}
+	if !protected {
+		return ""
+	}
+	pkg := &api.UDSPackage{}
+	pkg.Namespace = namespace
+	if err := json.Unmarshal(raw, &pkg.Spec); err != nil {
+		return fmt.Sprintf("Invalid host authentication spec: %v", err)
+	}
+	if err := hostauth.ValidatePackage(pkg, config.Domain, config.AdminDomain); err != nil {
+		return err.Error()
+	}
+	if config.CheckHostServices == nil {
+		return "Service validation is unavailable for host authentication"
+	}
+	if err := config.CheckHostServices(pkg); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 func fqdn(expose Object, config Config) string {

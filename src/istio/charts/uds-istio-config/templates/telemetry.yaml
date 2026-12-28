@@ -1,0 +1,19 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+# A shared gateway can reject requests before host classification runs. Use the safe
+# format for the whole proxy rather than relying on a caller-controlled URL filter.
+{{- if eq .Values.name "tenant" }}
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: tenant-safe-request-logs
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels:
+      app: tenant-ingressgateway
+  accessLogging:
+    - providers:
+        - name: uds-safe-request-logs
+{{- end }}

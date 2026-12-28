@@ -70,3 +70,29 @@ func TestRemovingOnePackagePreservesNamespaceUsedByAnother(t *testing.T) {
 		t.Fatalf("second Package namespace state lost: %#v", current)
 	}
 }
+
+func TestCleanupResumesReleasedPeprRestartAndRejectsInvalidState(t *testing.T) {
+	ctx := context.Background()
+	pkg := &udstypes.UDSPackage{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "apps"}}
+	for _, state := range []string{"ambiguous", "ambient"} {
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "apps", Labels: map[string]string{ambientLabel: "ambient"}, Annotations: map[string]string{
+			"uds.dev/pkg-app": "cleanup-pending", originalStateAnnotation: state,
+		}}}
+		stale := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "workload", Namespace: "apps", UID: "pod"}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "istio-proxy"}}}}
+		kube := fake.NewClientset(ns, stale)
+		err := CleanupNamespace(ctx, kube.CoreV1(), pkg)
+		if state == "ambiguous" {
+			if err == nil || len(kube.Actions()) != 1 {
+				t.Fatal("cleanup changed a namespace with unknown original state")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		pods, err := kube.CoreV1().Pods("apps").List(ctx, metav1.ListOptions{})
+		if err != nil || len(pods.Items) != 0 {
+			t.Fatalf("interrupted Pepr cleanup was not resumed: %v", err)
+		}
+	}
+}

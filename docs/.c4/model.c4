@@ -1,5 +1,5 @@
 /**
- * Copyright 2025 Defense Unicorns
+ * Copyright 2025-2026 Defense Unicorns
  * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
  */
 
@@ -458,6 +458,12 @@ model {
           customer-waypoint -> authservice.authservice
         }
 
+        host-proxy = pod {
+          title 'Sidecar or Ambient Waypoint'
+          summary ' '
+          description 'Rechecks the protected host, gateway identity, port, path and method. Validates supplied platform tokens and preserves application credentials. Strips the Authservice session cookie and, by default, its token.'
+        }
+
         custom-application = pod {
           title 'Customer Application'
           summary ' '
@@ -657,6 +663,12 @@ model {
 
     // external relationship
     enduser -> external-tenant-loadbalancer
+  }
+
+  host-machine-client = actor {
+    title 'Machine Client'
+    summary ' '
+    description 'Application client using its existing credentials on explicitly excluded routes.'
   }
 
   external-apps = externalAppsGroup {

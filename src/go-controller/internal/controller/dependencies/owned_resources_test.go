@@ -268,3 +268,21 @@ func TestSharedRepairRequiresPlatformIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestHostGatewayRepairUsesOwnerNamespaceAndPackageUID(t *testing.T) {
+	events := &packageEvents{}
+	ctrl := &Controller{packages: events}
+	object := &unstructured.Unstructured{}
+	object.SetNamespace("istio-tenant-gateway")
+	object.SetName("host-auth-12345678-1234-1234-1234-123456789abc-0123456789abcdef-forward")
+	object.SetLabels(map[string]string{"uds/for": "host-auth", "uds/package": "browser"})
+	ctrl.ownedChanged(object)
+	if len(events.snapshot()) != 0 {
+		t.Fatal("unowned labels authorized gateway repair")
+	}
+	object.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "v1", Kind: "Namespace", Name: "tenant", UID: "ns-id"}})
+	ctrl.ownedChanged(object)
+	if got := events.snapshot(); !reflect.DeepEqual(got, []string{"tenant/browser"}) {
+		t.Fatalf("unexpected Package repair: %v", got)
+	}
+}

@@ -10,12 +10,12 @@ gateway:
   image:
     registry: cgr.dev/defenseunicorns.com
     repository: nginx-fips
-    tag: v1.31.10
+    tag: v1.31.11
 memcached:
   image:
     registry: cgr.dev/defenseunicorns.com
     repository: memcached-fips
-    tag: v1.6.46
+    tag: v1.6.47
 sidecar:
   image:
     registry: cgr.dev

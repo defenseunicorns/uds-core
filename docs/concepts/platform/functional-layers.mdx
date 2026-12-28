@@ -75,7 +75,7 @@ Layers form a dependency graph, not a strict linear sequence. Many layers are in
 
 **Layer 3 (depend on Base + Identity & Authorization):**
 - `core-monitoring`
-- `core-portal` (upstream flavor only)
+- `core-portal`
 
 Within the same dependency tier, layers can appear in any order. Layers in a higher tier must come after their dependencies. For example, `core-monitoring` must follow `core-identity-authorization`, but `core-logging` and `core-backup-restore` can appear in either order as long as both follow `core-base`.
 

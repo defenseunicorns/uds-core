@@ -1,31 +1,35 @@
 ---
 title: Flavors (Core Variants)
-description: Compare the upstream and unicorn image sources and choose a supported UDS Core flavor for your bundle.
+description: How the two UDS Core flavors (unicorn, upstream) differ in image source, hardening posture, and availability.
 sidebar:
   order: 3.005
 ---
 
-UDS Core publishes two **flavors**, `upstream` and `unicorn`. They provide the same application APIs and functional layers, including the Portal. Your choice determines the container image sources and registry access your bundle needs.
+UDS Core publishes two **flavors**: `unicorn` and `upstream`. They use different container images but provide the same components and configuration options.
+
+> [!NOTE]
+> Starting with UDS Core 1.19, new releases and snapshots no longer publish Registry1 packages. If your bundle uses `registry1`, see [Existing Registry1 deployments](#existing-registry1-deployments) before upgrading.
 
 ## Available flavors
 
-Choose a flavor based on your environment and hardening requirements.
+Choose a flavor based on your deployment's security, compliance, and support requirements.
 
-| Flavor | Image sources | Typical use |
-| --- | --- | --- |
-| `upstream` | Public upstream registries such as Docker Hub, GHCR, and Quay | Local development, demos, and CI |
-| `unicorn` | Private, Defense Unicorns-curated images | Production deployments with a Defense Unicorns support agreement |
+- **`unicorn`:** Defense Unicorns curates and patches images to maintain a near-zero count of known vulnerabilities (CVEs). The flavor includes FIPS-validated cryptographic modules. The Unicorn controller checks that Go FIPS mode is enabled before it starts. Defense Unicorns distributes these packages privately through its support agreements.
+- **`upstream`:** Public packages use images from the open source projects that UDS Core builds on.
 
-Defense Unicorns supports `unicorn` for production. These images receive additional hardening and vulnerability remediation. The Unicorn controller checks that Go FIPS mode is enabled before it starts. A support agreement provides access to your organization's private packages in the [UDS Registry](https://registry.defenseunicorns.com).
+Review the CVE counts for your target package version in the [UDS Registry](https://registry.defenseunicorns.com/repo/airgap-store/core/versions).
 
 ## Flavors and bundles
 
-Use the same flavor for the Core packages in a bundle. The package tag combines the release version and the flavor, such as `<version>-unicorn`. See [Build your bundle](/getting-started/production/build-your-bundle/) for an example.
+When you build a UDS Bundle, use the **same flavor** for all Core packages to keep image sources consistent.
 
-The published demo bundles (`k3d-core-demo`, `k3d-core-demo-next`, `k3d-core-slim-dev`, and `k3d-core-slim-dev-next`) use `upstream`. The `-next` bundles use the UDS CLI Next bundle format.
+Defense Unicorns publishes the demo bundles (`k3d-core-demo`, `k3d-core-demo-next`, `k3d-core-slim-dev`, and `k3d-core-slim-dev-next`) with `upstream` packages. The `-next` bundles use the UDS CLI Next bundle format.
 
 ## Existing Registry1 deployments
 
-UDS Core has retired the `registry1` flavor. New releases and snapshots publish `upstream` and `unicorn` packages. If your bundle references `<version>-registry1`, choose the target flavor and confirm that you can pull its packages before planning an upgrade.
+If your bundle references `<version>-registry1`, choose `unicorn` or `upstream` before upgrading. Follow the [UDS Core 1.19 pre-upgrade steps](/operations/release-notes/1-19/#pre-upgrade-steps) to update your bundle and test the switch.
 
-For production, arrange access to `unicorn` with Defense Unicorns. Review your bundle's image overrides and registry mirrors, then test a bundle with the target flavor in a separate environment. The Core upgrade tests cover upgrades within a flavor. If you need to move an existing installation between flavors, review the migration plan with your support team. [Contact Defense Unicorns](https://www.defenseunicorns.com/contact).
+### Bottlerocket FIPS compatibility
+
+> [!WARNING]
+> Bottlerocket FIPS AMIs `v1.54.0` and later enable Go's native FIPS 140-3 mode. Istio CNI binaries built with `boringcrypto` cannot run in that mode. The plugin can panic during pod network setup and prevent pods from starting. Use a different supported node operating system, or use a non-FIPS Bottlerocket AMI if your compliance requirements permit it. See [issue #2490](https://github.com/defenseunicorns/uds-core/issues/2490) for details.

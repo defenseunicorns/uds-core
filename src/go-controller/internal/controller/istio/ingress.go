@@ -44,7 +44,11 @@ func ReconcileIngress(ctx context.Context, client dynamic.Interface, pkg *udstyp
 		"exposeCount", len(pkg.Spec.GetExpose()),
 		"domain", config.Get().Domain, "adminDomain", config.Get().AdminDomain)
 
-	for _, expose := range pkg.Spec.GetExpose() {
+	routes, err := listHostRoutes(ctx, client, pkg)
+	if err != nil {
+		return nil, err
+	}
+	for index, expose := range pkg.Spec.GetExpose() {
 		if expose.Protocol != nil && *expose.Protocol == udstypes.ExposeUDP {
 			continue
 		}
@@ -63,6 +67,9 @@ func ReconcileIngress(ctx context.Context, client dynamic.Interface, pkg *udstyp
 
 		// Create VirtualService
 		vs := buildVirtualService(expose, pkgName, namespace, generation, ownerRefs, fqdn)
+		if err := routes.prepare(ctx, client, pkg, &expose, index, vs); err != nil {
+			return nil, err
+		}
 		slog.Debug("Applying VirtualService",
 			"name", vs.GetName(), "namespace", namespace, "fqdn", fqdn)
 		if err := resources.ServerSideApply(ctx, client, virtualServiceGVR, vs); err != nil {
@@ -84,6 +91,9 @@ func ReconcileIngress(ctx context.Context, client dynamic.Interface, pkg *udstyp
 
 	// Purge orphaned VirtualServices and ServiceEntries
 	if err := resources.PurgeOrphans(ctx, client, virtualServiceGVR, namespace, pkgName, generation, nil, pkg.UID); err != nil {
+		return nil, err
+	}
+	if err := routes.checkRetirement(ctx, client, pkg, generation); err != nil {
 		return nil, err
 	}
 	if err := resources.PurgeOrphans(ctx, client, serviceEntryGVR, namespace, pkgName, generation, nil, pkg.UID); err != nil {
