@@ -185,6 +185,17 @@ tasks:
         description: "Whether to create the shim bundle or not (base layer only)"
     actions:
       - task: utils:validate-flavor
+      - description: Keep package and controller flavor selection consistent
+        cmd: |
+          set -- ${{ .inputs.create_options }}
+          for option do
+            case "$option" in
+              --flavor|--flavor=*|-f*)
+                echo "Select the Core flavor with --set FLAVOR, not create_options." >&2
+                exit 1
+                ;;
+            esac
+          done
       # Note: Maru does not support `or` for this conditional task so we just duplicate it for each case
       - task: pepr-build
         if: ${{ eq .inputs.layer "standard" }}
