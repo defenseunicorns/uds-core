@@ -11,6 +11,7 @@ on:
       - "mise.toml"
       - "src/go-controller/**"
       - "src/pepr/uds-cluster-crds/templates/exemptions.uds.dev.yaml"
+      - "src/uds-api/chart/templates/admissionparameters.policy.uds.dev.json"
   push:
     branches: [main]
     paths: *policy_paths

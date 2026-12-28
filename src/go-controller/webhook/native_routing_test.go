@@ -5,7 +5,6 @@ package webhook
 
 import (
 	"encoding/json"
-	"k8s.io/apimachinery/pkg/runtime"
 	"os"
 	"strings"
 	"testing"
@@ -132,7 +131,7 @@ func TestNativeStaticCallbackRouting(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			object := runtime.DeepCopyJSON(base)
+			object := cloneMap(base)
 			if test.change != nil {
 				test.change(object)
 			}

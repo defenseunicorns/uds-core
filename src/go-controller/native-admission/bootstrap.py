@@ -13,6 +13,8 @@ SKIP_CALLBACK = "!( (" + POD + ") || (" + SERVICE + ") )"
 
 def render():
     ROOT.joinpath("bootstrap.json").write_text(json.dumps({"actor": ACTOR, "pod": POD, "service": SERVICE, "callback": SKIP_CALLBACK}, indent=2) + "\n")
+    template = ROOT.parent.joinpath("chart/templates/_admission-bootstrap.tpl")
+    template.write_text('# Copyright 2026 Defense Unicorns\n# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial\n{{- define "uds.admission.bootstrapCallback" -}}\n' + SKIP_CALLBACK + '\n{{- end -}}\n')
 
 
 if __name__ == "__main__":
