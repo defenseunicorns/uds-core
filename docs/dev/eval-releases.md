@@ -10,10 +10,10 @@ Install the [Core development tools](../../mise.toml) and Docker. Sign in to GHC
 > Restoring the checkpoint deletes the local `uds` k3d cluster and its volumes. Use a disposable development machine or cluster. The checkpoint contains development credentials and licensed images. Keep it within the enterprise.
 
 ```bash
-version=1.20.0-eval.go-operator.2
+version=1.20.0-eval.go-operator.3
 repo=ghcr.io/defenseunicorns/packages/private/uds/snapshots/core
 signer="https://github.com/defenseunicorns/uds-core/.github/workflows/eval.yaml@refs/tags/v$version"
-digest=$(uds zarf tools registry digest "$repo:eval-k3d-core-slim-dev-$version-unicorn")
+digest=$(uds zarf tools registry digest "${repo}:eval-k3d-core-slim-dev-$version-unicorn")
 echo "$digest"
 ```
 
@@ -41,7 +41,7 @@ The workflow checks that the existing Unicorn snapshot repository has **Internal
 You need permission to create protected `v*` tags. Review the exact commit, including its workflows, and confirm its [CI checks](ci-testing.md) passed. The commit must include the eval workflow. Set `reviewed_commit` to its full commit SHA. Use the Core version in that commit's `.release-please-manifest.json`, a short track name, and an increasing iteration number.
 
 ```bash
-tag=v1.20.0-eval.go-operator.2
+tag=v1.20.0-eval.go-operator.3
 git tag -s "$tag" "$reviewed_commit" -m "Evaluate the Go operator"
 git push origin "refs/tags/$tag"
 ```
