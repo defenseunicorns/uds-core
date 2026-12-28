@@ -65,10 +65,11 @@ tasks:
       validate_passthrough:
         description: Whether to validate the passthrough gateway.
         default: "true"
-    # loop through each src/* package and run the validate.yaml task
+    # Run validation for each source package with a Zarf manifest.
     actions:
       - cmd: |
-          for package in $(ls src); do
+          for manifest in src/*/zarf.yaml; do
+            package=$(basename "$(dirname "$manifest")")
             if [ ! $(echo ${EXCLUDED_PACKAGES} | grep ${package}) ]; then
               if [ ${package} = "istio" ]; then
                 ./uds run -f src/${package}/tasks.yaml validate --no-progress --with validate_passthrough=${{ .inputs.validate_passthrough }}

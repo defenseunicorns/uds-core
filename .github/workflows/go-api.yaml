@@ -1,0 +1,44 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+name: Go API contract
+
+on:
+  pull_request:
+    paths: &contract_paths
+      - ".github/workflows/go-api.yaml"
+      - ".github/actions/setup-tools/**"
+      - "mise.toml"
+      - "src/go-controller/**"
+      - "src/pepr/operator/crd/sources/**"
+      - "src/pepr/scripts/gen-crds.ts"
+      - "src/pepr/uds-cluster-crds/templates/**"
+  push:
+    branches: [main]
+    paths: *contract_paths
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-tools
+      - name: Regenerate and test the Go API contract
+        working-directory: src/go-controller
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: |
+          go_version=$(awk '$1 == "go" { print $2 }' go.mod)
+          mise install "go@${go_version}"
+          mise exec "go@${go_version}" -- bash hack/update-codegen.sh
+          mise exec "go@${go_version}" -- go test -mod=readonly ./...
+          mise exec "go@${go_version}" -- go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+          if [[ -n "$(git status --porcelain --untracked-files=all -- .)" ]]; then
+            git status --short --untracked-files=all -- .
+            git diff -- .
+            exit 1
+          fi
