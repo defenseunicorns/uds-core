@@ -3,7 +3,7 @@
 
 locals {
   # renovate: datasource=github-releases depName=bottlerocket-os/bottlerocket
-  bottlerocket_ami_version = "v1.65.0"
+  bottlerocket_ami_version = "v1.72.0"
 }
 
 data "aws_ami" "eks_bottlerocket_ami" {
@@ -24,7 +24,7 @@ data "aws_ami" "eks_bottlerocket_ami" {
 # Create EKS Cluster
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
-  version = "~> 21.30.0"
+  version = "~> 21.31.0"
 
   name                    = var.name
   kubernetes_version      = var.kubernetes_version
