@@ -7,7 +7,7 @@ variables:
     default: "v1.37.4+k0s.0"
   - name: DEFAULT_K3S_VERSION
     description: "Expected K3s version in the default airgap uds-k3d package"
-    default: "v1.37.3+k3s1"
+    default: "v1.37.4+k3s1"
 
 tasks:
   - name: k0s-test-cluster
@@ -110,7 +110,7 @@ tasks:
 
       - description: "Initialize the cluster with Zarf"
         # renovate: datasource=github-tags depName=zarf-dev/zarf versioning=semver
-        cmd: "./uds zarf init oci://ghcr.io/zarf-dev/packages/init:v1.1.0 --confirm"
+        cmd: "./uds zarf init oci://ghcr.io/zarf-dev/packages/init:v1.2.0 --confirm"
 
       - description: "Verify K3s server version"
         shell:
